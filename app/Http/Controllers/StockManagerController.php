@@ -363,7 +363,7 @@ class StockManagerController extends Controller
         $allLocations = Location::orderBy('name')->get(['id', 'name']);
         $primaryLocName = $allLocations->first(fn($l) => in_array(strtoupper(trim($l->name)), ['MAIN WAREHOUSE', 'DEFAULT', 'GENERAL', 'WAREHOUSE', 'MAIN']))?->name ?: $allLocations->first()?->name;
 
-        $locationMappings = $this->getLocationAndUnassignedMappings($primaryLocName);
+        $locationMappings = $this->getLocationAndUnassignedMappings($primaryLocName, $allStock);
 
         $pageData = [
             'allStock' => $allStock,
@@ -490,8 +490,12 @@ class StockManagerController extends Controller
     /**
      * Helper to get location and unassigned mappings cleanly across all SQL modes.
      */
-    protected function getLocationAndUnassignedMappings(?string $primaryLocName): array
+    protected function getLocationAndUnassignedMappings(?string $primaryLocName, ?\Illuminate\Support\Collection $allStock = null): array
     {
+        if ($allStock === null) {
+            $allStock = $this->getAggregatedLiveStock();
+        }
+
         $rawLocationStock = DB::table('stocks')
             ->join('locations', 'stocks.location_id', '=', 'locations.id')
             ->selectRaw("
@@ -549,6 +553,27 @@ class StockManagerController extends Controller
 
                 foreach (["{$us->product_id}_{$normG}_{$normStage}", "{$us->product_id}__{$normStage}"] as $k) {
                     $locationMappings[$k][$primaryLocName] = max(0, ($locationMappings[$k][$primaryLocName] ?? 0) + $qty);
+                }
+            }
+        }
+
+        if ($allStock) {
+            foreach ($allStock as $s) {
+                if ((float)($s->quantity ?? 0) <= 0) {
+                    $pId = $s->productId ?? $s->product_id ?? null;
+                    $st = strtoupper(trim((string)($s->stage ?? '')));
+                    if (in_array($st, ['FG', 'FINISHED'])) $st = 'FINISHED';
+                    elseif (in_array($st, ['PKG', 'PM', 'PACKAGING'])) $st = 'PACKAGING';
+                    elseif ($st === 'SEMI') $st = 'SEMI';
+                    elseif ($st === 'RAW') $st = 'RAW';
+
+                    $normG = strtoupper(trim((string)($s->grade ?? '')));
+                    if (in_array($normG, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'])) $normG = 'NONE';
+
+                    if ($pId) {
+                        unset($locationMappings["{$pId}_{$normG}_{$st}"]);
+                        unset($locationMappings["{$pId}__{$st}"]);
+                    }
                 }
             }
         }

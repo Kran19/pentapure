@@ -461,7 +461,13 @@
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="RAW" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">📍 View Locations</td>
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="RAW" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+              @if((float)($s->quantity ?? 0) <= 0)
+                📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
+              @else
+                📍 View Locations
+              @endif
+            </td>
           </tr>
           @endforeach
         </tbody>
@@ -521,7 +527,13 @@
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="SEMI" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">📍 View Locations</td>
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="SEMI" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+              @if((float)($s->quantity ?? 0) <= 0)
+                📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
+              @else
+                📍 View Locations
+              @endif
+            </td>
           </tr>
           @endforeach
         </tbody>
@@ -581,7 +593,13 @@
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="FINISHED" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">📍 View Locations</td>
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="FINISHED" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+              @if((float)($s->quantity ?? 0) <= 0)
+                📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
+              @else
+                📍 View Locations
+              @endif
+            </td>
           </tr>
           @endforeach
         </tbody>
@@ -641,7 +659,13 @@
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="PACKAGING" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">📍 View Locations</td>
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="PACKAGING" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+              @if((float)($s->quantity ?? 0) <= 0)
+                📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
+              @else
+                📍 View Locations
+              @endif
+            </td>
           </tr>
           @endforeach
         </tbody>
@@ -1541,7 +1565,7 @@ function updateStockTables(stockData) {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
             </button>` : ''}
           </td>
-          <td class="location-col" data-product="${s.productId}" data-grade="${s.grade}" data-stage="${stage}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">📍 View Locations</td>
+          <td class="location-col" data-product="${s.productId}" data-grade="${s.grade}" data-stage="${stage}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">${(parseFloat(s.quantity) <= 0) ? '📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>' : '📍 View Locations'}</td>
         </tr>
       `;
     });
@@ -1642,13 +1666,14 @@ function getAvailableStockForLocationCell(el) {
 
 function updateAllLocationLabels() {
   document.querySelectorAll('.location-col').forEach(td => {
+    const currentQty = getAvailableStockForLocationCell(td);
     const pId = td.getAttribute('data-product');
     const grade = td.getAttribute('data-grade') || 'NONE';
     const stage = td.getAttribute('data-stage');
     const key = `${pId}_${grade}_${stage}`;
     const locMap = locationMappings[key] || {};
     const count = Object.keys(locMap).length;
-    if(count === 0) {
+    if(currentQty <= 0 || count === 0) {
       td.innerHTML = `📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>`;
     } else if(count === 1) {
       td.innerHTML = `📍 <span style="font-weight:600; color:var(--secondary);">${escapeHtml(Object.keys(locMap)[0])}</span>`;
@@ -1719,6 +1744,29 @@ async function showLocationBreakdown(el) {
   
   const mappings = getStoredLocationMappings();
   const totalStockQty = getAvailableStockForLocationCell(el);
+
+  if (totalStockQty <= 0) {
+    Swal.fire({
+      title: '📍 Stock Storage Locations',
+      html: `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; font-size:0.85rem; color:#333; background:var(--bg-sidebar, #FFF8EA); border:1px solid var(--border-soft, #ECE4CF); border-radius:8px; padding:10px 14px; flex-wrap:wrap; gap:0.5rem;">
+          <div style="text-align:left;">
+            <span style="color:#6b7280; font-size:0.75rem; display:block; text-transform:uppercase; font-weight:600;">Product</span>
+            <strong style="color:var(--text-color); font-size:0.95rem;">${escapeHtml(prodDetail)}</strong>
+          </div>
+          <div style="text-align:right;">
+            <span style="color:#6b7280; font-size:0.75rem; display:block; text-transform:uppercase; font-weight:600;">Total Stock</span>
+            <strong style="color:var(--secondary); font-size:0.95rem;">0.00 kg</strong>
+          </div>
+        </div>
+        <p style="text-align:center; color:#6b7280; margin: 1.5rem 0;">📍 <span style="font-size:0.85rem; font-weight:600;">Not Set</span> (Quantity is 0.00)</p>
+      `,
+      confirmButtonText: 'Close',
+      confirmButtonColor: 'var(--primary, #0284c7)'
+    });
+    return;
+  }
+
   const locMap = mappings[key] || {};
 
   window._swalAllLocations = allLocations;
