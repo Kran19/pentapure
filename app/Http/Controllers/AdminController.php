@@ -1199,17 +1199,21 @@ class AdminController extends Controller
      * Helper to get aggregated live stock cleanly across all SQL modes.
      * Groups strictly by table columns to guarantee 100% ONLY_FULL_GROUP_BY compliance on all MySQL/MariaDB engines.
      */
-    protected function getAggregatedLiveStock(): \Illuminate\Support\Collection
+    protected function getAggregatedLiveStock(?string $date = null): \Illuminate\Support\Collection
     {
-        $rawStockAgg = DB::table('stocks')
+        $query = DB::table('stocks')
             ->selectRaw("
                 stocks.product_id,
                 stocks.stage,
                 stocks.grade,
                 SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) as quantity
-            ")
-            ->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade')
-            ->get();
+            ");
+
+        if ($date) {
+            $query->whereRaw('COALESCE(stocks.date, stocks.created_at) <= ?', [$date . ' 23:59:59']);
+        }
+
+        $rawStockAgg = $query->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade')->get();
 
         $stockAggMap = [];
         foreach ($rawStockAgg as $row) {
@@ -1263,6 +1267,8 @@ class AdminController extends Controller
         }
 
         $allStock = collect();
+        $dedupByKey = [];
+
         foreach ($stockAggMap as $key => $agg) {
             $product = $products->get($agg['product_id']);
             if (!$product) {
@@ -1276,6 +1282,19 @@ class AdminController extends Controller
             $alertLim = $lim ? (float)($lim->alert_limit ?? 0) : 0;
             $thresh = (float)($product->threshold ?? 0);
             $alertLimit = $alertLim > 0 ? $alertLim : $thresh;
+
+            $normName = strtoupper(trim((string)$product->name));
+            $dedupKey = "{$normName}_{$agg['stage']}_{$agg['grade']}";
+
+            if (isset($dedupByKey[$dedupKey])) {
+                // If multiple product entries share the exact same name, stage, and grade, merge quantity to ensure zero duplicates
+                $existing = $dedupByKey[$dedupKey];
+                $existing->quantity += $agg['quantity'];
+                if ($rate > $existing->rate) {
+                    $existing->rate = $rate;
+                }
+                continue;
+            }
 
             $item = (object) [
                 'productId'    => $agg['product_id'],
@@ -1292,85 +1311,93 @@ class AdminController extends Controller
                 'quantity'     => $agg['quantity'],
             ];
 
+            $dedupByKey[$dedupKey] = $item;
             $allStock->push($item);
         }
 
         return $allStock->sort(function ($a, $b) {
-            $stageCmp = strcmp($a->stage, $b->stage);
-            if ($stageCmp !== 0) return $stageCmp;
+            $stageOrder = ['RAW' => 1, 'SEMI' => 2, 'FINISHED' => 3, 'PACKAGING' => 4];
+            $prioA = $stageOrder[$a->stage] ?? 99;
+            $prioB = $stageOrder[$b->stage] ?? 99;
+            if ($prioA !== $prioB) return $prioA <=> $prioB;
 
-            $nameCmp = strcasecmp($a->name, $b->name);
+            $nameCmp = strcasecmp(trim($a->name), trim($b->name));
             if ($nameCmp !== 0) return $nameCmp;
 
-            return strcmp($a->grade, $b->grade);
+            return strcasecmp(trim($a->grade), trim($b->grade));
         })->values();
     }
 
     /**
      * Helper to get location and unassigned mappings cleanly across all SQL modes.
      */
-    protected function getLocationAndUnassignedMappings(?string $primaryLocName, ?\Illuminate\Support\Collection $allStock = null): array
+    protected function getLocationAndUnassignedMappings(?string $primaryLocName, ?\Illuminate\Support\Collection $allStock = null, ?string $date = null): array
     {
         if ($allStock === null) {
-            $allStock = $this->getAggregatedLiveStock();
+            $allStock = $this->getAggregatedLiveStock($date);
         }
 
-        $rawLocationStock = DB::table('stocks')
+        $locQuery = DB::table('stocks')
             ->join('locations', 'stocks.location_id', '=', 'locations.id')
             ->selectRaw("
                 stocks.product_id,
-                stocks.stage,
-                stocks.grade,
+                CASE
+                    WHEN UPPER(TRIM(stocks.stage)) IN ('FG', 'FINISHED') THEN 'FINISHED'
+                    WHEN UPPER(TRIM(stocks.stage)) IN ('PKG', 'PM', 'PACKAGING') THEN 'PACKAGING'
+                    ELSE UPPER(TRIM(stocks.stage))
+                END as norm_stage,
+                CASE 
+                    WHEN UPPER(TRIM(COALESCE(stocks.grade, ''))) IN ('', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-') THEN 'NONE'
+                    ELSE UPPER(TRIM(stocks.grade))
+                END as norm_grade,
                 locations.name as location_name,
                 SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) as quantity
-            ")
-            ->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade', 'locations.name')
-            ->havingRaw("quantity > 0")
+            ");
+
+        if ($date) {
+            $locQuery->whereRaw('COALESCE(stocks.date, stocks.created_at) <= ?', [$date . ' 23:59:59']);
+        }
+
+        $rawLocationStock = $locQuery->groupBy('stocks.product_id', 'norm_stage', 'norm_grade', 'locations.name')
+            ->havingRaw("SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) > 0")
             ->get();
 
-        $rawUnassignedStock = DB::table('stocks')
+        $unassignedQuery = DB::table('stocks')
             ->whereNull('stocks.location_id')
             ->selectRaw("
                 stocks.product_id,
-                stocks.stage,
-                stocks.grade,
+                CASE
+                    WHEN UPPER(TRIM(stocks.stage)) IN ('FG', 'FINISHED') THEN 'FINISHED'
+                    WHEN UPPER(TRIM(stocks.stage)) IN ('PKG', 'PM', 'PACKAGING') THEN 'PACKAGING'
+                    ELSE UPPER(TRIM(stocks.stage))
+                END as norm_stage,
+                CASE 
+                    WHEN UPPER(TRIM(COALESCE(stocks.grade, ''))) IN ('', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-') THEN 'NONE'
+                    ELSE UPPER(TRIM(stocks.grade))
+                END as norm_grade,
                 SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) as quantity
-            ")
-            ->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade')
+            ");
+
+        if ($date) {
+            $unassignedQuery->whereRaw('COALESCE(stocks.date, stocks.created_at) <= ?', [$date . ' 23:59:59']);
+        }
+
+        $rawUnassignedStock = $unassignedQuery->groupBy('stocks.product_id', 'norm_stage', 'norm_grade')
+            ->havingRaw("SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) > 0")
             ->get();
 
         $locationMappings = [];
         foreach ($rawLocationStock as $ls) {
-            $normStage = strtoupper(trim((string)$ls->stage));
-            if (in_array($normStage, ['FG', 'FINISHED'])) $normStage = 'FINISHED';
-            elseif (in_array($normStage, ['PKG', 'PM', 'PACKAGING'])) $normStage = 'PACKAGING';
-            elseif ($normStage === 'SEMI') $normStage = 'SEMI';
-            elseif ($normStage === 'RAW') $normStage = 'RAW';
-
-            $normG = strtoupper(trim((string)($ls->grade ?? '')));
-            if (in_array($normG, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'])) $normG = 'NONE';
-
             $qty = (float) $ls->quantity;
-
-            foreach (["{$ls->product_id}_{$normG}_{$normStage}", "{$ls->product_id}__{$normStage}"] as $k) {
+            foreach (["{$ls->product_id}_{$ls->norm_grade}_{$ls->norm_stage}", "{$ls->product_id}__{$ls->norm_stage}"] as $k) {
                 $locationMappings[$k][$ls->location_name] = ($locationMappings[$k][$ls->location_name] ?? 0) + $qty;
             }
         }
 
         if ($primaryLocName) {
             foreach ($rawUnassignedStock as $us) {
-                $normStage = strtoupper(trim((string)$us->stage));
-                if (in_array($normStage, ['FG', 'FINISHED'])) $normStage = 'FINISHED';
-                elseif (in_array($normStage, ['PKG', 'PM', 'PACKAGING'])) $normStage = 'PACKAGING';
-                elseif ($normStage === 'SEMI') $normStage = 'SEMI';
-                elseif ($normStage === 'RAW') $normStage = 'RAW';
-
-                $normG = strtoupper(trim((string)($us->grade ?? '')));
-                if (in_array($normG, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'])) $normG = 'NONE';
-
                 $qty = (float) $us->quantity;
-
-                foreach (["{$us->product_id}_{$normG}_{$normStage}", "{$us->product_id}__{$normStage}"] as $k) {
+                foreach (["{$us->product_id}_{$us->norm_grade}_{$us->norm_stage}", "{$us->product_id}__{$us->norm_stage}"] as $k) {
                     $locationMappings[$k][$primaryLocName] = max(0, ($locationMappings[$k][$primaryLocName] ?? 0) + $qty);
                 }
             }
@@ -1438,6 +1465,110 @@ class AdminController extends Controller
         return redirect()->back()->with('success', 'All live stock inventory data has been cleared successfully! All stock reset to 0.');
     }
 
+    /**
+     * Unified clean stock data aggregator for both PDF and CSV exports.
+     * Guaranteed zero duplicates, 100% accurate quantities, and precise location mapping.
+     */
+    protected function getExportStockData(array $stages, ?string $date = null, bool $includeZero = true, bool $isHtmlLocation = true): array
+    {
+        $this->cleanupDuplicateProductsAndLimits();
+
+        // 1. Get live/historical stock items aggregated cleanly and deduplicated
+        $allStock = $this->getAggregatedLiveStock($date);
+
+        // 2. Filter by requested stages
+        $stageNormalized = array_map(function($st) {
+            $st = strtoupper(trim((string)$st));
+            if (in_array($st, ['FG', 'FINISHED'])) return 'FINISHED';
+            if (in_array($st, ['PKG', 'PM', 'PACKAGING'])) return 'PACKAGING';
+            return $st;
+        }, $stages);
+
+        $primaryLoc = Location::where('is_primary', true)->first();
+        $primaryLocName = $primaryLoc ? $primaryLoc->name : null;
+
+        // 3. Get accurate location mapping
+        $locationMappings = $this->getLocationAndUnassignedMappings($primaryLocName, $allStock, $date);
+
+        $items = [];
+        $totalValuation = 0.0;
+        $totalQuantity = 0.0;
+
+        foreach ($allStock as $s) {
+            $st = strtoupper(trim((string)$s->stage));
+            if (in_array($st, ['FG', 'FINISHED'])) $normStage = 'FINISHED';
+            elseif (in_array($st, ['PKG', 'PM', 'PACKAGING'])) $normStage = 'PACKAGING';
+            else $normStage = $st;
+
+            if (!in_array($normStage, $stageNormalized, true) && !in_array($st, $stageNormalized, true)) {
+                continue;
+            }
+
+            $qty = (float)($s->quantity ?? 0);
+            if (!$includeZero && $qty <= 0) {
+                continue;
+            }
+
+            $normG = strtoupper(trim((string)($s->grade ?? '')));
+            if (in_array($normG, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'])) {
+                $normG = 'NONE';
+            }
+
+            // Location breakdown
+            $locMapKey = "{$s->productId}_{$normG}_{$normStage}";
+            $locFallbackKey = "{$s->productId}__{$normStage}";
+            $locs = $locationMappings[$locMapKey] ?? ($locationMappings[$locFallbackKey] ?? []);
+
+            if ($qty <= 0) {
+                $locationText = 'Not Set';
+            } elseif (!empty($locs)) {
+                $locStrings = [];
+                foreach ($locs as $locName => $lQty) {
+                    if ($lQty > 0.0001) {
+                        $locStrings[] = $locName . ' (' . number_format($lQty, 2) . ' ' . $s->unit . ')';
+                    }
+                }
+                if ($isHtmlLocation) {
+                    $locationText = !empty($locStrings) ? '&bull; ' . implode('<br>&bull; ', $locStrings) : ($primaryLocName ? $primaryLocName . ' (' . number_format($qty, 2) . ' ' . $s->unit . ')' : 'Not Set');
+                } else {
+                    $locationText = !empty($locStrings) ? implode(' | ', $locStrings) : ($primaryLocName ? $primaryLocName . ' (' . number_format($qty, 2) . ' ' . $s->unit . ')' : 'Not Set');
+                }
+            } else {
+                if ($primaryLocName && $qty > 0) {
+                    $locationText = $isHtmlLocation ? "&bull; {$primaryLocName} (" . number_format($qty, 2) . " {$s->unit})" : "{$primaryLocName} (" . number_format($qty, 2) . " {$s->unit})";
+                } else {
+                    $locationText = 'Not Set';
+                }
+            }
+
+            $rate = (float) ($s->rate ?? 0.00);
+            $amount = round($qty * $rate, 2);
+
+            if ($qty > 0) {
+                $totalValuation += $amount;
+                $totalQuantity += $qty;
+            }
+
+            $items[] = [
+                'productId' => $s->productId,
+                'name'      => $s->name,
+                'stage'     => $s->stage,
+                'grade'     => $s->grade,
+                'quantity'  => $qty,
+                'unit'      => $s->unit,
+                'rate'      => $rate,
+                'amount'    => $amount,
+                'location'  => $locationText,
+            ];
+        }
+
+        return [
+            'items'          => $items,
+            'totalValuation' => $totalValuation,
+            'totalQuantity'  => $totalQuantity,
+        ];
+    }
+
     public function downloadStockPdf(Request $request)
     {
         @ini_set('memory_limit', '1024M');
@@ -1449,117 +1580,17 @@ class AdminController extends Controller
         if (!is_array($stages)) {
             $stages = explode(',', $stages);
         }
-        $stages = array_map('strtoupper', $stages);
+        $stages = array_filter(array_map('trim', array_map('strtoupper', $stages)));
+        if (empty($stages)) {
+            $stages = ['RAW', 'SEMI', 'FINISHED', 'PACKAGING'];
+        }
         
         $date = $request->input('date');
+        $includeZero = $request->boolean('include_zero', true);
 
-        $hasLimitRate = $this->hasStockLimitsRateColumn();
-        $rateSelect = $hasLimitRate 
-            ? "COALESCE(stock_limits.rate, products.rate, 0) as rate" 
-            : "products.rate";
-        $rateGroupBy = $hasLimitRate ? ['stock_limits.rate'] : [];
-
-        $stockQuery = DB::table('stocks')
-            ->join('products', 'stocks.product_id', '=', 'products.id');
-
-        if ($hasLimitRate) {
-            $stockQuery->leftJoin('stock_limits', function($join) {
-                $join->on('stocks.product_id', '=', 'stock_limits.product_id')
-                     ->on('stocks.stage', '=', 'stock_limits.stage')
-                     ->on('stocks.grade', '=', 'stock_limits.grade');
-            });
-        }
-
-        $stockQuery->whereIn('stocks.stage', $stages);
-
-        if ($date) {
-            $stockQuery->whereRaw('COALESCE(stocks.date, stocks.created_at) <= ?', [$date . ' 23:59:59']);
-        }
-
-        $stockData = $stockQuery->groupBy(array_merge(['stocks.product_id', 'stocks.stage', 'stocks.grade', 'products.name', 'products.unit', 'products.rate', 'products.sort_order'], $rateGroupBy))
-            ->selectRaw("
-                stocks.product_id as productId,
-                products.name,
-                products.unit,
-                {$rateSelect},
-                stocks.stage,
-                stocks.grade,
-                SUM(CASE WHEN stocks.transaction_type='IN' THEN stocks.quantity ELSE -stocks.quantity END) as quantity
-            ")
-            ->havingRaw("SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) > 0")
-            ->orderBy('stocks.stage')
-            ->orderBy('products.name', 'asc')
-            ->orderBy('stocks.grade', 'asc')
-            ->get();
-
-        // Bulk query for all location breakdowns in a single SQL call
-        $locQuery = DB::table('stocks')
-            ->leftJoin('locations', 'stocks.location_id', '=', 'locations.id')
-            ->whereIn('stocks.stage', $stages);
-
-        if ($date) {
-            $locQuery->whereRaw('COALESCE(stocks.date, stocks.created_at) <= ?', [$date . ' 23:59:59']);
-        }
-
-        $allLocations = $locQuery->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade', 'stocks.location_id', 'locations.name')
-            ->selectRaw("
-                stocks.product_id,
-                stocks.stage,
-                stocks.grade,
-                stocks.location_id,
-                IFNULL(locations.name, 'Unspecified') as name,
-                SUM(CASE WHEN transaction_type = 'IN' THEN quantity ELSE -quantity END) as quantity
-            ")
-            ->havingRaw("SUM(CASE WHEN transaction_type = 'IN' THEN quantity ELSE -quantity END) > 0")
-            ->get();
-
-        $locsByKey = [];
-        foreach ($allLocations as $l) {
-            $key = "{$l->product_id}_{$l->stage}_{$l->grade}";
-            $locsByKey[$key][] = $l;
-        }
-
-        // Preload all matching products in a single SQL call
-        $productIds = $stockData->pluck('productId')->unique();
-        $productsMap = Product::whereIn('id', $productIds)->get()->keyBy('id');
-
-        $totalValuation = 0.0;
-        $items = [];
-        foreach ($stockData as $s) {
-            $key = "{$s->productId}_{$s->stage}_{$s->grade}";
-            $itemLocs = $locsByKey[$key] ?? [];
-
-            $locStrings = [];
-            $assignedSum = 0;
-            foreach ($itemLocs as $l) {
-                if ($l->location_id) {
-                    $locStrings[] = "{$l->name} ({$l->quantity} {$s->unit})";
-                    $assignedSum += $l->quantity;
-                }
-            }
-            
-            $unassigned = $s->quantity - $assignedSum;
-            if ($unassigned > 0.01) {
-                $locStrings[] = "Unspecified ({$unassigned} {$s->unit})";
-            }
-            
-            $locationText = !empty($locStrings) ? '&bull; ' . implode('<br>&bull; ', $locStrings) : 'Not Specified';
-
-            $rate = (float) ($s->rate ?? 0.00);
-            $amount = $s->quantity * $rate;
-            $totalValuation += $amount;
-
-            $items[] = [
-                'name' => $s->name,
-                'stage' => $s->stage,
-                'grade' => $s->grade,
-                'quantity' => $s->quantity,
-                'unit' => $s->unit,
-                'location' => $locationText,
-                'rate' => $rate,
-                'amount' => $amount
-            ];
-        }
+        $exportData = $this->getExportStockData($stages, $date, $includeZero, true);
+        $items = $exportData['items'];
+        $totalValuation = $exportData['totalValuation'];
 
         $authUser = session('auth_user');
         $userRole = strtoupper($authUser['role'] ?? '');
@@ -1578,11 +1609,11 @@ class AdminController extends Controller
             || str_contains($referer, 'stock_manager');
 
         $pdfData = [
-            'items' => $items,
+            'items'          => $items,
             'totalValuation' => $totalValuation,
-            'generatedOn' => now()->format('d M Y, h:i A'),
-            'stages' => $stages,
-            'date' => $date,
+            'generatedOn'    => now()->format('d M Y, h:i A'),
+            'stages'         => $stages,
+            'date'           => $date,
             'isStockManager' => $isStockManager,
         ];
 
@@ -1592,7 +1623,6 @@ class AdminController extends Controller
             ->setOption('isHtml5ParserEnabled', true)
             ->setOption('isFontSubsettingEnabled', true);
         
-        $asOnDate = $date ? \Carbon\Carbon::parse($date)->format('d-m-Y') : now()->format('d-m-Y');
         $filename = 'ppf live stock.pdf';
 
         return $pdf->download($filename);
@@ -1610,81 +1640,12 @@ class AdminController extends Controller
         }
 
         $date = $request->input('date');
+        $includeZero = $request->boolean('include_zero', true);
 
-        $hasLimitRate = $this->hasStockLimitsRateColumn();
-        $rateSelect = $hasLimitRate 
-            ? "COALESCE(stock_limits.rate, products.rate, 0) as rate" 
-            : "products.rate";
-        $rateGroupBy = $hasLimitRate ? ['stock_limits.rate'] : [];
-
-        $stockQuery = DB::table('stocks')
-            ->join('products', 'stocks.product_id', '=', 'products.id');
-
-        if ($hasLimitRate) {
-            $stockQuery->leftJoin('stock_limits', function($join) {
-                $join->on('stocks.product_id', '=', 'stock_limits.product_id')
-                     ->on('stocks.stage', '=', 'stock_limits.stage')
-                     ->on('stocks.grade', '=', 'stock_limits.grade');
-            });
-        }
-
-        $stockQuery->whereIn('stocks.stage', $stages);
-
-        if ($date) {
-            $stockQuery->whereRaw('COALESCE(stocks.date, stocks.created_at) <= ?', [$date . ' 23:59:59']);
-        }
-
-        $stockData = $stockQuery->groupBy(array_merge([
-                'stocks.product_id',
-                'stocks.stage',
-                'stocks.grade',
-                'products.name',
-                'products.unit',
-                'products.rate',
-                'products.sort_order'
-            ], $rateGroupBy))
-            ->selectRaw("
-                stocks.product_id as productId,
-                products.name,
-                products.unit,
-                {$rateSelect},
-                stocks.stage,
-                stocks.grade,
-                products.sort_order,
-                SUM(CASE WHEN stocks.transaction_type='IN' THEN stocks.quantity ELSE -stocks.quantity END) as quantity
-            ")
-            ->havingRaw("SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) > 0")
-            ->orderBy('stocks.stage')
-            ->orderBy('products.name', 'asc')
-            ->orderBy('stocks.grade', 'asc')
-            ->get();
-
-        // Bulk query for all location breakdowns in a single SQL call
-        $locQuery = DB::table('stocks')
-            ->leftJoin('locations', 'stocks.location_id', '=', 'locations.id')
-            ->whereIn('stocks.stage', $stages);
-
-        if ($date) {
-            $locQuery->whereRaw('COALESCE(stocks.date, stocks.created_at) <= ?', [$date . ' 23:59:59']);
-        }
-
-        $allLocations = $locQuery->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade', 'stocks.location_id', 'locations.name')
-            ->selectRaw("
-                stocks.product_id,
-                stocks.stage,
-                stocks.grade,
-                stocks.location_id,
-                IFNULL(locations.name, 'Unspecified') as name,
-                SUM(CASE WHEN transaction_type = 'IN' THEN quantity ELSE -quantity END) as quantity
-            ")
-            ->havingRaw("SUM(CASE WHEN transaction_type = 'IN' THEN quantity ELSE -quantity END) > 0")
-            ->get();
-
-        $locsByKey = [];
-        foreach ($allLocations as $l) {
-            $key = "{$l->product_id}_{$l->stage}_{$l->grade}";
-            $locsByKey[$key][] = $l;
-        }
+        $exportData = $this->getExportStockData($stages, $date, $includeZero, false);
+        $items = $exportData['items'];
+        $totalValuation = $exportData['totalValuation'];
+        $totalQuantity = $exportData['totalQuantity'];
 
         $authUser = session('auth_user');
         $userRole = strtoupper($authUser['role'] ?? '');
@@ -1707,18 +1668,17 @@ class AdminController extends Controller
 
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
             'Pragma' => 'no-cache',
             'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
             'Expires' => '0'
         ];
 
-        $callback = function() use ($stockData, $locsByKey, $stages, $date, $asOnDate, $isStockManager) {
+        $callback = function() use ($items, $stages, $date, $asOnDate, $isStockManager, $totalValuation, $totalQuantity) {
             $handle = fopen('php://output', 'w');
-            // Write UTF-8 BOM so Excel opens it with proper UTF-8 encoding
             fputs($handle, "\xEF\xBB\xBF");
 
-            // Header Section: Matches PDF Report Title and Metadata
+            // Header Section
             fputcsv($handle, ['PENTAPURE LIVE STOCK AS ON DATE ' . $asOnDate]);
             fputcsv($handle, [
                 $date 
@@ -1738,34 +1698,24 @@ class AdminController extends Controller
             fputcsv($handle, ['Generated On:', now()->format('d M Y, h:i A'), '', 'Included Stages:', $stageLabelsStr]);
             fputcsv($handle, ['Report Type:', $reportType, '', 'Valuation Ref:', $valuationRef]);
 
-            // Summary Stats (matching PDF summary cards)
-            $totalItemsCount = count($stockData);
-            $totalQtySum = 0.0;
-            $totalValuationSum = 0.0;
-            foreach ($stockData as $s) {
-                $qty = (float) $s->quantity;
-                $rate = (float) ($s->rate ?? 0.0);
-                $totalQtySum += $qty;
-                $totalValuationSum += round($qty * $rate, 2);
-            }
-
+            // Summary Stats
+            $totalItemsCount = count($items);
             if (!$isStockManager) {
                 fputcsv($handle, [
                     'Total Items:', $totalItemsCount,
-                    'Total Stock Qty:', round($totalQtySum, 3),
-                    'Total Valuation (Ref):', 'Rs. ' . number_format($totalValuationSum, 2),
+                    'Total Stock Qty:', round($totalQuantity, 3),
+                    'Total Valuation (Ref):', 'Rs. ' . number_format($totalValuation, 2),
                     'Report Mode:', empty($date) ? 'LIVE' : 'HISTORICAL'
                 ]);
             } else {
                 fputcsv($handle, [
                     'Total Items:', $totalItemsCount,
-                    'Total Stock Qty:', round($totalQtySum, 3),
+                    'Total Stock Qty:', round($totalQuantity, 3),
                     'Active Stages:', count($stages) . ' Stages',
                     'Report Mode:', empty($date) ? 'LIVE' : 'HISTORICAL'
                 ]);
             }
 
-            // Blank row before data table
             fputcsv($handle, []);
 
             // Data Table Headers
@@ -1795,59 +1745,43 @@ class AdminController extends Controller
 
             // Data Rows
             $srNo = 1;
-            foreach ($stockData as $s) {
-                $key = "{$s->productId}_{$s->stage}_{$s->grade}";
-                $itemLocs = $locsByKey[$key] ?? [];
-
-                $locStrings = [];
-                $assignedSum = 0.0;
-                foreach ($itemLocs as $l) {
-                    if ($l->location_id) {
-                        $locStrings[] = "{$l->name} (" . round((float)$l->quantity, 3) . " {$s->unit})";
-                        $assignedSum += (float) $l->quantity;
-                    }
-                }
-                $unassigned = (float)$s->quantity - $assignedSum;
-                if ($unassigned > 0.01) {
-                    $locStrings[] = "Unspecified (" . round($unassigned, 3) . " {$s->unit})";
-                }
-                $locText = !empty($locStrings) ? implode(' | ', $locStrings) : 'Not Specified';
-
-                $qty = (float) $s->quantity;
-                $rate = (float) ($s->rate ?? 0.00);
+            foreach ($items as $s) {
+                $qty = (float) $s['quantity'];
+                $rate = (float) ($s['rate'] ?? 0.00);
                 $amount = round($qty * $rate, 2);
 
-                $stageRaw = strtoupper($s->stage ?? '');
+                $stageRaw = strtoupper($s['stage'] ?? '');
                 $stageLabel = $stageRaw === 'FINISHED' ? 'FG' : ($stageRaw === 'PACKAGING' ? 'PKG' : $stageRaw);
-                $hasGrade = !empty($s->grade) && !in_array(strtoupper($s->grade), ['NONE', 'N/A', 'DEFAULT', '-']);
-                $gradeText = $hasGrade ? strtoupper($s->grade) : '-';
+                $rawGrade = strtoupper(trim((string)($s['grade'] ?? '')));
+                $hasGrade = !empty($rawGrade) && !in_array($rawGrade, ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', '-'], true);
+                $gradeText = $hasGrade ? $rawGrade : '-';
 
                 if (!$isStockManager) {
                     fputcsv($handle, [
                         $srNo++,
-                        $s->name,
+                        $s['name'],
                         $gradeText,
                         $stageLabel,
-                        $locText,
+                        $s['location'],
                         round($qty, 3),
-                        $s->unit,
+                        $s['unit'],
                         round($rate, 2),
                         round($amount, 2)
                     ]);
                 } else {
                     fputcsv($handle, [
                         $srNo++,
-                        $s->name,
+                        $s['name'],
                         $gradeText,
                         $stageLabel,
-                        $locText,
+                        $s['location'],
                         round($qty, 3),
-                        $s->unit
+                        $s['unit']
                     ]);
                 }
             }
 
-            // Blank line followed by Total Row
+            // Total Row
             fputcsv($handle, []);
             if (!$isStockManager) {
                 fputcsv($handle, [
@@ -1856,10 +1790,10 @@ class AdminController extends Controller
                     '',
                     '',
                     'TOTAL STOCK VALUATION (REF):',
-                    round($totalQtySum, 3),
+                    round($totalQuantity, 3),
                     '',
                     '',
-                    round($totalValuationSum, 2)
+                    round($totalValuation, 2)
                 ]);
             } else {
                 fputcsv($handle, [
@@ -1868,12 +1802,11 @@ class AdminController extends Controller
                     '',
                     '',
                     'TOTAL QUANTITY:',
-                    round($totalQtySum, 3),
+                    round($totalQuantity, 3),
                     ''
                 ]);
             }
 
-            // Blank line followed by Notes
             fputcsv($handle, []);
             if (!$isStockManager) {
                 fputcsv($handle, ['* Note: Rates and valuation amounts listed above are based on internal stock reference costs and are not linked to sales panels.']);

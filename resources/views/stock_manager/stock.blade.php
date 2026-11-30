@@ -169,7 +169,7 @@
     /* Stock Table Uniform Column Alignment & Responsive Layout */
     .table-container table {
       width: 100% !important;
-      min-width: 900px !important;
+      min-width: 950px !important;
       table-layout: fixed !important;
       border-collapse: collapse !important;
     }
@@ -182,17 +182,21 @@
     .table-container table th:nth-child(1),
     .table-container table td:nth-child(1) {
       width: 44% !important;
-      min-width: 360px !important;
+      min-width: 380px !important;
+      max-width: 0 !important;
       text-align: left !important;
       padding-left: 0.75rem !important;
-      overflow: hidden !important;
+      padding-right: 0.75rem !important;
+      word-wrap: break-word !important;
+      overflow-wrap: break-word !important;
     }
     .table-container table th:nth-child(2),
     .table-container table td:nth-child(2) {
       width: 14% !important;
-      min-width: 100px !important;
+      min-width: 105px !important;
       text-align: right !important;
       white-space: nowrap !important;
+      padding-left: 0.5rem !important;
       padding-right: 0.75rem !important;
     }
     .table-container table th:nth-child(3),
@@ -219,17 +223,18 @@
       padding: 0.65rem 0.5rem !important;
     }
 
-    /* All Product Names in 1 line in tables with strict ellipsis to prevent cell overlap */
+    /* Prevent any text overlap in tables while keeping clean responsive flow */
     table td:first-child,
     table th:first-child {
-      white-space: nowrap !important;
+      max-width: 0 !important;
       overflow: hidden !important;
     }
     .table-container table td:first-child > div,
     table td:first-child div {
-      white-space: nowrap !important;
-      overflow: hidden !important;
-      text-overflow: ellipsis !important;
+      white-space: normal !important;
+      word-break: break-word !important;
+      overflow-wrap: break-word !important;
+      line-height: 1.35 !important;
       max-width: 100% !important;
       display: block !important;
     }

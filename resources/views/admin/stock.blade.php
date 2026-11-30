@@ -250,7 +250,7 @@
     /* Stock Table Uniform Column Alignment & Responsive Layout */
     .table-container table.stock-table {
       width: 100% !important;
-      min-width: 1080px !important;
+      min-width: 1100px !important;
       table-layout: fixed !important;
       border-collapse: collapse !important;
     }
@@ -263,17 +263,21 @@
     .table-container table.stock-table th:nth-child(1),
     .table-container table.stock-table td:nth-child(1) {
       width: 36% !important;
-      min-width: 360px !important;
+      min-width: 380px !important;
+      max-width: 0 !important;
       text-align: left !important;
       padding-left: 0.75rem !important;
-      overflow: hidden !important;
+      padding-right: 0.75rem !important;
+      word-wrap: break-word !important;
+      overflow-wrap: break-word !important;
     }
     .table-container table.stock-table th:nth-child(2),
     .table-container table.stock-table td:nth-child(2) {
-      width: 11% !important;
-      min-width: 100px !important;
+      width: 12% !important;
+      min-width: 110px !important;
       text-align: right !important;
       white-space: nowrap !important;
+      padding-left: 0.5rem !important;
       padding-right: 0.75rem !important;
     }
     .table-container table.stock-table th:nth-child(3),
@@ -301,8 +305,8 @@
     }
     .table-container table.stock-table th:nth-child(6),
     .table-container table.stock-table td:nth-child(6) {
-      width: 16% !important;
-      min-width: 165px !important;
+      width: 15% !important;
+      min-width: 160px !important;
       text-align: center !important;
       white-space: nowrap !important;
       padding: 0.65rem 0.5rem !important;
@@ -310,7 +314,7 @@
     .table-container table.stock-table th:nth-child(7),
     .table-container table.stock-table td:nth-child(7) {
       width: 8% !important;
-      min-width: 80px !important;
+      min-width: 85px !important;
       text-align: right !important;
       padding-right: 0.75rem !important;
     }
@@ -638,17 +642,18 @@
       }
     }
 
-    /* All Product Names in 1 line in tables with strict ellipsis to prevent cell overlap */
+    /* Prevent any text overlap in tables while keeping clean responsive flow */
     .stock-table td:first-child,
     .stock-table th:first-child {
-      white-space: nowrap !important;
+      max-width: 0 !important;
       overflow: hidden !important;
     }
     .stock-table td:first-child > div,
     .stock-table tbody td:first-child div {
-      white-space: nowrap !important;
-      overflow: hidden !important;
-      text-overflow: ellipsis !important;
+      white-space: normal !important;
+      word-break: break-word !important;
+      overflow-wrap: break-word !important;
+      line-height: 1.35 !important;
       max-width: 100% !important;
       display: block !important;
     }
@@ -3046,6 +3051,9 @@ function adminExportStockPdf() {
           <label style="display:flex; align-items:center; gap:10px; cursor:pointer; color:#333333 !important;">
             <input type="checkbox" id="export-stage-packaging" checked style="width:20px; height:20px; cursor:pointer;"> 📦 Packaging Materials
           </label>
+          <label style="display:flex; align-items:center; gap:10px; cursor:pointer; color:#1e293b !important; font-weight:600; padding-top:6px; border-top:1px dashed #e2e8f0;">
+            <input type="checkbox" id="export-include-zero" checked style="width:20px; height:20px; cursor:pointer;"> Include 0 Quantity Products (All Products)
+          </label>
         </div>
         
         <div style="margin-bottom:10px;">
@@ -3075,6 +3083,7 @@ function adminExportStockPdf() {
       const semi = document.getElementById('export-stage-semi').checked;
       const finished = document.getElementById('export-stage-finished').checked;
       const packaging = document.getElementById('export-stage-packaging')?.checked;
+      const includeZero = document.getElementById('export-include-zero')?.checked ?? true;
       const selectedDate = document.getElementById('export-date').value;
       
       const stages = [];
@@ -3088,17 +3097,18 @@ function adminExportStockPdf() {
         return false;
       }
 
-      return { stages, selectedDate };
+      return { stages, selectedDate, includeZero };
     }
   }).then(result => {
     if (!result.isConfirmed) return;
     
-    const { stages, selectedDate } = result.value;
+    const { stages, selectedDate, includeZero } = result.value;
     const btn = document.querySelector('button[onclick="adminExportStockPdf()"]');
     
     window.downloadPdfAsync('{{ route(request()->segment(1) . ".stock.pdf") }}', {
       stages: stages.join(','),
-      date: selectedDate
+      date: selectedDate,
+      include_zero: includeZero ? 1 : 0
     }, btn);
   });
 }
@@ -3122,6 +3132,9 @@ function adminExportStockCsv() {
           </label>
           <label style="display:flex; align-items:center; gap:10px; cursor:pointer; color:#333333 !important;">
             <input type="checkbox" id="export-csv-stage-packaging" checked style="width:20px; height:20px; cursor:pointer;"> 📦 Packaging Materials
+          </label>
+          <label style="display:flex; align-items:center; gap:10px; cursor:pointer; color:#1e293b !important; font-weight:600; padding-top:6px; border-top:1px dashed #e2e8f0;">
+            <input type="checkbox" id="export-csv-include-zero" checked style="width:20px; height:20px; cursor:pointer;"> Include 0 Quantity Products (All Products)
           </label>
         </div>
         
@@ -3152,6 +3165,7 @@ function adminExportStockCsv() {
       const semi = document.getElementById('export-csv-stage-semi').checked;
       const finished = document.getElementById('export-csv-stage-finished').checked;
       const packaging = document.getElementById('export-csv-stage-packaging').checked;
+      const includeZero = document.getElementById('export-csv-include-zero')?.checked ?? true;
       const selectedDate = document.getElementById('export-csv-date').value;
       
       const stages = [];
@@ -3165,12 +3179,12 @@ function adminExportStockCsv() {
         return false;
       }
 
-      return { stages, selectedDate };
+      return { stages, selectedDate, includeZero };
     }
   }).then(result => {
     if (!result.isConfirmed) return;
     
-    const { stages, selectedDate } = result.value;
+    const { stages, selectedDate, includeZero } = result.value;
     const form = document.createElement('form');
     form.method = 'POST';
     form.action = '{{ route(request()->segment(1) . ".stock.csv") }}';
@@ -3186,6 +3200,12 @@ function adminExportStockCsv() {
     stageInput.name = 'stages';
     stageInput.value = stages.join(',');
     form.appendChild(stageInput);
+    
+    const zeroInput = document.createElement('input');
+    zeroInput.type = 'hidden';
+    zeroInput.name = 'include_zero';
+    zeroInput.value = includeZero ? '1' : '0';
+    form.appendChild(zeroInput);
     
     if (selectedDate) {
       const dateInput = document.createElement('input');

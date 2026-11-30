@@ -444,6 +444,8 @@ class StockManagerController extends Controller
         }
 
         $allStock = collect();
+        $dedupByKey = [];
+
         foreach ($stockAggMap as $key => $agg) {
             $product = $products->get($agg['product_id']);
             if (!$product) {
@@ -457,6 +459,18 @@ class StockManagerController extends Controller
             $alertLim = $lim ? (float)($lim->alert_limit ?? 0) : 0;
             $thresh = (float)($product->threshold ?? 0);
             $alertLimit = $alertLim > 0 ? $alertLim : $thresh;
+
+            $normName = strtoupper(trim((string)$product->name));
+            $dedupKey = "{$normName}_{$agg['stage']}_{$agg['grade']}";
+
+            if (isset($dedupByKey[$dedupKey])) {
+                $existing = $dedupByKey[$dedupKey];
+                $existing->quantity += $agg['quantity'];
+                if ($rate > $existing->rate) {
+                    $existing->rate = $rate;
+                }
+                continue;
+            }
 
             $item = (object) [
                 'productId'    => $agg['product_id'],
@@ -473,17 +487,20 @@ class StockManagerController extends Controller
                 'quantity'     => $agg['quantity'],
             ];
 
+            $dedupByKey[$dedupKey] = $item;
             $allStock->push($item);
         }
 
         return $allStock->sort(function ($a, $b) {
-            $stageCmp = strcmp($a->stage, $b->stage);
-            if ($stageCmp !== 0) return $stageCmp;
+            $stageOrder = ['RAW' => 1, 'SEMI' => 2, 'FINISHED' => 3, 'PACKAGING' => 4];
+            $prioA = $stageOrder[$a->stage] ?? 99;
+            $prioB = $stageOrder[$b->stage] ?? 99;
+            if ($prioA !== $prioB) return $prioA <=> $prioB;
 
-            $nameCmp = strcasecmp($a->name, $b->name);
+            $nameCmp = strcasecmp(trim($a->name), trim($b->name));
             if ($nameCmp !== 0) return $nameCmp;
 
-            return strcmp($a->grade, $b->grade);
+            return strcasecmp(trim($a->grade), trim($b->grade));
         })->values();
     }
 
@@ -500,58 +517,53 @@ class StockManagerController extends Controller
             ->join('locations', 'stocks.location_id', '=', 'locations.id')
             ->selectRaw("
                 stocks.product_id,
-                stocks.stage,
-                stocks.grade,
+                CASE
+                    WHEN UPPER(TRIM(stocks.stage)) IN ('FG', 'FINISHED') THEN 'FINISHED'
+                    WHEN UPPER(TRIM(stocks.stage)) IN ('PKG', 'PM', 'PACKAGING') THEN 'PACKAGING'
+                    ELSE UPPER(TRIM(stocks.stage))
+                END as norm_stage,
+                CASE 
+                    WHEN UPPER(TRIM(COALESCE(stocks.grade, ''))) IN ('', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-') THEN 'NONE'
+                    ELSE UPPER(TRIM(stocks.grade))
+                END as norm_grade,
                 locations.name as location_name,
                 SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) as quantity
             ")
-            ->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade', 'locations.name')
-            ->havingRaw("quantity > 0")
+            ->groupBy('stocks.product_id', 'norm_stage', 'norm_grade', 'locations.name')
+            ->havingRaw("SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) > 0")
             ->get();
 
         $rawUnassignedStock = DB::table('stocks')
             ->whereNull('stocks.location_id')
             ->selectRaw("
                 stocks.product_id,
-                stocks.stage,
-                stocks.grade,
+                CASE
+                    WHEN UPPER(TRIM(stocks.stage)) IN ('FG', 'FINISHED') THEN 'FINISHED'
+                    WHEN UPPER(TRIM(stocks.stage)) IN ('PKG', 'PM', 'PACKAGING') THEN 'PACKAGING'
+                    ELSE UPPER(TRIM(stocks.stage))
+                END as norm_stage,
+                CASE 
+                    WHEN UPPER(TRIM(COALESCE(stocks.grade, ''))) IN ('', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-') THEN 'NONE'
+                    ELSE UPPER(TRIM(stocks.grade))
+                END as norm_grade,
                 SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) as quantity
             ")
-            ->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade')
+            ->groupBy('stocks.product_id', 'norm_stage', 'norm_grade')
+            ->havingRaw("SUM(CASE WHEN stocks.transaction_type = 'IN' THEN stocks.quantity ELSE -stocks.quantity END) > 0")
             ->get();
 
         $locationMappings = [];
         foreach ($rawLocationStock as $ls) {
-            $normStage = strtoupper(trim((string)$ls->stage));
-            if (in_array($normStage, ['FG', 'FINISHED'])) $normStage = 'FINISHED';
-            elseif (in_array($normStage, ['PKG', 'PM', 'PACKAGING'])) $normStage = 'PACKAGING';
-            elseif ($normStage === 'SEMI') $normStage = 'SEMI';
-            elseif ($normStage === 'RAW') $normStage = 'RAW';
-
-            $normG = strtoupper(trim((string)($ls->grade ?? '')));
-            if (in_array($normG, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'])) $normG = 'NONE';
-
             $qty = (float) $ls->quantity;
-
-            foreach (["{$ls->product_id}_{$normG}_{$normStage}", "{$ls->product_id}__{$normStage}"] as $k) {
+            foreach (["{$ls->product_id}_{$ls->norm_grade}_{$ls->norm_stage}", "{$ls->product_id}__{$ls->norm_stage}"] as $k) {
                 $locationMappings[$k][$ls->location_name] = ($locationMappings[$k][$ls->location_name] ?? 0) + $qty;
             }
         }
 
         if ($primaryLocName) {
             foreach ($rawUnassignedStock as $us) {
-                $normStage = strtoupper(trim((string)$us->stage));
-                if (in_array($normStage, ['FG', 'FINISHED'])) $normStage = 'FINISHED';
-                elseif (in_array($normStage, ['PKG', 'PM', 'PACKAGING'])) $normStage = 'PACKAGING';
-                elseif ($normStage === 'SEMI') $normStage = 'SEMI';
-                elseif ($normStage === 'RAW') $normStage = 'RAW';
-
-                $normG = strtoupper(trim((string)($us->grade ?? '')));
-                if (in_array($normG, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'])) $normG = 'NONE';
-
                 $qty = (float) $us->quantity;
-
-                foreach (["{$us->product_id}_{$normG}_{$normStage}", "{$us->product_id}__{$normStage}"] as $k) {
+                foreach (["{$us->product_id}_{$us->norm_grade}_{$us->norm_stage}", "{$us->product_id}__{$us->norm_stage}"] as $k) {
                     $locationMappings[$k][$primaryLocName] = max(0, ($locationMappings[$k][$primaryLocName] ?? 0) + $qty);
                 }
             }
