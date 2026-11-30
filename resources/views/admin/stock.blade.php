@@ -247,10 +247,10 @@
       -moz-appearance: textfield;
     }
     
-    /* Stock Table Uniform Column Alignment */
+    /* Stock Table Uniform Column Alignment & Responsive Layout */
     .table-container table.stock-table {
       width: 100% !important;
-      min-width: 820px !important;
+      min-width: 1080px !important;
       table-layout: fixed !important;
       border-collapse: collapse !important;
     }
@@ -261,19 +261,59 @@
       box-sizing: border-box !important;
     }
     .table-container table.stock-table th:nth-child(1),
-    .table-container table.stock-table td:nth-child(1) { width: 44% !important; text-align: left !important; }
+    .table-container table.stock-table td:nth-child(1) {
+      width: 36% !important;
+      min-width: 360px !important;
+      text-align: left !important;
+      padding-left: 0.75rem !important;
+      overflow: hidden !important;
+    }
     .table-container table.stock-table th:nth-child(2),
-    .table-container table.stock-table td:nth-child(2) { width: 11% !important; text-align: right !important; white-space: nowrap !important; }
+    .table-container table.stock-table td:nth-child(2) {
+      width: 11% !important;
+      min-width: 100px !important;
+      text-align: right !important;
+      white-space: nowrap !important;
+      padding-right: 0.75rem !important;
+    }
     .table-container table.stock-table th:nth-child(3),
-    .table-container table.stock-table td:nth-child(3) { width: 5% !important; text-align: left !important; }
+    .table-container table.stock-table td:nth-child(3) {
+      width: 6% !important;
+      min-width: 55px !important;
+      text-align: left !important;
+      padding-left: 0.5rem !important;
+    }
     .table-container table.stock-table th:nth-child(4),
-    .table-container table.stock-table td:nth-child(4) { width: 13% !important; text-align: right !important; white-space: nowrap !important; }
+    .table-container table.stock-table td:nth-child(4) {
+      width: 12% !important;
+      min-width: 115px !important;
+      text-align: right !important;
+      white-space: nowrap !important;
+      padding-right: 0.75rem !important;
+    }
     .table-container table.stock-table th:nth-child(5),
-    .table-container table.stock-table td:nth-child(5) { width: 10% !important; text-align: right !important; white-space: nowrap !important; }
+    .table-container table.stock-table td:nth-child(5) {
+      width: 11% !important;
+      min-width: 105px !important;
+      text-align: right !important;
+      white-space: nowrap !important;
+      padding-right: 0.75rem !important;
+    }
     .table-container table.stock-table th:nth-child(6),
-    .table-container table.stock-table td:nth-child(6) { width: 11% !important; text-align: center !important; }
+    .table-container table.stock-table td:nth-child(6) {
+      width: 16% !important;
+      min-width: 165px !important;
+      text-align: center !important;
+      white-space: nowrap !important;
+      padding: 0.65rem 0.5rem !important;
+    }
     .table-container table.stock-table th:nth-child(7),
-    .table-container table.stock-table td:nth-child(7) { width: 6% !important; text-align: right !important; }
+    .table-container table.stock-table td:nth-child(7) {
+      width: 8% !important;
+      min-width: 80px !important;
+      text-align: right !important;
+      padding-right: 0.75rem !important;
+    }
 
     .table-container table.stock-table td:nth-child(7) > div {
       justify-content: flex-end !important;
@@ -598,11 +638,19 @@
       }
     }
 
-    /* All Product Names in 1 line in tables */
+    /* All Product Names in 1 line in tables with strict ellipsis to prevent cell overlap */
     .stock-table td:first-child,
-    .stock-table th:first-child,
+    .stock-table th:first-child {
+      white-space: nowrap !important;
+      overflow: hidden !important;
+    }
+    .stock-table td:first-child > div,
     .stock-table tbody td:first-child div {
       white-space: nowrap !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      max-width: 100% !important;
+      display: block !important;
     }
 
     /* ── REDESIGNED STOCK UI STYLES ─────────────────────────────────────── */
@@ -1047,6 +1095,9 @@
       cursor: pointer;
       color: var(--primary-light, #8a5a00) !important;
       font-weight: 600;
+      white-space: nowrap !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
       transition: all 0.15s ease;
     }
     .table-container table.stock-table td.location-col:hover {
@@ -1192,7 +1243,7 @@
           @endphp
           <tr @if($isLow && $hasQty) class="low-stock-row" title="Low Stock! min_qty is {{ $s->alert_limit }}" @endif>
             <td style="font-weight:400;">
-              <div style="font-weight:normal; color:var(--text-color);">
+              <div style="font-weight:normal; color:var(--text-color);" title="{{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_{{ $s->grade }}@endif (RAW)">
                 {{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_<strong>{{ $s->grade }}</strong>@endif <span style='font-weight:bold;'>(RAW)</span>
               </div>
             </td>
@@ -1286,7 +1337,7 @@
           @endphp
           <tr @if($isLow && $hasQty) class="low-stock-row" title="Low Stock! min_qty is {{ $s->alert_limit }}" @endif>
             <td style="font-weight:400;">
-              <div style="font-weight:normal; color:var(--text-color);">
+              <div style="font-weight:normal; color:var(--text-color);" title="{{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_{{ $s->grade }}@endif (SEMI)">
                 {{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_<strong>{{ $s->grade }}</strong>@endif <span style='font-weight:bold;'>(SEMI)</span>
               </div>
             </td>
@@ -1380,7 +1431,7 @@
           @endphp
           <tr @if($isLow && $hasQty) class="low-stock-row" title="Low Stock! min_qty is {{ $s->alert_limit }}" @endif>
             <td style="font-weight:400;">
-              <div style="font-weight:normal; color:var(--text-color);">
+              <div style="font-weight:normal; color:var(--text-color);" title="{{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_{{ $s->grade }}@endif (FG)">
                 {{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_<strong>{{ $s->grade }}</strong>@endif <span style='font-weight:bold;'>(FG)</span>
               </div>
             </td>
@@ -1474,7 +1525,7 @@
           @endphp
           <tr @if($isLow && $hasQty) class="low-stock-row" title="Low Stock! min_qty is {{ $s->alert_limit }}" @endif>
             <td style="font-weight:400;">
-              <div style="font-weight:normal; color:var(--text-color);">
+              <div style="font-weight:normal; color:var(--text-color);" title="{{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_{{ $s->grade }}@endif (PM)">
                 {{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_<strong>{{ $s->grade }}</strong>@endif <span style='font-weight:bold;'>(PM)</span>
               </div>
             </td>
@@ -2542,7 +2593,7 @@ function updateStockTables(stockData) {
       html += `
         <tr class="${rowClass}" ${titleAttr}>
           <td>
-            <div style="font-weight:normal; color:var(--text-color);">
+            <div style="font-weight:normal; color:var(--text-color);" title="${escapeHtml(s.name)}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(s.grade.trim().toUpperCase())) ? '_' + escapeHtml(s.grade) : ''} (${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})">
               @php @endphp${s.name}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(s.grade.trim().toUpperCase())) ? '_<strong>' + escapeHtml(s.grade) + '</strong>' : ''} <span style="font-weight:bold;">(${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})</span>
             </div>
           </td>
