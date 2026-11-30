@@ -1484,8 +1484,8 @@ class AdminController extends Controller
             return $st;
         }, $stages);
 
-        $primaryLoc = Location::where('is_primary', true)->first();
-        $primaryLocName = $primaryLoc ? $primaryLoc->name : null;
+        $allLocations = Location::orderBy('name')->get(['id', 'name']);
+        $primaryLocName = $allLocations->first(fn($l) => in_array(strtoupper(trim($l->name)), ['MAIN WAREHOUSE', 'DEFAULT', 'GENERAL', 'WAREHOUSE', 'MAIN']))?->name ?: $allLocations->first()?->name;
 
         // 3. Get accurate location mapping
         $locationMappings = $this->getLocationAndUnassignedMappings($primaryLocName, $allStock, $date);
