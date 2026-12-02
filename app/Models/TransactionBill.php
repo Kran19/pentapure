@@ -41,9 +41,164 @@ class TransactionBill extends Model
     }
 
     /**
-     * Locate the file on the physical disk across all possible Laravel storage structures.
+     * Normalize relative bill file path (e.g. bills/123/abc.jpg).
      */
-    public static function resolveDiskPath(?string $filePath): ?string
+    public static function normalizeRelativePath(?string $filePath): string
+    {
+        if (empty($filePath)) {
+            return '';
+        }
+
+        if (str_starts_with($filePath, 'http://') || str_starts_with($filePath, 'https://')) {
+            $urlPath = parse_url($filePath, PHP_URL_PATH);
+            if ($urlPath) {
+                $filePath = $urlPath;
+            }
+        }
+
+        $clean = ltrim(str_replace('\\', '/', trim($filePath)), '/');
+        return ltrim(preg_replace('/^(public\/|storage\/)+/i', '', $clean), '/');
+    }
+
+    /**
+     * Store or update a bill file backup inside MySQL transaction_bill_backups
+     * so SQL dumps preserve uploaded bill images and PDFs.
+     */
+    public static function storeDbBackup(
+        string $filePath,
+        string $rawBytes,
+        ?int $billId = null,
+        ?int $txId = null,
+        ?string $mimeType = null
+    ): bool {
+        if (strlen($rawBytes) < 10) {
+            return false;
+        }
+
+        try {
+            if (!\Illuminate\Support\Facades\Schema::hasTable('transaction_bill_backups')) {
+                return false;
+            }
+
+            $relPath = self::normalizeRelativePath($filePath);
+            if ($relPath === '') {
+                return false;
+            }
+
+            $fileName = basename($relPath);
+            $mime = $mimeType ?: 'application/octet-stream';
+
+            TransactionBillBackup::updateOrCreate(
+                ['file_path' => $relPath],
+                [
+                    'transaction_bill_id' => $billId,
+                    'transaction_id'      => $txId,
+                    'file_name'           => $fileName,
+                    'mime_type'           => $mime,
+                    'file_base64'         => base64_encode($rawBytes),
+                ]
+            );
+
+            return true;
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('TransactionBill::storeDbBackup skipped: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Remove a bill backup from MySQL when the bill is explicitly deleted.
+     */
+    public static function deleteDbBackup(?string $filePath, ?int $billId = null): void
+    {
+        try {
+            if (!\Illuminate\Support\Facades\Schema::hasTable('transaction_bill_backups')) {
+                return;
+            }
+
+            $relPath = self::normalizeRelativePath($filePath);
+            $query = TransactionBillBackup::query();
+            $hasCondition = false;
+
+            if ($billId) {
+                $query->where('transaction_bill_id', $billId);
+                $hasCondition = true;
+            }
+            if ($relPath !== '') {
+                if ($hasCondition) {
+                    $query->orWhere('file_path', $relPath);
+                } else {
+                    $query->where('file_path', $relPath);
+                    $hasCondition = true;
+                }
+            }
+
+            if ($hasCondition) {
+                $query->delete();
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('TransactionBill::deleteDbBackup skipped: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Self-heal a missing bill file onto disk from MySQL transaction_bill_backups.
+     */
+    public static function selfHealFromDb(?string $filePath, ?int $billId = null): ?string
+    {
+        try {
+            if (!\Illuminate\Support\Facades\Schema::hasTable('transaction_bill_backups')) {
+                return null;
+            }
+
+            $relPath = self::normalizeRelativePath($filePath);
+            $basename = $relPath !== '' ? basename($relPath) : '';
+
+            $backup = null;
+            if ($relPath !== '') {
+                $backup = TransactionBillBackup::where('file_path', $relPath)->first();
+            }
+            if (!$backup && $billId) {
+                $backup = TransactionBillBackup::where('transaction_bill_id', $billId)->first();
+            }
+            if (!$backup && $basename !== '' && $basename !== '.' && $basename !== '..') {
+                $backup = TransactionBillBackup::where('file_name', $basename)->first();
+            }
+
+            if (!$backup || empty($backup->file_base64)) {
+                return null;
+            }
+
+            $rawBytes = base64_decode($backup->file_base64, true);
+            if ($rawBytes === false || strlen($rawBytes) < 10) {
+                return null;
+            }
+
+            $targetRel = $relPath !== '' ? $relPath : self::normalizeRelativePath($backup->file_path);
+            if ($targetRel === '') {
+                return null;
+            }
+
+            $targetDiskPath = storage_path('app/public/' . $targetRel);
+            $dir = dirname($targetDiskPath);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+
+            if (@file_put_contents($targetDiskPath, $rawBytes) !== false && file_exists($targetDiskPath)) {
+                return realpath($targetDiskPath) ?: $targetDiskPath;
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('TransactionBill::selfHealFromDb failed: ' . $e->getMessage());
+        }
+
+        return null;
+    }
+
+    /**
+     * Locate the file ONLY on physical disk (without DB self-healing).
+     */
+    public static function findExistingDiskFileOnly(?string $filePath): ?string
     {
         if (empty($filePath)) {
             return null;
@@ -123,11 +278,25 @@ class TransactionBill extends Model
     }
 
     /**
+     * Locate the file on the physical disk across all possible Laravel storage structures,
+     * automatically self-healing from MySQL transaction_bill_backups if missing on disk.
+     */
+    public static function resolveDiskPath(?string $filePath, ?int $billId = null): ?string
+    {
+        $diskPath = self::findExistingDiskFileOnly($filePath);
+        if ($diskPath) {
+            return $diskPath;
+        }
+
+        return self::selfHealFromDb($filePath, $billId);
+    }
+
+    /**
      * Get the absolute disk path (for FPDI/image embedding in PDF).
      */
     public function getAbsolutePathAttribute(): string
     {
-        $resolved = self::resolveDiskPath($this->file_path);
+        $resolved = self::resolveDiskPath($this->file_path, $this->id);
         if ($resolved) {
             return $resolved;
         }

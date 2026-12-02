@@ -283,6 +283,7 @@ class CashierController extends Controller
             @unlink(storage_path('app/public/' . $bill->file_path));
         }
         Storage::delete($bill->file_path);
+        TransactionBill::deleteDbBackup($bill->file_path, $bill->id);
         $bill->delete();
 
         return response()->json(['success' => true, 'message' => 'Bill deleted.']);
@@ -346,8 +347,8 @@ class CashierController extends Controller
             abort(403, 'Unauthorized to view this bill.');
         }
 
-        // Search for file on disk across possible storage locations using resolveDiskPath first
-        $path = TransactionBill::resolveDiskPath($bill->file_path);
+        // Search for file on disk across possible storage locations (auto-heals from MySQL backup if missing)
+        $path = TransactionBill::resolveDiskPath($bill->file_path, $bill->id);
         if (!$path && !empty($bill->absolute_path) && file_exists($bill->absolute_path) && is_file($bill->absolute_path)) {
             $path = $bill->absolute_path;
         }
@@ -1545,7 +1546,7 @@ class CashierController extends Controller
         $name = $file->getClientOriginalName();
         $path = $file->storeAs("bills/{$txId}", uniqid() . '.' . $ext, 'public');
 
-        return TransactionBill::create([
+        $bill = TransactionBill::create([
             'transaction_id' => $txId,
             'file_path'      => $path,
             'file_type'      => $type,
@@ -1554,6 +1555,17 @@ class CashierController extends Controller
             'file_size'      => $file->getSize(),
             'sort_order'     => $sortOrder,
         ]);
+
+        // Automatically store a copy in MySQL transaction_bill_backups for zero-data-loss self-healing
+        $diskPath = storage_path('app/public/' . ltrim($path, '/\\'));
+        if (file_exists($diskPath)) {
+            $rawBytes = @file_get_contents($diskPath);
+            if ($rawBytes !== false && strlen($rawBytes) >= 10) {
+                TransactionBill::storeDbBackup($path, $rawBytes, $bill->id, $txId, $mime);
+            }
+        }
+
+        return $bill;
     }
 
     /**

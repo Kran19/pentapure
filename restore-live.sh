@@ -106,9 +106,10 @@ EOF
     chmod 644 "$TARGET/index.php" "$TARGET/.htaccess"
 done
 
-# 5b. Self-heal LR images from MySQL dispatch_lr_backups and mirror to web roots
-echo "Syncing LR image backups from database..."
+# 5b. Self-heal LR images & cashier bills from MySQL backup tables and mirror LR images to web roots
+echo "Syncing LR & bill backups from database..."
 php artisan lr:sync-backups || true
+php artisan bills:sync-backups || true
 for TARGET in "${TARGET_DIRS[@]}"; do
     mkdir -p "$TARGET/lr_images"
     cp -r "$APP_DIR/public/lr_images/"* "$TARGET/lr_images/" 2>/dev/null || true
