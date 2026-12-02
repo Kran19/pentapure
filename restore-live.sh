@@ -21,14 +21,26 @@ echo "Pulling latest code from main (only updates tracked source files; database
 git fetch origin main
 git reset --hard origin/main
 
-# 2. Configure .env with live database credentials
+# 2. Configure .env safely without hardcoding secrets in Git
 echo "Configuring .env..."
 if [ ! -f ".env" ]; then
     cp .env.example .env
 fi
-sed -i 's/DB_DATABASE=.*/DB_DATABASE=u192814865_pp/' .env
-sed -i 's/DB_USERNAME=.*/DB_USERNAME=u192814865_pp/' .env
-sed -i 's/DB_PASSWORD=.*/DB_PASSWORD="PP@0706#pp"/' .env
+sed -i 's/^APP_DEBUG=.*/APP_DEBUG=false/' .env
+
+if [ -n "${DB_DATABASE:-}" ]; then
+    sed -i "s|^DB_DATABASE=.*|DB_DATABASE=${DB_DATABASE}|" .env
+fi
+if [ -n "${DB_USERNAME:-}" ]; then
+    sed -i "s|^DB_USERNAME=.*|DB_USERNAME=${DB_USERNAME}|" .env
+fi
+if [ -n "${DB_PASSWORD:-}" ]; then
+    sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=\"${DB_PASSWORD}\"|" .env
+fi
+
+if grep -q '^DB_PASSWORD=your_database_password' .env || grep -q '^DB_PASSWORD=$' .env; then
+    echo "WARNING: Please set DB_DATABASE, DB_USERNAME, and DB_PASSWORD in .env (or pass them as environment variables) before running."
+fi
 
 # 3. Ensure PHP vendor packages exist (skip composer scripts since proc_open is disabled on Hostinger CLI)
 if [ ! -d "vendor" ] || [ ! -f "vendor/autoload.php" ]; then
