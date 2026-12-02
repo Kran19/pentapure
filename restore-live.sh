@@ -17,7 +17,7 @@ if [ ! -d "$APP_DIR" ]; then
 fi
 
 cd "$APP_DIR"
-echo "Pulling latest code from main..."
+echo "Pulling latest code from main (only updates tracked source files; database & untracked uploads are untouched)..."
 git fetch origin main
 git reset --hard origin/main
 
@@ -37,8 +37,10 @@ if [ ! -d "vendor" ] || [ ! -f "vendor/autoload.php" ]; then
 fi
 php artisan package:discover --ansi
 
-# 4. Generate app key if needed and set permissions
-php artisan key:generate --force
+# 4. Generate app key ONLY if missing (preserves existing sessions/encrypted values) and set permissions
+if ! grep -q '^APP_KEY=base64:' .env; then
+    php artisan key:generate --force
+fi
 chmod -R 775 storage bootstrap/cache
 
 # 5. Setup web root directories (both public_html and domains/pentapureadmin.in/public_html)
