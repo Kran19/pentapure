@@ -30,11 +30,12 @@ sed -i 's/DB_DATABASE=.*/DB_DATABASE=u192814865_pp/' .env
 sed -i 's/DB_USERNAME=.*/DB_USERNAME=u192814865_pp/' .env
 sed -i 's/DB_PASSWORD=.*/DB_PASSWORD="PP@0706#pp"/' .env
 
-# 3. Ensure PHP vendor packages exist
+# 3. Ensure PHP vendor packages exist (skip composer scripts since proc_open is disabled on Hostinger CLI)
 if [ ! -d "vendor" ] || [ ! -f "vendor/autoload.php" ]; then
     echo "Installing composer dependencies..."
-    composer install --no-dev --optimize-autoloader --no-interaction
+    composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
 fi
+php artisan package:discover --ansi
 
 # 4. Generate app key if needed and set permissions
 php artisan key:generate --force
@@ -89,6 +90,14 @@ EOF
     # Permissions
     chmod 755 "$TARGET"
     chmod 644 "$TARGET/index.php" "$TARGET/.htaccess"
+done
+
+# 5b. Self-heal LR images from MySQL dispatch_lr_backups and mirror to web roots
+echo "Syncing LR image backups from database..."
+php artisan lr:sync-backups || true
+for TARGET in "${TARGET_DIRS[@]}"; do
+    mkdir -p "$TARGET/lr_images"
+    cp -r "$APP_DIR/public/lr_images/"* "$TARGET/lr_images/" 2>/dev/null || true
 done
 
 # 6. Clear caches
