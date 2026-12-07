@@ -42,6 +42,31 @@ if grep -q '^DB_PASSWORD=your_database_password' .env || grep -q '^DB_PASSWORD=$
     echo "WARNING: Please set DB_DATABASE, DB_USERNAME, and DB_PASSWORD in .env (or pass them as environment variables) before running."
 fi
 
+# 2b. Ensure PHP 8.3 extensions exist if Hostinger CageFS conf was cleared
+if [ -d "/opt/alt/php83/link" ] && [ ! -f "/opt/alt/php83/link/conf/default.ini" ]; then
+    echo "Restoring PHP 8.3 CageFS extension config..."
+    mkdir -p /opt/alt/php83/link/conf
+    cat << 'EOF' > /opt/alt/php83/link/conf/default.ini
+extension=bcmath.so
+extension=dom.so
+extension=fileinfo.so
+extension=gd.so
+extension=gmp.so
+extension=intl.so
+extension=mbstring.so
+extension=mysqlnd.so
+extension=nd_mysqli.so
+extension=pdo.so
+extension=nd_pdo_mysql.so
+extension=phar.so
+extension=posix.so
+extension=sodium.so
+extension=xmlreader.so
+extension=xmlwriter.so
+extension=zip.so
+EOF
+fi
+
 # 3. Ensure PHP vendor packages exist (skip composer scripts since proc_open is disabled on Hostinger CLI)
 if [ ! -d "vendor" ] || [ ! -f "vendor/autoload.php" ]; then
     echo "Installing composer dependencies..."
