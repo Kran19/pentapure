@@ -353,6 +353,43 @@ class StockManagerActionTest extends TestCase
         $clearRes->assertJson(['success' => true]);
         $this->assertEquals(0, Stock::count());
     }
+
+    public function test_stock_manager_action_renders_product_smart_search_with_stage_grades_and_avail(): void
+    {
+        $gradeA = \App\Models\Grade::firstOrCreate(['name' => '80 MESH']);
+        $pmProduct = Product::create([
+            'name' => 'CORRUGATED MASTER CARTON',
+            'type' => 'PACKAGING',
+            'unit' => 'pcs',
+            'threshold' => 10,
+            'is_active' => true,
+        ]);
+        $pmProduct->grades()->attach($gradeA->id);
+
+        Stock::create([
+            'product_id' => $pmProduct->id,
+            'user_id' => $this->stockManager->id,
+            'stage' => 'PACKAGING',
+            'grade' => '80 MESH',
+            'location_id' => $this->location->id,
+            'quantity' => 42.5,
+            'transaction_type' => 'IN',
+        ]);
+
+        $response = $this->withSession(['auth_user' => $this->stockManager->toArray()])
+            ->get('/stock_manager/action')
+            ->assertStatus(200);
+
+        $html = $response->getContent();
+        $this->assertStringContainsString('Smart Search', $html);
+        $this->assertStringContainsString('initSmProductSelect2', $html);
+        $this->assertStringContainsString('sm-product-select2-dropdown', $html);
+        $this->assertStringContainsString('select2:open.smFocus', $html);
+        $this->assertStringContainsString('data-name="CORRUGATED MASTER CARTON"', $html);
+        $this->assertStringContainsString('data-stage="PM"', $html);
+        $this->assertStringContainsString('data-avail="42.5"', $html);
+        $this->assertStringContainsString('data-grades="80 MESH"', $html);
+    }
 }
 
 

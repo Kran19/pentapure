@@ -6,7 +6,11 @@
   $todayDateIst = $nowIst->format('Y-m-d');
   $nowTimeIst = $nowIst->format('H:i');
 
-  $productsJson = $pageData['products']->map(function($p) {
+  $liveStockByProd = collect($pageData['liveStock'] ?? [])
+      ->groupBy(fn($item) => (int) (data_get($item, 'productId') ?? data_get($item, 'product_id') ?? 0))
+      ->map(fn($group) => (float) $group->sum(fn($item) => (float) data_get($item, 'quantity', 0)));
+
+  $productsJson = $pageData['products']->map(function($p) use ($liveStockByProd) {
       $gradesList = $p->grades->pluck('name')->toArray();
       if (empty($gradesList)) $gradesList = ['NONE'];
       return [
@@ -14,6 +18,7 @@
           'name' => $p->name,
           'type' => $p->type,
           'unit' => $p->unit ?? 'kg',
+          'avail' => round((float) ($liveStockByProd[$p->id] ?? 0), 3),
           'grades' => $gradesList
       ];
   });
@@ -120,30 +125,116 @@ input[type=number].no-spinners {
   -moz-appearance: textfield;
 }
 
-/* Select2 Custom Styles */
+/* Select2 Smart Search Custom Styles */
+.select2-container {
+  width: 100% !important;
+}
 .select2-container .select2-selection--single {
   height: 2.75rem !important;
   border: 1px solid #d1d5db !important;
   border-radius: 8px !important;
   display: flex !important;
   align-items: center !important;
-  background-color: #fff !important;
+  background-color: #ffffff !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+.select2-container--default.select2-container--focus .select2-selection--single,
+.select2-container--default.select2-container--open .select2-selection--single {
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18) !important;
+  outline: none !important;
 }
 .select2-container--default .select2-selection--single .select2-selection__rendered {
   line-height: 2.75rem !important;
   padding-left: 0.75rem !important;
+  padding-right: 2.4rem !important;
   color: #111827 !important;
   font-weight: 600 !important;
   font-size: 0.95rem !important;
+  width: 100% !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+.select2-container--default .select2-selection--single .select2-selection__placeholder {
+  color: #9ca3af !important;
+  font-weight: 500 !important;
+}
+.select2-container--default .select2-selection--single .select2-selection__clear {
+  position: absolute !important;
+  right: 1.9rem !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  margin-right: 0 !important;
+  color: #9ca3af !important;
+  font-size: 1.15rem !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+}
+.select2-container--default .select2-selection--single .select2-selection__clear:hover {
+  color: #dc2626 !important;
 }
 .select2-container--default .select2-selection--single .select2-selection__arrow {
   height: 2.75rem !important;
   right: 0.5rem !important;
 }
+.select2-dropdown.sm-product-select2-dropdown,
 .select2-dropdown {
-  border-color: #d1d5db !important;
+  border: 1px solid #d1d5db !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16) !important;
+  background: #ffffff !important;
+  z-index: 99999 !important;
+  overflow: hidden !important;
+}
+.sm-product-select2-dropdown .select2-search--dropdown {
+  padding: 8px !important;
+  background: #f9fafb !important;
+  border-bottom: 1px solid #e5e7eb !important;
+}
+.sm-product-select2-dropdown .select2-search--dropdown .select2-search__field {
+  width: 100% !important;
+  padding: 0.52rem 0.75rem !important;
+  border: 1.5px solid #d1d5db !important;
   border-radius: 8px !important;
-  box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1) !important;
+  font-size: 0.9rem !important;
+  font-weight: 600 !important;
+  color: #111827 !important;
+  background: #ffffff !important;
+  outline: none !important;
+  box-sizing: border-box !important;
+}
+.sm-product-select2-dropdown .select2-search--dropdown .select2-search__field:focus {
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2) !important;
+}
+.sm-product-select2-dropdown .select2-results__options {
+  max-height: 280px !important;
+  overflow-y: auto !important;
+  padding: 4px 0 !important;
+}
+.sm-product-select2-dropdown .select2-results__option {
+  padding: 0.55rem 0.8rem !important;
+  border-bottom: 1px solid #f3f4f6 !important;
+  color: #111827 !important;
+  background: #ffffff !important;
+  font-size: 0.88rem !important;
+  cursor: pointer !important;
+}
+.sm-product-select2-dropdown .select2-results__option:last-child {
+  border-bottom: none !important;
+}
+.sm-product-select2-dropdown .select2-results__option[aria-selected="true"] {
+  background-color: #fef9c3 !important;
+  border-left: 3px solid #eab308 !important;
+  color: #854d0e !important;
+}
+.sm-product-select2-dropdown .select2-results__option--highlighted,
+.sm-product-select2-dropdown .select2-results__option--highlighted[aria-selected="true"],
+.sm-product-select2-dropdown .select2-results__option--highlighted[aria-selected="false"] {
+  background-color: #fef08a !important;
+  color: #111827 !important;
+  border-left: 3px solid #ca8a04 !important;
 }
 .sm-card input[type="date"],
 .sm-card input[type="time"] {
@@ -229,16 +320,21 @@ input[type=number].no-spinners {
     </div>
 
     <!-- 2. Product Dropdown with Smart Search -->
-    <div class="form-group" style="margin-bottom:1.2rem;">
-      <label>Product *</label>
-      <select id="sm-prod-id" name="product_id" onchange="onProductChange(this.value)" required style="padding:0.75rem; width:100%; font-size:0.95rem; font-weight:600; cursor:pointer;">
-        <option value="" disabled selected>-- SELECT PRODUCT --</option>
+    <div class="form-group sm-prod-select2-wrap" style="margin-bottom:1.2rem;">
+      <label style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+        <span>Product <span style="color:#ef4444;">*</span></span>
+        <span style="font-size:0.74rem; color:#6b7280; font-weight:600;">🔍 Smart Search</span>
+      </label>
+      <select id="sm-prod-id" name="product_id" required style="padding:0.75rem; width:100%; font-size:0.95rem; font-weight:600; cursor:pointer;">
+        <option value="" selected>-- Search &amp; Select Product --</option>
         @foreach($pageData['products'] as $p)
           @php
             $cleanType = strtoupper(trim((string)$p->type));
-            $dispType = in_array($cleanType, ['FINISHED', 'FG']) ? 'FG' : $p->type;
+            $dispType = in_array($cleanType, ['FINISHED', 'FG']) ? 'FG' : (in_array($cleanType, ['PACKAGING', 'PKG', 'PM']) ? 'PM' : $cleanType);
+            $prodAvail = round((float) ($liveStockByProd[$p->id] ?? 0), 3);
+            $prodGrades = $p->grades->pluck('name')->filter(fn($g) => !in_array(strtoupper(trim((string)$g)), ['', 'NONE', 'N/A', 'NA', 'N / A'], true))->implode(', ');
           @endphp
-          <option value="{{ $p->id }}" data-type="{{ $p->type }}">{{ $p->name }} ({{ $dispType }})</option>
+          <option value="{{ $p->id }}" data-name="{{ $p->name }}" data-type="{{ $p->type }}" data-stage="{{ $dispType }}" data-unit="{{ $p->unit ?? 'kg' }}" data-avail="{{ $prodAvail }}" data-grades="{{ $prodGrades }}">{{ $p->name }} ({{ $dispType }})</option>
         @endforeach
       </select>
     </div>
@@ -337,39 +433,56 @@ function formatNum(n) {
   return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function matchesStageFilter(prodType, filterStage) {
+  const cleanType = String(prodType || '').trim().toUpperCase();
+  const cleanStage = String(filterStage || '').trim().toUpperCase();
+  if (!cleanStage || cleanStage === 'ALL') return true;
+  if (cleanStage === 'FINISHED' || cleanStage === 'FG') {
+    return cleanType === 'FINISHED' || cleanType === 'FG';
+  }
+  if (cleanStage === 'PACKAGING' || cleanStage === 'PKG' || cleanStage === 'PM') {
+    return cleanType === 'PACKAGING' || cleanType === 'PKG' || cleanType === 'PM';
+  }
+  return cleanType === cleanStage;
+}
+
+function getShortStageLabel(prodType) {
+  const t = String(prodType || '').trim().toUpperCase();
+  if (t === 'FINISHED' || t === 'FG') return 'FG';
+  if (t === 'PACKAGING' || t === 'PKG' || t === 'PM') return 'PM';
+  return t || 'RAW';
+}
+
 function onStageChange(stage) {
   const prodSelect = document.getElementById('sm-prod-id');
   const currentVal = prodSelect.value;
-  
-  let html = '<option value="" disabled selected>-- SELECT PRODUCT --</option>';
+
+  if (window.jQuery && $.fn.select2 && $(prodSelect).hasClass('select2-hidden-accessible')) {
+    try { $(prodSelect).select2('destroy'); } catch (e) {}
+  }
+
+  let html = '<option value="">-- Search &amp; Select Product --</option>';
   allMasterProducts.forEach(p => {
-    const cleanType = String(p.type || '').trim().toUpperCase();
-    const cleanStage = String(stage || '').trim().toUpperCase();
-    const isStageMatch = cleanStage === 'ALL' || cleanType === cleanStage || ((cleanStage === 'FINISHED' || cleanStage === 'FG') && (cleanType === 'FINISHED' || cleanType === 'FG'));
-    if (isStageMatch) {
-      const dispType = (cleanType === 'FINISHED' || cleanType === 'FG') ? 'FG' : p.type;
-      html += `<option value="${p.id}" data-type="${p.type}">${p.name} (${dispType})</option>`;
+    if (matchesStageFilter(p.type, stage)) {
+      const dispType = getShortStageLabel(p.type);
+      const nonDefGrades = (p.grades || []).filter(g => !['', 'NONE', 'N/A', 'NA', 'N / A'].includes(String(g).trim().toUpperCase()));
+      const avail = parseFloat(p.avail || 0);
+      html += `<option value="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" data-type="${escapeHtml(p.type)}" data-stage="${escapeHtml(dispType)}" data-unit="${escapeHtml(p.unit || 'kg')}" data-avail="${avail}" data-grades="${escapeHtml(nonDefGrades.join(', '))}">${escapeHtml(p.name)} (${escapeHtml(dispType)})</option>`;
     }
   });
   prodSelect.innerHTML = html;
 
-  const exists = allMasterProducts.some(p => {
-    const cleanType = String(p.type || '').trim().toUpperCase();
-    const cleanStage = String(stage || '').trim().toUpperCase();
-    return p.id == currentVal && (cleanStage === 'ALL' || cleanType === cleanStage || ((cleanStage === 'FINISHED' || cleanStage === 'FG') && (cleanType === 'FINISHED' || cleanType === 'FG')));
-  });
+  const exists = allMasterProducts.some(p => String(p.id) === String(currentVal) && matchesStageFilter(p.type, stage));
   if (exists) {
     prodSelect.value = currentVal;
   } else {
+    prodSelect.value = '';
     document.getElementById('sm-grade').innerHTML = '<option value="ALL">ALL GRADES</option><option value="NONE">NONE</option>';
     window.selectedLocation = '';
     window.locationManuallySelected = false;
   }
 
-  if (window.jQuery && $.fn.select2 && $('#sm-prod-id').data('select2')) {
-    $('#sm-prod-id').trigger('change.select2');
-  }
-
+  initSmProductSelect2();
   loadSmLocations(true);
 }
 
@@ -379,7 +492,7 @@ function onProductChange(prodId) {
   if (gradeSelect) {
     if (p && p.grades && p.grades.length > 0) {
       let opts = '<option value="ALL">ALL GRADES</option>';
-      opts += p.grades.map(g => `<option value="${g}">${g}</option>`).join('');
+      opts += p.grades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
       gradeSelect.innerHTML = opts;
     } else {
       gradeSelect.innerHTML = '<option value="ALL">ALL GRADES</option><option value="NONE">NONE</option>';
@@ -1026,33 +1139,151 @@ function submitSmAction(e) {
   });
 }
 
+function buildSmProductSearchBlob(optionEl, fallbackText) {
+  const name = optionEl ? (optionEl.getAttribute('data-name') || '') : '';
+  const rawType = optionEl ? (optionEl.getAttribute('data-type') || '') : '';
+  const stage = optionEl ? (optionEl.getAttribute('data-stage') || '') : '';
+  const grades = optionEl ? (optionEl.getAttribute('data-grades') || '') : '';
+  const unit = optionEl ? (optionEl.getAttribute('data-unit') || '') : '';
+  const stageAliases = (stage === 'FG' || rawType.toUpperCase() === 'FINISHED')
+    ? 'fg finished'
+    : ((stage === 'PM' || rawType.toUpperCase() === 'PACKAGING' || rawType.toUpperCase() === 'PKG')
+        ? 'pm pkg packaging'
+        : `${stage} ${rawType}`);
+  return `${name} ${fallbackText || ''} ${stageAliases} ${grades} ${unit}`.toLowerCase();
+}
+
+function initSmProductSelect2() {
+  const prodSelect = document.getElementById('sm-prod-id');
+  if (!prodSelect) return;
+
+  if (!prodSelect.dataset.smVanillaBound) {
+    prodSelect.dataset.smVanillaBound = '1';
+    prodSelect.addEventListener('change', function() {
+      onProductChange(this.value);
+    });
+  }
+
+  if (typeof window.jQuery === 'undefined' || typeof jQuery.fn.select2 === 'undefined') {
+    setTimeout(initSmProductSelect2, 50);
+    return;
+  }
+
+  const $select = $(prodSelect);
+  if ($select.hasClass('select2-hidden-accessible')) {
+    try { $select.select2('destroy'); } catch (e) {}
+  }
+
+  function matchCustom(params, data) {
+    if ($.trim(params.term) === '') return data;
+    if (!data.id || typeof data.text === 'undefined') return null;
+
+    const searchBlob = buildSmProductSearchBlob(data.element, data.text);
+    const tokens = params.term.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    for (let i = 0; i < tokens.length; i++) {
+      if (searchBlob.indexOf(tokens[i]) === -1) return null;
+    }
+    return data;
+  }
+
+  function sortSmartResults(results) {
+    const searchField = document.querySelector('.sm-product-select2-dropdown .select2-search__field, .select2-container--open .select2-search__field');
+    const query = (searchField ? searchField.value : '').toLowerCase().trim();
+    if (!query) return results;
+
+    const firstToken = query.split(/\s+/)[0] || query;
+    const rankItem = (item) => {
+      if (!item || !item.id) return -1;
+      const el = item.element;
+      const name = String(el ? (el.getAttribute('data-name') || item.text) : item.text).trim().toLowerCase();
+      if (name === query) return 0;
+      if (name.startsWith(query)) return 1;
+      if (name.split(/\s+/).some(w => w.startsWith(firstToken))) return 2;
+      if (name.indexOf(firstToken) !== -1) return 3;
+      return 4;
+    };
+
+    return results.slice().sort((a, b) => {
+      const rankDiff = rankItem(a) - rankItem(b);
+      if (rankDiff !== 0) return rankDiff;
+      const aName = String(a?.element?.getAttribute('data-name') || a?.text || '').trim();
+      const bName = String(b?.element?.getAttribute('data-name') || b?.text || '').trim();
+      return aName.localeCompare(bName, undefined, { sensitivity: 'base' });
+    });
+  }
+
+  $select.select2({
+    placeholder: '-- Search & Select Product --',
+    allowClear: true,
+    width: '100%',
+    dropdownAutoWidth: false,
+    dropdownCssClass: 'sm-product-select2-dropdown',
+    matcher: matchCustom,
+    sorter: sortSmartResults,
+    templateResult: function(state) {
+      if (!state.id) {
+        return $(`<span style="color:#9ca3af; font-weight:500;">${escapeHtml(state.text)}</span>`);
+      }
+      const el = state.element;
+      const stage = (el?.getAttribute('data-stage') || getShortStageLabel(el?.getAttribute('data-type')) || 'RAW').toUpperCase();
+      const name = el?.getAttribute('data-name') || state.text;
+      const unit = el?.getAttribute('data-unit') || 'kg';
+      const avail = parseFloat(el?.getAttribute('data-avail') || 0);
+      const gradesStr = (el?.getAttribute('data-grades') || '').trim();
+
+      let badgeBg = '#d1fae5', badgeColor = '#065f46', badgeBorder = '#a7f3d0';
+      if (stage === 'SEMI') {
+        badgeBg = '#fef3c7'; badgeColor = '#92400e'; badgeBorder = '#fde68a';
+      } else if (stage === 'FG' || stage === 'FINISHED') {
+        badgeBg = '#dbeafe'; badgeColor = '#1e40af'; badgeBorder = '#bfdbfe';
+      } else if (stage === 'PM' || stage === 'PKG' || stage === 'PACKAGING') {
+        badgeBg = '#e0f2fe'; badgeColor = '#0369a1'; badgeBorder = '#bae6fd';
+      }
+
+      const availFormatted = avail.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+      const availColor = avail > 0 ? '#15803d' : '#9ca3af';
+      const gradesChip = gradesStr
+        ? `<span style="font-size:0.7rem; color:#4f46e5; background:#eef2ff; border:1px solid #c7d2fe; padding:1px 6px; border-radius:4px; font-weight:600;">${escapeHtml(gradesStr)}</span>`
+        : '';
+
+      return $(`
+        <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:8px;">
+          <div style="display:flex; align-items:center; gap:6px; overflow:hidden; min-width:0; flex:1; flex-wrap:wrap;">
+            <span style="font-weight:700; color:#111827; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(name)}</span>
+            <span style="font-size:0.68rem; font-weight:800; padding:1px 6px; border-radius:4px; background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeBorder}; flex-shrink:0;">${escapeHtml(stage)}</span>
+            ${gradesChip}
+          </div>
+          <span style="font-size:0.74rem; font-weight:700; color:${availColor}; white-space:nowrap; flex-shrink:0;">Avail: ${availFormatted} ${escapeHtml(unit)}</span>
+        </div>
+      `);
+    },
+    templateSelection: function(state) {
+      if (!state.id) return state.text;
+      const el = state.element;
+      const stage = (el?.getAttribute('data-stage') || getShortStageLabel(el?.getAttribute('data-type')) || 'RAW').toUpperCase();
+      const name = el?.getAttribute('data-name') || state.text;
+      return `${name} (${stage})`;
+    }
+  });
+
+  $select.off('select2:open.smFocus').on('select2:open.smFocus', function() {
+    const focusSearch = () => {
+      const searchField = document.querySelector('.sm-product-select2-dropdown .select2-search__field, .select2-container--open .select2-search__field');
+      if (searchField) {
+        searchField.setAttribute('placeholder', 'Type product name, stage (RAW/SEMI/FG/PM), or grade...');
+        searchField.focus();
+      }
+    };
+    focusSearch();
+    setTimeout(focusSearch, 20);
+  });
+}
+
 // Initialize Select2 & page components
 document.addEventListener('DOMContentLoaded', function() {
   syncSmLiveClock();
   setInterval(syncSmLiveClock, 15000);
-
-  if (window.jQuery && $.fn.select2) {
-    function matchCustom(params, data) {
-      if ($.trim(params.term) === '') return data;
-      if (typeof data.text === 'undefined') return null;
-      var term = params.term.toLowerCase().trim();
-      var text = data.text.toLowerCase();
-      var tokens = term.split(/\s+/);
-      for (var i = 0; i < tokens.length; i++) {
-        if (text.indexOf(tokens[i]) === -1) return null;
-      }
-      return data;
-    }
-
-    $('#sm-prod-id').select2({
-      placeholder: "-- SELECT PRODUCT --",
-      allowClear: true,
-      width: '100%',
-      matcher: matchCustom
-    }).on('change', function() {
-      onProductChange(this.value);
-    });
-  }
+  initSmProductSelect2();
 
   const prodSelect = document.getElementById('sm-prod-id');
   if (prodSelect && prodSelect.value) {
