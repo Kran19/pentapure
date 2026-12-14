@@ -386,10 +386,10 @@ input[type=number].no-spinners {
       </div>
     </div>
 
-    <!-- 6. Notes -->
+    <!-- 6. Notes * -->
     <div class="form-group" style="margin-bottom:1.5rem;">
-      <label>Notes</label>
-      <textarea id="sm-notes" name="notes" placeholder="Enter notes (optional)..." style="padding:0.7rem; width:100%; height:70px; resize:vertical;"></textarea>
+      <label>Notes <span style="color:#ef4444;">*</span></label>
+      <textarea id="sm-notes" name="notes" required placeholder="Enter notes (required)..." style="padding:0.7rem; width:100%; height:70px; resize:vertical;"></textarea>
     </div>
 
     <!-- 7. Submit Button -->
@@ -940,7 +940,7 @@ function submitSmAction(e) {
   const stage = stageSelect !== 'ALL' ? stageSelect : (p ? p.type : 'RAW');
   const grade = document.getElementById('sm-grade').value;
   const actionType = document.getElementById('sm-action-type').value;
-  const notes = document.getElementById('sm-notes').value;
+  const notes = (document.getElementById('sm-notes')?.value || '').trim();
   const entryDate = document.getElementById('sm-entry-date')?.value || '';
   const btn = document.getElementById('sm-submit-btn');
 
@@ -1032,6 +1032,24 @@ function submitSmAction(e) {
   if (locationSplits.length === 0) {
     if (typeof app !== 'undefined' && app.toast) app.toast('Please select a storage location and enter a quantity', 'error');
     else alert('Please select a storage location and enter a quantity');
+    return;
+  }
+
+  if (!notes) {
+    const notesEl = document.getElementById('sm-notes');
+    if (typeof Swal !== 'undefined') {
+      Swal.fire({
+        icon: 'warning',
+        title: 'Notes Required',
+        text: 'Please enter notes before submitting stock entry.',
+        confirmButtonColor: '#f59e0b'
+      });
+    } else if (typeof app !== 'undefined' && app.toast) {
+      app.toast('Please enter notes before submitting.', 'error');
+    } else {
+      alert('Please enter notes before submitting.');
+    }
+    if (notesEl) notesEl.focus();
     return;
   }
 

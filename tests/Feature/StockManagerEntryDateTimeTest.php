@@ -251,6 +251,7 @@ class StockManagerEntryDateTimeTest extends TestCase
             'location_splits' => [
                 ['location' => 'AC ROOM', 'quantity' => 50.0],
             ],
+            'notes' => 'Future date validation test',
             'entry_date' => '2026-11-19',
             'entry_time' => '10:00',
             'is_live_time' => false,
@@ -269,6 +270,7 @@ class StockManagerEntryDateTimeTest extends TestCase
             'location_splits' => [
                 ['location' => 'AC ROOM', 'quantity' => 50.0],
             ],
+            'notes' => 'Future time validation test',
             'entry_date' => '2026-11-18',
             'entry_time' => '16:00',
             'is_live_time' => false,

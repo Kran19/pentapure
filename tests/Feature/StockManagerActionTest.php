@@ -138,6 +138,7 @@ class StockManagerActionTest extends TestCase
             'location_splits' => [
                 ['location' => 'Main Warehouse', 'quantity' => 30.0],
             ],
+            'notes' => 'Attempting outward beyond stock',
         ]);
 
         $failResponse->assertStatus(400);
@@ -153,6 +154,7 @@ class StockManagerActionTest extends TestCase
             'location_splits' => [
                 ['location' => 'Main Warehouse', 'quantity' => 15.0],
             ],
+            'notes' => 'Dispatched 15 kg to customer',
         ]);
 
         $successResponse->assertStatus(200);
@@ -389,6 +391,59 @@ class StockManagerActionTest extends TestCase
         $this->assertStringContainsString('data-stage="PM"', $html);
         $this->assertStringContainsString('data-avail="42.5"', $html);
         $this->assertStringContainsString('data-grades="80 MESH"', $html);
+    }
+
+    public function test_stock_manager_action_requires_mandatory_notes_for_inward_and_outward(): void
+    {
+        $pageRes = $this->withSession(['auth_user' => $this->stockManager->toArray()])
+            ->get('/stock_manager/action')
+            ->assertStatus(200);
+
+        $html = $pageRes->getContent();
+        $this->assertStringContainsString('id="sm-notes" name="notes" required', $html);
+        $this->assertStringContainsString('Notes Required', $html);
+
+        // 1. Inward without notes -> 422 validation error, 0 stock created
+        $this->withSession(['auth_user' => $this->stockManager->toArray()])
+            ->postJson('/stock_manager/action', [
+                'product_id' => $this->product->id,
+                'stage' => 'FINISHED',
+                'grade' => 'ALL',
+                'location_splits' => [
+                    ['location' => $this->location->name, 'quantity' => 10.0],
+                ],
+                'notes' => '   ',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('notes');
+
+        $this->assertEquals(0, Stock::count());
+
+        // Seed 20 kg with valid notes so outward test has available stock
+        Stock::create([
+            'product_id' => $this->product->id,
+            'user_id' => $this->stockManager->id,
+            'stage' => 'FINISHED',
+            'grade' => 'NONE',
+            'location_id' => $this->location->id,
+            'quantity' => 20.0,
+            'transaction_type' => 'IN',
+        ]);
+
+        // 2. Outward without notes -> 422 validation error, stock unchanged
+        $this->withSession(['auth_user' => $this->stockManager->toArray()])
+            ->postJson('/stock_manager/outward', [
+                'product_id' => $this->product->id,
+                'stage' => 'FINISHED',
+                'grade' => 'ALL',
+                'location_splits' => [
+                    ['location' => $this->location->name, 'quantity' => 5.0],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('notes');
+
+        $this->assertEquals(20.0, $this->product->totalAvailableStock());
     }
 }
 

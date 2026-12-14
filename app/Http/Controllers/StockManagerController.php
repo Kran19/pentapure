@@ -150,14 +150,22 @@ class StockManagerController extends Controller
             'stage'      => 'nullable|string|in:RAW,SEMI,FINISHED,PACKAGING',
             'grade'      => 'nullable|string|max:50',
             'location'   => 'nullable|string',
-            'notes'      => 'nullable|string',
+            'notes'      => 'required|string|max:1000',
             'entry_date' => 'nullable|date',
             'entry_time' => ['nullable', 'regex:/^\d{2}:\d{2}(:\d{2})?$/'],
             'is_live_time' => 'nullable|boolean',
             'location_splits' => 'nullable|array',
             'location_splits.*.location' => 'required_with:location_splits|string',
             'location_splits.*.quantity' => 'required_with:location_splits|numeric|min:0.001',
+        ], [
+            'notes.required' => 'Notes is required. Please enter notes.',
         ]);
+
+        if (trim((string) $request->input('notes', '')) === '') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'notes' => ['Notes is required. Please enter notes.'],
+            ]);
+        }
 
         $entryDateTime = $this->resolveEntryDateTime($request);
         $recordedAt = Carbon::now('Asia/Kolkata');
@@ -236,14 +244,22 @@ class StockManagerController extends Controller
             'stage'      => 'nullable|string',
             'grade'      => 'nullable|string|max:50',
             'location'   => 'nullable|string',
-            'notes'      => 'nullable|string',
+            'notes'      => 'required|string|max:1000',
             'entry_date' => 'nullable|date',
             'entry_time' => ['nullable', 'regex:/^\d{2}:\d{2}(:\d{2})?$/'],
             'is_live_time' => 'nullable|boolean',
             'location_splits' => 'nullable|array',
             'location_splits.*.location' => 'required_with:location_splits|string',
             'location_splits.*.quantity' => 'required_with:location_splits|numeric|min:0.001',
+        ], [
+            'notes.required' => 'Notes is required. Please enter notes.',
         ]);
+
+        if (trim((string) $request->input('notes', '')) === '') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'notes' => ['Notes is required. Please enter notes.'],
+            ]);
+        }
 
         $entryDateTime = $this->resolveEntryDateTime($request);
         $recordedAt = Carbon::now('Asia/Kolkata');
