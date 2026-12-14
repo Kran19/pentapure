@@ -8,6 +8,9 @@
   <script>
     window.csrfToken = '{{ csrf_token() }}';
     window.baseUrl = '{{ url('') }}';
+    if (window.location.protocol === 'https:' && window.baseUrl.startsWith('http://')) {
+      window.baseUrl = 'https://' + window.baseUrl.slice(7);
+    }
     window.userSlug = '{{ (request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1)) ?? 'admin' }}';
     window.isReadOnly = {{ !empty($isReadOnly) ? 'true' : 'false' }};
   </script>
@@ -133,7 +136,9 @@
         @php 
           $seg = request()->segment(2) ?? 'dashboard'; 
           $role = $authUser['role'] ?? session('auth_user')['role'] ?? 'ADMIN';
-          $perms = $authUser['permissions'] ?? session('auth_user')['permissions'] ?? [];
+          $rawSidebarPerms = $authUser['permissions'] ?? session('auth_user')['permissions'] ?? null;
+          $permsUnconfigured = ($rawSidebarPerms === null);
+          $perms = $rawSidebarPerms ?? [];
           if (is_string($perms)) {
             $perms = json_decode($perms, true) ?: [];
           }
@@ -166,25 +171,27 @@
           </div>
 
           @php 
-            $can = function($m) use ($role, $perms) {
+            $normSidebarPerms = array_map(fn($p) => is_string($p) ? strtolower(trim($p)) : $p, $perms);
+            $can = function($m) use ($role, $normSidebarPerms, $permsUnconfigured) {
+                $m = strtolower(trim((string) $m));
                 if ($role === 'ADMIN') return true;
-                if (in_array('can_manage', $perms)) return true;
-                if (in_array($m, $perms) || in_array('view_' . $m, $perms) || in_array('edit_' . $m, $perms) || in_array('module_' . $m, $perms)) {
+                if (in_array('can_manage', $normSidebarPerms, true)) return true;
+                if (in_array($m, $normSidebarPerms, true) || in_array('view_' . $m, $normSidebarPerms, true) || in_array('edit_' . $m, $normSidebarPerms, true) || in_array('module_' . $m, $normSidebarPerms, true)) {
                     return true;
                 }
                 $hasGranular = false;
-                foreach ($perms as $p) {
+                foreach ($normSidebarPerms as $p) {
                     if (is_string($p) && (str_starts_with($p, 'view_') || str_starts_with($p, 'edit_'))) {
                         $hasGranular = true;
                         break;
                     }
                 }
                 if (!$hasGranular && str_starts_with($m, 'attendance_')) {
-                    foreach ($perms as $p) {
+                    foreach ($normSidebarPerms as $p) {
                         if (is_numeric($p) && (int)$p > 0) return true;
                     }
                 }
-                if ($role === 'STOCK_MANAGER' && str_starts_with($m, 'stock_manager_') && empty($perms)) return true;
+                if ($role === 'STOCK_MANAGER' && $permsUnconfigured && str_starts_with($m, 'stock_manager_') && empty($normSidebarPerms)) return true;
                 return false;
             };
           @endphp
@@ -881,10 +888,12 @@
               <span>📍 Storage Locations</span>
               <button onclick="app.closeModal()" style="background:none; border:none; color:#8b949e; cursor:pointer; font-size:1.2rem;">&times;</button>
             </div>
+            ${!window.isReadOnly ? `
             <div class="form-group" style="margin-bottom:1rem; display:flex; gap:8px;">
               <input type="text" id="new-location-name" placeholder="e.g. Warehouse C" style="flex:1; padding:0.6rem 0.8rem; border-radius:8px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
               <button class="btn" onclick="addLocation()" style="width:auto; padding:0.6rem 1rem;">Add</button>
             </div>
+            ` : ''}
             <div style="max-height:250px; overflow-y:auto; padding-right:4px;">
               ${listHtml}
             </div>
@@ -896,18 +905,22 @@
     }
 
     async function addLocation() {
+      if (window.isReadOnly) {
+        app.toast('You have View-Only permission. Adding locations is disabled.', 'warning');
+        return;
+      }
       const input = document.getElementById('new-location-name');
-      const val = input.value.trim();
+      const val = input ? input.value.trim() : '';
       if(!val) return app.toast('Enter location name', 'error');
 
       try {
         const response = await fetch(window.baseUrl + '/' + window.userSlug + '/locations', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': window.csrfToken },
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': window.csrfToken },
           body: JSON.stringify({ name: val })
         });
-        const data = await response.json();
-        if (data.success) {
+        const data = await response.json().catch(() => ({}));
+        if (response.ok && data.success) {
           app.toast('Location added');
           openLocationsAdminModal();
         } else {

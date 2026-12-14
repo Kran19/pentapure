@@ -1,6 +1,18 @@
 @extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || str_contains(request()->path(), 'stock_manager') || str_contains(request()->path(), 'stock-manager') || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
 
 @section('content')
+@if(session('success'))
+  <div style="background:#dcfce7; border:1px solid #86efac; color:#166534; padding:0.8rem 1.2rem; border-radius:8px; margin-bottom:1rem; font-weight:600; display:flex; justify-content:space-between; align-items:center;">
+    <span>✓ {{ session('success') }}</span>
+    <button type="button" onclick="this.parentElement.remove()" style="background:none; border:none; color:#166534; font-size:1.1rem; cursor:pointer;">&times;</button>
+  </div>
+@endif
+@if(session('error'))
+  <div style="background:#fee2e2; border:1px solid #fca5a5; color:#991b1b; padding:0.8rem 1.2rem; border-radius:8px; margin-bottom:1rem; font-weight:600; display:flex; justify-content:space-between; align-items:center;">
+    <span>⚠️ {{ session('error') }}</span>
+    <button type="button" onclick="this.parentElement.remove()" style="background:none; border:none; color:#991b1b; font-size:1.1rem; cursor:pointer;">&times;</button>
+  </div>
+@endif
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.2rem;">
   <h2 style="margin:0;">🛒 PO Received by System</h2>
   @if(empty($isReadOnly))
@@ -768,29 +780,25 @@ function smReceivePo(id, btn) {
         const { date, note } = result.value;
         fetch(window.baseUrl + '/' + window.userSlug + '/po/receive', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrfToken },
           body: JSON.stringify({ po_id: id, date: date, note: note })
-        }).then(r => r.json()).then(d => {
-          if (d.success) {
-            Swal.fire({
-              icon: 'success',
-              title: 'Received!',
-              text: d.message || 'PO marked as received successfully!',
-              timer: 1500,
-              showConfirmButton: false
-            }).then(() => location.reload());
-          } else {
-            Swal.fire({
-              icon: 'error',
-              title: 'Error',
-              text: d.message || 'Error updating status'
-            });
-          }
+        }).then(async r => {
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.success) throw new Error(d.message || `Error updating status (${r.status})`);
+          return d;
+        }).then(d => {
+          Swal.fire({
+            icon: 'success',
+            title: 'Received!',
+            text: d.message || 'PO marked as received successfully!',
+            timer: 1500,
+            showConfirmButton: false
+          }).then(() => location.reload());
         }).catch(err => {
           Swal.fire({
             icon: 'error',
-            title: 'Request Failed',
-            text: 'An error occurred while updating the order status.'
+            title: 'Error',
+            text: err.message || 'An error occurred while updating the order status.'
           });
         });
       }
@@ -815,6 +823,18 @@ function deletePo(id) {
   if (window.isReadOnly) {
     return Swal.fire('View-Only Mode', 'You have View-Only permission. Deleting purchase orders is disabled.', 'warning');
   }
+  const runDelete = () => fetch(window.baseUrl + '/' + window.userSlug + '/po/' + id, {
+    method: 'DELETE',
+    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrfToken }
+  }).then(async r => {
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.success) throw new Error(d.message || `Error deleting PO (${r.status})`);
+    return d;
+  }).then(() => location.reload()).catch(err => {
+    if (typeof Swal !== 'undefined') Swal.fire('Error', err.message || 'Error deleting PO', 'error');
+    else alert(err.message || 'Error deleting PO');
+  });
+
   if (typeof Swal !== 'undefined') {
     Swal.fire({
       title: 'Are you sure?',
@@ -824,30 +844,10 @@ function deletePo(id) {
       confirmButtonColor: '#d33',
       confirmButtonText: 'Yes, delete!'
     }).then((result) => {
-      if (result.isConfirmed) {
-        fetch(window.baseUrl + '/' + window.userSlug + '/po/' + id, {
-          method: 'DELETE',
-          headers: { 'X-CSRF-TOKEN': csrfToken }
-        }).then(r => r.json()).then(d => {
-          if (d.success) {
-            location.reload();
-          } else {
-            alert(d.message || 'Error deleting PO');
-          }
-        });
-      }
+      if (result.isConfirmed) runDelete();
     });
   } else if (confirm('Are you sure you want to delete this purchase request?')) {
-    fetch(window.baseUrl + '/' + window.userSlug + '/po/' + id, {
-      method: 'DELETE',
-      headers: { 'X-CSRF-TOKEN': csrfToken }
-    }).then(r => r.json()).then(d => {
-      if (d.success) {
-        location.reload();
-      } else {
-        alert(d.message || 'Error deleting PO');
-      }
-    });
+    runDelete();
   }
 }
 </script>

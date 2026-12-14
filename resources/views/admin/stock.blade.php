@@ -2445,7 +2445,12 @@ function adminSetLimit(productId, stage, grade, currentLimit, productName = '') 
 
     fetch(window.baseUrl + '/' + window.userSlug + '/stock/limit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-TOKEN': csrfToken
+      },
       body: JSON.stringify({
         product_id: productId,
         stage,
@@ -2453,7 +2458,14 @@ function adminSetLimit(productId, stage, grade, currentLimit, productName = '') 
         alert_limit: result.value
       })
     })
-    .then(r => r.json())
+    .then(async r => {
+      const data = await r.json().catch(() => null);
+      if (!r.ok || !data) {
+        if (r.status === 419) throw new Error('Session expired. Please refresh the page.');
+        throw new Error(data?.message || data?.error || `Server returned status ${r.status}`);
+      }
+      return data;
+    })
     .then(d => {
       if (d.success) {
         Swal.fire({
@@ -2476,6 +2488,16 @@ function adminSetLimit(productId, stage, grade, currentLimit, productName = '') 
           confirmButtonColor: '#f59e0b',
         });
       }
+    })
+    .catch(err => {
+      Swal.fire({
+        icon: 'error',
+        title: 'Failed',
+        text: err.message || 'Failed to communicate with server.',
+        background: '#ffffff',
+        color: '#333333',
+        confirmButtonColor: '#f59e0b',
+      });
     });
   });
 }
@@ -2742,14 +2764,34 @@ function onGlobalProductSearch(val) {
 }
 
 function getStoredLocationMappings() {
-  return locationMappings;
+  return locationMappings || {};
+}
+
+function findLocationMap(productId, stage, grade) {
+  const mappings = getStoredLocationMappings();
+  const rawStage = String(stage || '').trim().toUpperCase();
+  const normStage = (rawStage === 'FG' ? 'FINISHED' : ((rawStage === 'PKG' || rawStage === 'PM') ? 'PACKAGING' : rawStage));
+  const rawGrade = String(grade || '').trim().toUpperCase();
+  const normGrade = (!rawGrade || ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'].includes(rawGrade)) ? 'NONE' : rawGrade;
+
+  return mappings[`${productId}_${normGrade}_${normStage}`]
+    || mappings[`${productId}__${normStage}`]
+    || mappings[`${productId}_${grade}_${stage}`]
+    || {};
 }
 
 function parseStockNumber(value) {
-  return parseFloat(String(value || '').replace(/,/g, '')) || 0;
+  const cleaned = String(value || '').replace(/,/g, '');
+  const match = cleaned.match(/-?\d+(?:\.\d+)?/);
+  return match ? parseFloat(match[0]) : 0;
 }
 
 function getAvailableStockForLocationCell(el) {
+  const attrQty = el.getAttribute('data-qty');
+  if (attrQty !== null && attrQty !== '') {
+    const parsed = parseFloat(attrQty);
+    if (!isNaN(parsed)) return parsed;
+  }
   const row = el.closest('tr');
   return row ? parseStockNumber(row.children[1]?.textContent) : 0;
 }
@@ -2760,8 +2802,7 @@ function updateAllLocationLabels() {
     const pId = td.getAttribute('data-product');
     const grade = td.getAttribute('data-grade') || 'NONE';
     const stage = td.getAttribute('data-stage');
-    const key = `${pId}_${grade}_${stage}`;
-    const locMap = locationMappings[key] || {};
+    const locMap = findLocationMap(pId, stage, grade);
     const count = Object.keys(locMap).length;
     if(currentQty <= 0 || count === 0) {
       td.innerHTML = `📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>`;
@@ -2859,7 +2900,7 @@ async function showLocationBreakdown(el) {
     return;
   }
 
-  const locMap = mappings[key] || {};
+  const locMap = findLocationMap(pId, stage, grade);
 
   window._swalAllLocations = allLocations;
   window._swalCurrentLocMap = locMap;
@@ -2952,9 +2993,15 @@ window.addLocationMapping = async function(productId, stage, grade, remainingQty
   }
 
   try {
+    if (buttonEl) buttonEl.disabled = true;
     const res = await fetch(window.baseUrl + '/' + window.userSlug + '/api/stock/locations/transfer', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-TOKEN': csrfToken
+      },
       body: JSON.stringify({
         product_id: productId,
         stage: stage,
@@ -2964,8 +3011,8 @@ window.addLocationMapping = async function(productId, stage, grade, remainingQty
         quantity: quantity
       })
     });
-    const data = await res.json();
-    if(data.success) {
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && data.success) {
       Swal.fire({
         icon: 'success',
         title: 'Saved',
@@ -2977,10 +3024,12 @@ window.addLocationMapping = async function(productId, stage, grade, remainingQty
         fetchLiveStock();
       });
     } else {
-      Swal.showValidationMessage(data.message || 'Failed to save mapping');
+      Swal.showValidationMessage(data?.message || `Failed to save mapping (status ${res.status})`);
     }
   } catch(e) {
     Swal.showValidationMessage('Network error: ' + e.message);
+  } finally {
+    if (buttonEl) buttonEl.disabled = false;
   }
 }
 
@@ -3000,9 +3049,15 @@ window.transferLocationMapping = async function(productId, stage, grade, buttonE
   }
 
   try {
+    if (buttonEl) buttonEl.disabled = true;
     const res = await fetch(window.baseUrl + '/' + window.userSlug + '/api/stock/locations/transfer', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-TOKEN': csrfToken
+      },
       body: JSON.stringify({
         product_id: productId,
         stage: stage,
@@ -3012,8 +3067,8 @@ window.transferLocationMapping = async function(productId, stage, grade, buttonE
         quantity: quantity
       })
     });
-    const data = await res.json();
-    if(data.success) {
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && data.success) {
       Swal.fire({
         icon: 'success',
         title: 'Transferred',
@@ -3025,10 +3080,12 @@ window.transferLocationMapping = async function(productId, stage, grade, buttonE
         fetchLiveStock();
       });
     } else {
-      Swal.showValidationMessage(data.message || 'Failed to transfer stock');
+      Swal.showValidationMessage(data?.message || `Failed to transfer stock (status ${res.status})`);
     }
   } catch(e) {
     Swal.showValidationMessage('Network error: ' + e.message);
+  } finally {
+    if (buttonEl) buttonEl.disabled = false;
   }
 }
 

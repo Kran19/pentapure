@@ -176,13 +176,14 @@ class AuthController extends Controller
             ];
 
             $hasPerm = function($modKey) use ($perms, $moduleEquivalents) {
-                if (in_array('can_manage', $perms)) return true;
+                $norm = array_map(fn($p) => is_string($p) ? strtolower(trim($p)) : $p, $perms);
+                if (in_array('can_manage', $norm, true)) return true;
                 $candidates = $moduleEquivalents[$modKey] ?? [$modKey];
                 foreach ($candidates as $c) {
-                    if (in_array('view_' . $c, $perms) 
-                        || in_array('edit_' . $c, $perms)
-                        || in_array('module_' . $c, $perms)
-                        || in_array($c, $perms)) {
+                    if (in_array('view_' . $c, $norm, true)
+                        || in_array('edit_' . $c, $norm, true)
+                        || in_array('module_' . $c, $norm, true)
+                        || in_array($c, $norm, true)) {
                         return true;
                     }
                 }
@@ -213,14 +214,14 @@ class AuthController extends Controller
                 'dispatch_home' => $isSubAdmin ? '/' . $slug . '/dispatch/home' : '/dispatch/home',
                 'dispatch_action' => $isSubAdmin ? '/' . $slug . '/dispatch/action' : '/dispatch/action',
                 'dispatch_history' => $isSubAdmin ? '/' . $slug . '/dispatch/history' : '/dispatch/history',
-                'stock_manager_home' => $isSubAdmin ? '/' . $slug . '/home' : '/stock_manager/home',
-                'stock_manager_action' => $isSubAdmin ? '/' . $slug . '/stock-manager/action' : '/stock_manager/action',
-                'stock_manager_stock' => $isSubAdmin ? '/' . $slug . '/stock' : '/stock_manager/stock',
-                'stock_manager_po' => $isSubAdmin ? '/' . $slug . '/po' : '/stock_manager/po',
-                'stock_manager_history' => $isSubAdmin ? '/' . $slug . '/stock-manager/history' : '/stock_manager/history',
-                'stock_manager_products' => $isSubAdmin ? '/' . $slug . '/products' : '/stock_manager/products',
-                'stock_manager_grades' => $isSubAdmin ? '/' . $slug . '/grades' : '/stock_manager/grades',
-                'stock_manager_locations' => $isSubAdmin ? '/' . $slug . '/locations' : '/stock_manager/locations',
+                'stock_manager_home' => '/' . $slug . '/home',
+                'stock_manager_action' => $isSubAdmin ? '/' . $slug . '/stock-manager/action' : '/' . $slug . '/action',
+                'stock_manager_stock' => $isSubAdmin ? '/' . $slug . '/stock-manager/stock' : '/' . $slug . '/stock',
+                'stock_manager_po' => $isSubAdmin ? '/' . $slug . '/stock-manager/po' : '/' . $slug . '/po',
+                'stock_manager_history' => $isSubAdmin ? '/' . $slug . '/stock-manager/history' : '/' . $slug . '/history',
+                'stock_manager_products' => $isSubAdmin ? '/' . $slug . '/stock-manager/products' : '/' . $slug . '/products',
+                'stock_manager_grades' => $isSubAdmin ? '/' . $slug . '/stock-manager/grades' : '/' . $slug . '/grades',
+                'stock_manager_locations' => $isSubAdmin ? '/' . $slug . '/stock-manager/locations' : '/' . $slug . '/locations',
                 'attendance_dashboard' => $isSubAdmin ? '/' . $slug . '/attendance/dashboard' : '/attendance/dashboard',
                 'attendance_departments' => $isSubAdmin ? '/' . $slug . '/attendance/departments' : '/attendance/departments',
                 'attendance_workers' => $isSubAdmin ? '/' . $slug . '/attendance/workers' : '/attendance/workers',

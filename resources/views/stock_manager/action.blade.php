@@ -176,8 +176,11 @@ input[type=number].no-spinners {
 </style>
 
 <div class="sm-card">
-  <div style="font-size:1.25rem; font-weight:700; margin-bottom:1.5rem; color:#111827; display:flex; align-items:center; gap:8px;">
+  <div style="font-size:1.25rem; font-weight:700; margin-bottom:1.5rem; color:#111827; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
     <span>📦 Stock Inward / Outward Entry</span>
+    @if(!empty($isReadOnly))
+      <span style="font-size:0.78rem; font-weight:700; padding:4px 10px; border-radius:999px; background:#fef3c7; color:#92400e; border:1px solid #fde68a;">👁️ View Only</span>
+    @endif
   </div>
 
   <form id="sm-action-form" onsubmit="submitSmAction(event)">
@@ -303,10 +306,18 @@ input[type=number].no-spinners {
 </div>
 
 <script>
+if (typeof window.escapeHtml !== 'function') {
+  window.escapeHtml = function(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+    }[char]));
+  };
+}
 const allMasterProducts = {!! json_encode($productsJson) !!};
 const masterLocations = {!! json_encode($pageData['locations'] ?? []) !!};
 window.currentLocBreakdown = [];
 window.selectedLocation = ''; // Currently selected single location
+window.locationManuallySelected = false;
 
 function toggleLocationDropdownMenu(btn) {
   const menu = btn.nextElementSibling;
@@ -352,6 +363,7 @@ function onStageChange(stage) {
   } else {
     document.getElementById('sm-grade').innerHTML = '<option value="ALL">ALL GRADES</option><option value="NONE">NONE</option>';
     window.selectedLocation = '';
+    window.locationManuallySelected = false;
   }
 
   if (window.jQuery && $.fn.select2 && $('#sm-prod-id').data('select2')) {
@@ -440,42 +452,70 @@ function renderLocationDropdownMenu(resetInputs = false) {
     const mainQtyInp = document.getElementById('sm-total-qty-input');
     if (mainQtyInp) mainQtyInp.value = '';
     window.selectedLocation = '';
+    window.locationManuallySelected = false;
   }
 
   const locMap = {};
-  (window.currentLocBreakdown || []).forEach(l => { locMap[l.name.trim().toLowerCase()] = l.quantity; });
+  const locEntriesByKey = {};
+  (window.currentLocBreakdown || []).forEach(l => {
+    const cleanName = String(l?.name || '').trim();
+    if (!cleanName) return;
+    const key = cleanName.toLowerCase();
+    const qty = parseFloat(l.quantity) || 0;
+    locMap[key] = qty;
+    if (!locEntriesByKey[key]) {
+      locEntriesByKey[key] = { key, name: cleanName, avail: qty };
+    } else {
+      locEntriesByKey[key].avail = qty;
+    }
+  });
 
   const defaultLocs = ['Main Warehouse', 'Warehouse A', 'Warehouse B', 'Rack 1', 'Cold Room'];
   const baseLocs = (window.liveMasterLocations && window.liveMasterLocations.length)
     ? window.liveMasterLocations
     : (masterLocations.length ? masterLocations : defaultLocs);
 
-  const allLocNames = new Set(baseLocs);
-  (window.currentLocBreakdown || []).forEach(l => {
-    if (l.name) allLocNames.add(l.name.trim());
+  baseLocs.forEach(rawName => {
+    const cleanName = String(rawName || '').trim();
+    if (!cleanName) return;
+    const key = cleanName.toLowerCase();
+    if (!locEntriesByKey[key]) {
+      locEntriesByKey[key] = {
+        key,
+        name: cleanName,
+        avail: locMap[key] !== undefined ? (parseFloat(locMap[key]) || 0) : 0
+      };
+    }
   });
 
-  // If no location is currently selected, pick default
-  if (!window.selectedLocation && allLocNames.size > 0) {
-    window.selectedLocation = Array.from(allLocNames)[0];
+  // Sort locations by available quantity descending (highest quantity on top), then A-Z
+  const sortedLocations = Object.values(locEntriesByKey).sort((a, b) => {
+    const diff = (parseFloat(b.avail) || 0) - (parseFloat(a.avail) || 0);
+    if (Math.abs(diff) > 0.000001) return diff;
+    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  });
+
+  // Pick highest-quantity location by default unless the user manually chose one
+  const selectedKey = (window.selectedLocation || '').trim().toLowerCase();
+  const selectedExists = selectedKey && sortedLocations.some(loc => loc.key === selectedKey);
+  if (sortedLocations.length > 0 && (!selectedExists || !window.locationManuallySelected)) {
+    window.selectedLocation = sortedLocations[0].name;
   }
 
   let html = '';
-  allLocNames.forEach(locName => {
-    const key = locName.trim().toLowerCase();
-    const avail = locMap[key] !== undefined ? parseFloat(locMap[key]) : 0;
+  sortedLocations.forEach(({ key, name: locName, avail }) => {
     const formattedAvail = formatNum(avail);
     const preservedVal = existingValues[key] !== undefined ? existingValues[key] : '';
-    const isSelected = (window.selectedLocation && window.selectedLocation.toLowerCase() === key);
+    const isSelected = (window.selectedLocation && window.selectedLocation.trim().toLowerCase() === key);
 
     html += `
-      <li class="loc-item-row ${isSelected ? 'is-selected' : ''}" onclick="onSelectLocationRow('${escapeHtml(locName)}', event)" data-loc="${escapeHtml(locName)}" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <li class="loc-item-row ${isSelected ? 'is-selected' : ''}" onclick="onSelectLocationRow(this.getAttribute('data-loc'), event)" data-loc="${escapeHtml(locName)}" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
         <div style="display:flex; align-items:center; gap:6px; flex:1;">
-          <span style="font-weight:700; color:#1f2937; font-size:0.85rem;">📍 ${locName.toUpperCase()}</span>
+          <span style="font-weight:700; color:#1f2937; font-size:0.85rem;">📍 ${escapeHtml(locName.toUpperCase())}</span>
           <small style="color:${avail > 0 ? '#16a34a' : '#9ca3af'}; font-weight:800; font-size:0.75rem;">(AVAIL: ${formattedAvail} KG)</small>
         </div>
         <div style="display:flex; align-items:center;" onclick="event.stopPropagation();">
-          <input type="number" min="0" step="0.001" class="form-control form-control-sm inner-qty-input no-spinners" data-loc="${escapeHtml(locName)}" data-avail="${avail}" oninput="onInnerQtyChange(this)" style="width:75px; text-align:center; padding:0.25rem; height:1.8rem; font-size:0.82rem; border:1px solid #d1d5db; border-radius:4px; font-weight:700;" value="${preservedVal}" placeholder="0">
+          <input type="number" min="0" step="0.001" class="form-control form-control-sm inner-qty-input no-spinners" data-loc="${escapeHtml(locName)}" data-avail="${avail}" oninput="onInnerQtyChange(this)" style="width:75px; text-align:center; padding:0.25rem; height:1.8rem; font-size:0.82rem; border:1px solid #d1d5db; border-radius:4px; font-weight:700;" value="${escapeHtml(preservedVal)}" placeholder="0">
         </div>
       </li>
     `;
@@ -487,11 +527,14 @@ function renderLocationDropdownMenu(resetInputs = false) {
 
 function onSelectLocationRow(locName, e) {
   if (e) e.stopPropagation();
-  window.selectedLocation = locName;
+  const cleanLoc = String(locName || '').trim();
+  const cleanKey = cleanLoc.toLowerCase();
+  window.selectedLocation = cleanLoc;
+  window.locationManuallySelected = true;
 
   // Mark selected in dropdown
   document.querySelectorAll('#sm-custom-location-dropdown .loc-item-row').forEach(row => {
-    if (row.getAttribute('data-loc') === locName) {
+    if ((row.getAttribute('data-loc') || '').trim().toLowerCase() === cleanKey) {
       row.classList.add('is-selected');
     } else {
       row.classList.remove('is-selected');
@@ -507,7 +550,7 @@ function onSelectLocationRow(locName, e) {
   const mainVal = parseFloat(mainQtyInput?.value) || 0;
   if (mainVal > 0) {
     document.querySelectorAll('#sm-custom-location-dropdown .inner-qty-input').forEach(inp => {
-      if (inp.getAttribute('data-loc') === locName) {
+      if ((inp.getAttribute('data-loc') || '').trim().toLowerCase() === cleanKey) {
         inp.value = mainVal;
       } else {
         inp.value = '';
@@ -541,6 +584,9 @@ function onInnerQtyChange(innerInp) {
   if (countFilled === 1) {
     window.selectedLocation = singleLoc;
   }
+  if (sum > 0) {
+    window.locationManuallySelected = true;
+  }
 
   const mainQtyInput = document.getElementById('sm-total-qty-input');
   if (mainQtyInput) {
@@ -555,15 +601,16 @@ function onDirectTotalQtyInput(mainInput) {
 
   // If a location is selected, sync the value into its inner input
   if (window.selectedLocation) {
+    const selectedKey = window.selectedLocation.trim().toLowerCase();
     document.querySelectorAll('#sm-custom-location-dropdown .inner-qty-input').forEach(inp => {
-      if (inp.getAttribute('data-loc') === window.selectedLocation) {
+      if ((inp.getAttribute('data-loc') || '').trim().toLowerCase() === selectedKey) {
         inp.value = mainVal > 0 ? mainVal : '';
       } else {
         inp.value = '';
       }
     });
   } else {
-    // Default to first location
+    // Default to first location (highest available qty)
     const firstInp = document.querySelector('#sm-custom-location-dropdown .inner-qty-input');
     if (firstInp) {
       window.selectedLocation = firstInp.getAttribute('data-loc');
@@ -609,7 +656,7 @@ function recalcDropdownTotals() {
     if (activeLocSummary.length > 1) {
       btnText.textContent = activeLocSummary.join(', ');
     } else if (window.selectedLocation) {
-      const locObj = (window.currentLocBreakdown || []).find(l => l.name.toLowerCase() === window.selectedLocation.toLowerCase());
+      const locObj = (window.currentLocBreakdown || []).find(l => (l.name || '').trim().toLowerCase() === window.selectedLocation.trim().toLowerCase());
       const locAvail = locObj ? parseFloat(locObj.quantity) : 0;
       btnText.textContent = `📍 ${window.selectedLocation.toUpperCase()} (AVAIL: ${formatNum(locAvail)} KG)`;
     } else {
@@ -622,7 +669,7 @@ function recalcDropdownTotals() {
   if (badge) {
     let specificLocAvail = null;
     if (window.selectedLocation && activeLocSummary.length <= 1) {
-      const locObj = (window.currentLocBreakdown || []).find(l => l.name.toLowerCase() === window.selectedLocation.toLowerCase());
+      const locObj = (window.currentLocBreakdown || []).find(l => (l.name || '').trim().toLowerCase() === window.selectedLocation.trim().toLowerCase());
       if (locObj) specificLocAvail = parseFloat(locObj.quantity) || 0;
     }
 
@@ -649,12 +696,14 @@ function recalcDropdownTotals() {
 
 function onActionTypeChange(type) {
   const submitBtn = document.getElementById('sm-submit-btn');
-  if (type === 'INWARD') {
-    submitBtn.innerText = 'SUBMIT INWARD';
-    submitBtn.style.background = '#f59e0b';
-  } else {
-    submitBtn.innerText = 'SUBMIT OUTWARD';
-    submitBtn.style.background = '#dc2626';
+  if (submitBtn) {
+    if (type === 'INWARD') {
+      submitBtn.innerText = 'SUBMIT INWARD';
+      submitBtn.style.background = '#f59e0b';
+    } else {
+      submitBtn.innerText = 'SUBMIT OUTWARD';
+      submitBtn.style.background = '#dc2626';
+    }
   }
   recalcDropdownTotals();
 }
@@ -847,7 +896,7 @@ function submitSmAction(e) {
       
       // If outward, check avail for this targetLoc
       if (actionType === 'OUTWARD') {
-        const locObj = (window.currentLocBreakdown || []).find(l => l.name.toLowerCase() === targetLoc.toLowerCase());
+        const locObj = (window.currentLocBreakdown || []).find(l => (l.name || '').trim().toLowerCase() === targetLoc.trim().toLowerCase());
         const avail = locObj ? parseFloat(locObj.quantity) : 0;
         if (mainQty > avail) {
           if (typeof Swal !== 'undefined') {
@@ -908,6 +957,7 @@ function submitSmAction(e) {
     headers: { 
       'Content-Type': 'application/json', 
       'Accept': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
       'X-CSRF-TOKEN': window.csrfToken || document.querySelector('meta[name="csrf-token"]')?.content || ''
     },
     body: JSON.stringify({ 
@@ -920,9 +970,16 @@ function submitSmAction(e) {
       is_live_time: Boolean(window.smIsLiveTime)
     })
   })
-  .then(r => r.json())
-  .then(data => {
-    if (data.success) {
+  .then(async r => {
+    const data = await r.json().catch(() => null);
+    if (r.status === 419) throw new Error('Session expired. Please refresh the page.');
+    if (!r.ok && (!data || data.success === undefined)) {
+      throw new Error(data?.message || ('Server error (' + r.status + ')'));
+    }
+    return { ok: r.ok, data: data || {} };
+  })
+  .then(({ ok, data }) => {
+    if (ok && data.success) {
       if (typeof Swal !== 'undefined') {
         Swal.fire({
           icon: 'success',
@@ -938,28 +995,34 @@ function submitSmAction(e) {
       }
       setTimeout(() => location.reload(), 1200);
     } else {
+      const msg = data.message || (data.errors ? Object.values(data.errors).flat().join(', ') : 'Error processing request');
       if (typeof Swal !== 'undefined') {
         Swal.fire({
           icon: 'error',
           title: 'Error',
-          text: data.message || 'Error processing request'
+          text: msg
         });
       } else if (typeof app !== 'undefined' && app.toast) {
-        app.toast(data.message || 'Error processing request', 'error');
+        app.toast(msg, 'error');
       } else {
-        alert(data.message || 'Error processing request');
+        alert(msg);
       }
-      btn.disabled = false;
-      onActionTypeChange(actionType);
+      if (btn) {
+        btn.disabled = false;
+        onActionTypeChange(actionType);
+      }
     }
   })
   .catch(err => {
     if (err.message !== 'Outward limit exceeded') {
-      if (typeof app !== 'undefined' && app.toast) app.toast('Error: ' + err.message, 'error');
+      if (typeof Swal !== 'undefined') Swal.fire('Error', err.message, 'error');
+      else if (typeof app !== 'undefined' && app.toast) app.toast('Error: ' + err.message, 'error');
       else alert('Error: ' + err.message);
     }
-    btn.disabled = false;
-    onActionTypeChange(actionType);
+    if (btn) {
+      btn.disabled = false;
+      onActionTypeChange(actionType);
+    }
   });
 }
 

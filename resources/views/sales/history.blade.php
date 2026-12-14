@@ -188,14 +188,21 @@ html.dark-mode .highlight-dispatch-date,
   $paginatedArray = $paginated->values()->toArray();
 @endphp
 
+@php
+  $salesActionPrefix = str_starts_with(strtolower(request()->segment(1) ?? ''), 'sales')
+      ? request()->segment(1)
+      : (request()->segment(1) ?: 'sales') . '/sales';
+@endphp
 <div class="flex-between mb-1" style="flex-wrap:wrap; gap:10px; align-items:center;">
   <h2 style="margin:0;">📈 Sales Orders History</h2>
   <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-    <a class="btn btn-sm" href="{{ url(request()->segment(1) . '/action') }}" style="width:auto; padding:0.5rem 1rem; text-decoration:none;">+ Create New Order</a>
+    @if(empty($isReadOnly))
+    <a class="btn btn-sm" href="{{ url($salesActionPrefix . '/action') }}" style="width:auto; padding:0.5rem 1rem; text-decoration:none;">+ Create New Order</a>
+    @endif
     @php $pdfUrl = route('history.pdf', ['user_slug' => request()->segment(1) ?: 'sales', 'panel' => 'sales']) . '?range=' . $dateRange . '&start=' . $startDate . '&end=' . $endDate . '&company_id=' . $companyId . '&status=' . $statusFilter . '&q=' . $q . '&due=' . $dueFilter; @endphp
     <button id="export-pdf-btn" class="btn btn-sm btn-secondary" style="width:auto; padding:0.5rem 1rem;"
       onclick="app.exportHistoryPdf(this, '{{ $pdfUrl }}')">📄 Export PDF</button>
-    @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN']))
+    @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN']) && empty($isReadOnly))
       <button type="button" class="btn btn-sm" onclick="confirmClearSalesHistory()" style="width:auto; padding:0.5rem 1rem; background:#dc2626; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer;" title="Permanently clear all sales orders and dispatch records">
         🗑️ Clear All Sales History
       </button>
@@ -365,8 +372,8 @@ html.dark-mode .highlight-dispatch-date,
         <!-- Right Side: Total Amount + Edit Order + Chevron -->
         <div style="flex:1; display:flex; align-items:center; justify-content:flex-end; gap:12px; text-align:right;">
           <div style="font-weight:bold; color:var(--primary, #D88A00); font-size:1.15rem; white-space:nowrap;">₹{{ number_format($item['total'], 2) }}</div>
-          @if($canEdit)
-            <a class="btn btn-sm" href="{{ url(request()->segment(1) . '/action?edit=' . $item['id']) }}" onclick="event.stopPropagation()" style="background:var(--warning, #FFA500); color:#000; padding:0.35rem 0.8rem; font-weight:bold; font-size:0.75rem; border-radius:6px; width:auto; text-decoration:none; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">✏️ Edit Order</a>
+          @if($canEdit && empty($isReadOnly))
+            <a class="btn btn-sm" href="{{ url($salesActionPrefix . '/action?edit=' . $item['id']) }}" onclick="event.stopPropagation()" style="background:var(--warning, #FFA500); color:#000; padding:0.35rem 0.8rem; font-weight:bold; font-size:0.75rem; border-radius:6px; width:auto; text-decoration:none; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">✏️ Edit Order</a>
           @endif
           <div class="acc-chevron" style="transition:transform 0.25s ease; color:var(--text-muted); display:flex; align-items:center;">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -540,24 +547,26 @@ html.dark-mode .highlight-dispatch-date,
         @endif
 
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:0.8rem;">
-          @if($canEdit)
-            <a class="btn btn-sm" href="{{ url(request()->segment(1) . '/action?edit=' . $item['id']) }}" style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; text-decoration:none; display:inline-flex; align-items:center; gap:5px; background:var(--warning, #FFA500); color:#000; font-weight:700; border-radius:6px;">
-              ✏️ Edit Order
-            </a>
-          @endif
-          @if($canCancel)
-            <button class="btn btn-sm" onclick="app.cancelSalesOrder({{ $item['id'] }})" style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3); color:#ef4444; display:inline-flex; align-items:center; gap:5px; cursor:pointer; border-radius:6px;">
-              🚫 Cancel Order
-            </button>
-          @endif
-          @if($isDone)
-            <button type="button" class="btn btn-sm" disabled style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; background:rgba(156,163,175,0.12); border:1px solid rgba(156,163,175,0.3); color:#9ca3af; display:inline-flex; align-items:center; gap:5px; font-weight:700; cursor:not-allowed; border-radius:6px; opacity:0.65;" title="Cannot delete order: This order has already been fully dispatched.">
-              🗑️ Delete Order
-            </button>
-          @elseif(!$isPartial)
-            <button type="button" class="btn btn-sm" onclick="app.deleteSalesOrder({{ $item['id'] }})" style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; background:rgba(220,38,38,0.12); border:1px solid rgba(220,38,38,0.35); color:#dc2626; display:inline-flex; align-items:center; gap:5px; font-weight:700; cursor:pointer; border-radius:6px;" title="Permanently delete this order from Sales and Dispatch">
-              🗑️ Delete Order
-            </button>
+          @if(empty($isReadOnly))
+            @if($canEdit)
+              <a class="btn btn-sm" href="{{ url($salesActionPrefix . '/action?edit=' . $item['id']) }}" style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; text-decoration:none; display:inline-flex; align-items:center; gap:5px; background:var(--warning, #FFA500); color:#000; font-weight:700; border-radius:6px;">
+                ✏️ Edit Order
+              </a>
+            @endif
+            @if($canCancel)
+              <button class="btn btn-sm" onclick="app.cancelSalesOrder({{ $item['id'] }})" style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3); color:#ef4444; display:inline-flex; align-items:center; gap:5px; cursor:pointer; border-radius:6px;">
+                🚫 Cancel Order
+              </button>
+            @endif
+            @if($isDone)
+              <button type="button" class="btn btn-sm" disabled style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; background:rgba(156,163,175,0.12); border:1px solid rgba(156,163,175,0.3); color:#9ca3af; display:inline-flex; align-items:center; gap:5px; font-weight:700; cursor:not-allowed; border-radius:6px; opacity:0.65;" title="Cannot delete order: This order has already been fully dispatched.">
+                🗑️ Delete Order
+              </button>
+            @elseif(!$isPartial)
+              <button type="button" class="btn btn-sm" onclick="app.deleteSalesOrder({{ $item['id'] }})" style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; background:rgba(220,38,38,0.12); border:1px solid rgba(220,38,38,0.35); color:#dc2626; display:inline-flex; align-items:center; gap:5px; font-weight:700; cursor:pointer; border-radius:6px;" title="Permanently delete this order from Sales and Dispatch">
+                🗑️ Delete Order
+              </button>
+            @endif
           @endif
           <a class="btn btn-sm btn-secondary" href="{{ url((request()->segment(1) === 'sales' ? 'sales' : request()->segment(1) . '/sales') . '/order/pdf/' . $item['id']) }}" target="_blank" style="width:auto; padding:0.45rem 1rem; font-size:0.82rem; text-decoration:none; display:inline-flex; align-items:center; gap:5px;">
             📄 Download PDF
@@ -615,6 +624,10 @@ html.dark-mode .highlight-dispatch-date,
   }
 
   function confirmClearSalesHistory() {
+    if (window.isReadOnly) {
+      if (typeof Swal !== 'undefined') Swal.fire('View-Only Mode', 'You have View-Only permission. Clearing history is disabled.', 'warning');
+      return;
+    }
     if (!confirm('Are you sure you want to permanently delete ALL sales orders and dispatch history? This will wipe all orders and dispatches from both Sales History and Dispatch History. Users, companies, and products will remain 100% intact.')) {
       return;
     }
@@ -632,6 +645,10 @@ html.dark-mode .highlight-dispatch-date,
 
   window.app = window.app || {};
   app.deleteSalesOrder = function(id) {
+    if (window.isReadOnly) {
+      if (typeof Swal !== 'undefined') Swal.fire('View-Only Mode', 'You have View-Only permission. Deleting orders is disabled.', 'warning');
+      return;
+    }
     const orderData = (window._historyLogs || []).find(o => String(o.id) === String(id));
     if (orderData) {
       const ds = String(orderData.dispatchStatus || '').toUpperCase().replace(/_/g, ' ');

@@ -458,7 +458,8 @@ class StockManagerController extends Controller
 
             $alertLim = $lim ? (float)($lim->alert_limit ?? 0) : 0;
             $thresh = (float)($product->threshold ?? 0);
-            $alertLimit = $alertLim > 0 ? $alertLim : $thresh;
+            $hasExplicitZeroLimit = $lim !== null && $alertLim <= 0 && (!isset($lim->rate) || $lim->rate === null);
+            $alertLimit = ($lim !== null && ($alertLim > 0 || $hasExplicitZeroLimit)) ? $alertLim : $thresh;
 
             $normName = strtoupper(trim((string)$product->name));
             $dedupKey = "{$normName}_{$agg['stage']}_{$agg['grade']}";
@@ -468,6 +469,9 @@ class StockManagerController extends Controller
                 $existing->quantity += $agg['quantity'];
                 if ($rate > $existing->rate) {
                     $existing->rate = $rate;
+                }
+                if ((float) ($existing->alert_limit ?? 0) <= 0 && $alertLimit > 0) {
+                    $existing->alert_limit = $alertLimit;
                 }
                 continue;
             }
@@ -570,6 +574,43 @@ class StockManagerController extends Controller
         }
 
         if ($allStock) {
+            $primaryIdByName = [];
+            foreach ($allStock as $s) {
+                $pId = $s->productId ?? $s->product_id ?? null;
+                $normName = strtoupper(trim((string)($s->name ?? '')));
+                $st = strtoupper(trim((string)($s->stage ?? '')));
+                if (in_array($st, ['FG', 'FINISHED'])) $st = 'FINISHED';
+                elseif (in_array($st, ['PKG', 'PM', 'PACKAGING'])) $st = 'PACKAGING';
+                $normG = strtoupper(trim((string)($s->grade ?? '')));
+                if (in_array($normG, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'])) $normG = 'NONE';
+                if ($pId && $normName !== '') {
+                    $primaryIdByName["{$normName}_{$st}_{$normG}"] = ['id' => $pId, 'grade' => $normG];
+                }
+            }
+
+            if (!empty($primaryIdByName)) {
+                $allProds = DB::table('products')->get(['id', 'name']);
+                foreach ($allProds as $p) {
+                    $pNorm = strtoupper(trim((string) $p->name));
+                    foreach (['RAW', 'SEMI', 'FINISHED', 'PACKAGING'] as $st) {
+                        foreach ($primaryIdByName as $nKey => $primaryInfo) {
+                            $primaryId = $primaryInfo['id'];
+                            $normG = $primaryInfo['grade'];
+                            if ($nKey === "{$pNorm}_{$st}_{$normG}" && (int) $p->id !== (int) $primaryId) {
+                                $srcK1 = "{$p->id}_{$normG}_{$st}";
+                                $dstK1 = "{$primaryId}_{$normG}_{$st}";
+                                if (!empty($locationMappings[$srcK1])) {
+                                    foreach ($locationMappings[$srcK1] as $locName => $lQty) {
+                                        $locationMappings[$dstK1][$locName] = ($locationMappings[$dstK1][$locName] ?? 0) + $lQty;
+                                        $locationMappings["{$primaryId}__{$st}"][$locName] = ($locationMappings["{$primaryId}__{$st}"][$locName] ?? 0) + $lQty;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             foreach ($allStock as $s) {
                 if ((float)($s->quantity ?? 0) <= 0) {
                     $pId = $s->productId ?? $s->product_id ?? null;

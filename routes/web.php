@@ -630,6 +630,14 @@ foreach ($adminSlugs as $slug) {
     Route::post('/stock-manager/action', [\App\Http\Controllers\StockManagerController::class, 'storeInward']);
     Route::post('/stock-manager/outward',[\App\Http\Controllers\StockManagerController::class, 'storeOutward']);
     Route::get('/stock-manager/stock',   [\App\Http\Controllers\StockManagerController::class, 'stock'])->name($slug.'.stock_manager.stock');
+    Route::get('/stock-manager/stock/live', [AdminController::class, 'liveStockApi']);
+    Route::post('/stock-manager/stock/adjust', [AdminController::class, 'adjustStock']);
+    Route::post('/stock-manager/stock/delete', [AdminController::class, 'deleteStock']);
+    Route::post('/stock-manager/stock/bulk-add', [AdminController::class, 'bulkAddStock']);
+    Route::post('/stock-manager/stock/limit', [AdminController::class, 'setStockLimit']);
+    Route::post('/stock-manager/stock/rate', [AdminController::class, 'updateProductRate']);
+    Route::post('/stock-manager/stock/note/{id}', [\App\Http\Controllers\StockManagerController::class, 'updateNote']);
+    Route::post('/stock-manager/stock/clear', [AdminController::class, 'clearStock']);
     Route::post('/stock-manager/stock/pdf', [AdminController::class, 'downloadStockPdf'])->name($slug.'.stock_manager.stock.pdf');
     Route::match(['get', 'post'], '/stock-manager/stock/csv', [AdminController::class, 'downloadStockCsv'])->name($slug.'.stock_manager.stock.csv');
     Route::get('/stock-manager/po',      [\App\Http\Controllers\StockManagerController::class, 'po'])->name($slug.'.stock_manager.po');
@@ -641,8 +649,16 @@ foreach ($adminSlugs as $slug) {
     Route::delete('/stock-manager/history/{id}', [\App\Http\Controllers\StockManagerController::class, 'destroyHistory']);
     Route::post('/stock-manager/history/clear',   [\App\Http\Controllers\StockManagerController::class, 'clearHistory']);
     Route::get('/stock-manager/products', [AdminController::class, 'products'])->name($slug.'.stock_manager.products');
+    Route::get('/stock-manager/products/pdf', [AdminController::class, 'productsPdf']);
+    Route::post('/stock-manager/products', [AdminController::class, 'storeProduct']);
+    Route::post('/stock-manager/products/toggle/{id}', [AdminController::class, 'toggleProductStatus']);
+    Route::delete('/stock-manager/products/{id}', [AdminController::class, 'destroyProduct']);
     Route::get('/stock-manager/grades',   [AdminController::class, 'grades'])->name($slug.'.stock_manager.grades');
+    Route::post('/stock-manager/grades',  [AdminController::class, 'storeGrade']);
+    Route::delete('/stock-manager/grades/{id}', [AdminController::class, 'destroyGrade']);
     Route::get('/stock-manager/locations',[AdminController::class, 'locations'])->name($slug.'.stock_manager.locations');
+    Route::post('/stock-manager/locations', [AdminController::class, 'storeLocationApi']);
+    Route::delete('/stock-manager/locations/{id}', [AdminController::class, 'destroyLocationApi']);
 
     // Underscore aliases for Stock Manager routes (/stock_manager/*)
     Route::get('/stock_manager/home',    [\App\Http\Controllers\StockManagerController::class, 'home']);
@@ -650,6 +666,14 @@ foreach ($adminSlugs as $slug) {
     Route::post('/stock_manager/action', [\App\Http\Controllers\StockManagerController::class, 'storeInward']);
     Route::post('/stock_manager/outward',[\App\Http\Controllers\StockManagerController::class, 'storeOutward']);
     Route::get('/stock_manager/stock',   [\App\Http\Controllers\StockManagerController::class, 'stock']);
+    Route::get('/stock_manager/stock/live', [AdminController::class, 'liveStockApi']);
+    Route::post('/stock_manager/stock/adjust', [AdminController::class, 'adjustStock']);
+    Route::post('/stock_manager/stock/delete', [AdminController::class, 'deleteStock']);
+    Route::post('/stock_manager/stock/bulk-add', [AdminController::class, 'bulkAddStock']);
+    Route::post('/stock_manager/stock/limit', [AdminController::class, 'setStockLimit']);
+    Route::post('/stock_manager/stock/rate', [AdminController::class, 'updateProductRate']);
+    Route::post('/stock_manager/stock/note/{id}', [\App\Http\Controllers\StockManagerController::class, 'updateNote']);
+    Route::post('/stock_manager/stock/clear', [AdminController::class, 'clearStock']);
     Route::post('/stock_manager/stock/pdf', [AdminController::class, 'downloadStockPdf']);
     Route::match(['get', 'post'], '/stock_manager/stock/csv', [AdminController::class, 'downloadStockCsv']);
     Route::get('/stock_manager/po',      [\App\Http\Controllers\StockManagerController::class, 'po']);
@@ -661,8 +685,16 @@ foreach ($adminSlugs as $slug) {
     Route::delete('/stock_manager/history/{id}', [\App\Http\Controllers\StockManagerController::class, 'destroyHistory']);
     Route::post('/stock_manager/history/clear',   [\App\Http\Controllers\StockManagerController::class, 'clearHistory']);
     Route::get('/stock_manager/products', [AdminController::class, 'products']);
+    Route::get('/stock_manager/products/pdf', [AdminController::class, 'productsPdf']);
+    Route::post('/stock_manager/products', [AdminController::class, 'storeProduct']);
+    Route::post('/stock_manager/products/toggle/{id}', [AdminController::class, 'toggleProductStatus']);
+    Route::delete('/stock_manager/products/{id}', [AdminController::class, 'destroyProduct']);
     Route::get('/stock_manager/grades',   [AdminController::class, 'grades']);
+    Route::post('/stock_manager/grades',  [AdminController::class, 'storeGrade']);
+    Route::delete('/stock_manager/grades/{id}', [AdminController::class, 'destroyGrade']);
     Route::get('/stock_manager/locations',[AdminController::class, 'locations']);
+    Route::post('/stock_manager/locations', [AdminController::class, 'storeLocationApi']);
+    Route::delete('/stock_manager/locations/{id}', [AdminController::class, 'destroyLocationApi']);
     });
 
     // Admin can also generate any cashier's PDF

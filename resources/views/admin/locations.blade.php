@@ -111,7 +111,13 @@
 let editingLocationId = null;
 
 function getLocationsEndpoint() {
-  return '{{ url(request()->path()) }}' || window.location.pathname.replace(/\/+$/, '');
+  let endpoint = (window.baseUrl ? (window.baseUrl.replace(/\/+$/, '') + '/' + window.userSlug + '/locations') : '')
+    || '{{ url(request()->path()) }}'
+    || window.location.pathname.replace(/\/+$/, '');
+  if (window.location.protocol === 'https:' && endpoint.startsWith('http://')) {
+    endpoint = 'https://' + endpoint.slice(7);
+  }
+  return endpoint;
 }
 
 function getCsrfToken() {

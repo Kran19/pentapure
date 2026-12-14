@@ -60,7 +60,7 @@
                         </td>
                         <td>
                             <label class="switch">
-                                <input type="checkbox" {{ $g->is_active ? 'checked' : '' }} {{ !empty($isReadOnly) ? 'disabled style=cursor:not-allowed;' : '' }} onchange="adminToggleGrade({{ $g->id }})">
+                                <input type="checkbox" id="grade-toggle-{{ $g->id }}" {{ $g->is_active ? 'checked' : '' }} {{ !empty($isReadOnly) ? 'disabled style=cursor:not-allowed;' : '' }} onchange="adminToggleGrade({{ $g->id }}, this)">
                                 <span class="slider"></span>
                             </label>
                         </td>
@@ -117,6 +117,12 @@ function openGradeForm() {
     }
 }
 
+function escapeGradeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+    }[char]));
+}
+
 function adminEditGrade(g) {
     if (window.isReadOnly) { Swal.fire('Notice', 'You have view-only access.', 'info'); return; }
     Swal.fire({
@@ -124,7 +130,7 @@ function adminEditGrade(g) {
         html: `
             <div style="display:flex; flex-direction:column; gap:10px; text-align:left;">
                 <label style="font-weight:600; color:#4b5563;">Grade Name</label>
-                <input type="text" id="edit-grade-name" class="swal2-input" style="margin:0;" value="${g.name}">
+                <input type="text" id="edit-grade-name" class="swal2-input" style="margin:0;" value="${escapeGradeHtml(g.name)}">
             </div>
         `,
         showCancelButton: true,
@@ -139,15 +145,17 @@ function adminEditGrade(g) {
         if (res.isConfirmed) {
             fetch(window.baseUrl + '/' + window.userSlug + '/grades', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': window.csrfToken },
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': window.csrfToken },
                 body: JSON.stringify({ grade_id: g.id, name: res.value })
-            }).then(r => r.json()).then(d => {
-                if(d.success) {
-                    Swal.fire('Success', d.message, 'success');
-                    setTimeout(() => location.reload(), 800);
-                } else {
-                    Swal.fire('Error', d.message || 'Error', 'error');
-                }
+            }).then(async r => {
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok || !d.success) throw new Error(d.message || (d.errors ? Object.values(d.errors).flat().join('<br>') : 'Failed to update grade.'));
+                return d;
+            }).then(d => {
+                Swal.fire('Success', d.message, 'success');
+                setTimeout(() => location.reload(), 800);
+            }).catch(err => {
+                Swal.fire('Error', err.message || 'Error', 'error');
             });
         }
     });
@@ -168,28 +176,40 @@ if (gradeFormEl) {
 
         fetch(window.baseUrl + '/' + window.userSlug + '/grades', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': window.csrfToken },
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': window.csrfToken },
             body: JSON.stringify({ grade_id: editingGradeId, name })
-        }).then(r => r.json()).then(d => {
-            if(d.success) {
-                Swal.fire('Success', d.message, 'success');
-                setTimeout(() => location.reload(), 800);
-            } else {
-                Swal.fire('Error', d.message || 'Error', 'error');
-            }
+        }).then(async r => {
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.success) throw new Error(d.message || (d.errors ? Object.values(d.errors).flat().join('<br>') : 'Failed to save grade.'));
+            return d;
+        }).then(d => {
+            Swal.fire('Success', d.message, 'success');
+            setTimeout(() => location.reload(), 800);
+        }).catch(err => {
+            Swal.fire('Error', err.message || 'Error', 'error');
         });
     };
 }
 
-function adminToggleGrade(id) {
-    if (window.isReadOnly) { Swal.fire('Notice', 'You have view-only access.', 'info'); return; }
+function adminToggleGrade(id, checkboxEl) {
+    if (window.isReadOnly) {
+        if (checkboxEl) checkboxEl.checked = !checkboxEl.checked;
+        Swal.fire('Notice', 'You have view-only access.', 'info');
+        return;
+    }
     fetch(window.baseUrl + '/' + window.userSlug + '/grades', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': window.csrfToken },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': window.csrfToken },
         body: JSON.stringify({ grade_id: id, toggle: true })
-    }).then(r => r.json()).then(d => {
-        if(d.success) app.toast('Status updated');
-        else app.toast('Error', 'error');
+    }).then(async r => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.success) throw new Error(d.message || 'Error updating status');
+        return d;
+    }).then(() => {
+        app.toast('Status updated');
+    }).catch(err => {
+        if (checkboxEl) checkboxEl.checked = !checkboxEl.checked;
+        app.toast(err.message || 'Error', 'error');
     });
 }
 
@@ -206,14 +226,16 @@ function adminDeleteGrade(id) {
         if (result.isConfirmed) {
             fetch(window.baseUrl + '/' + window.userSlug + '/grades/' + id, {
                 method: 'DELETE',
-                headers: { 'X-CSRF-TOKEN': window.csrfToken }
-            }).then(r => r.json()).then(d => {
-                if(d.success) {
-                    Swal.fire('Deleted!', d.message, 'success');
-                    setTimeout(() => location.reload(), 800);
-                } else {
-                    Swal.fire('Error!', d.message || 'Error', 'error');
-                }
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': window.csrfToken }
+            }).then(async r => {
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok || !d.success) throw new Error(d.message || 'Failed to delete grade.');
+                return d;
+            }).then(d => {
+                Swal.fire('Deleted!', d.message, 'success');
+                setTimeout(() => location.reload(), 800);
+            }).catch(err => {
+                Swal.fire('Error!', err.message || 'Error', 'error');
             });
         }
     });

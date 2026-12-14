@@ -429,9 +429,13 @@
               @endif
             </td>
             <td>
-              @if($user['id'] == auth()->id())
+              @php
+                $currentAuthId = $authUser['id'] ?? session('auth_user')['id'] ?? auth()->id();
+              @endphp
+              @if($user['id'] == $currentAuthId)
                 <span class="badge" style="background:var(--primary, #f59e0b); color:#fff; padding:4px 10px; font-weight:700; border-radius:12px; font-size:0.75rem;">YOU</span>
-                     <label class="user-status-switch" title="Toggle Active / Blocked">
+              @else
+                <label class="user-status-switch" title="Toggle Active / Blocked">
                   <input type="checkbox" id="status-toggle-{{ $user['id'] }}" {{ $user['status'] === 'ACTIVE' ? 'checked' : '' }} 
                     {{ !empty($isReadOnly) ? 'disabled style=cursor:not-allowed;' : '' }}
                     onchange="adminToggleUser({{ $user['id'] }})">
@@ -446,10 +450,12 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 2 2h14a2 2 0 0 2 2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
                 </button>
                 @endif
-                @if($user['id'] != auth()->id())
+                @if($user['id'] != $currentAuthId)
+                  @if(empty($isReadOnly) && strtoupper($authUser['role'] ?? '') === 'ADMIN')
                   <button class="btn-icon notify" onclick="openNotifyModal({{ $user['id'] }}, '{{ addslashes($user['name']) }}')" title="Notify User">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
                   </button>
+                  @endif
                   @if(strtoupper($user['role']) !== 'ADMIN' && strtoupper($user['role']) !== 'SUPER_ADMIN' && strtolower($user['name']) !== 'super admin')
                     @php
                       $userObj = is_array($user) ? (object)$user : $user;
@@ -876,18 +882,28 @@ function adminSaveUser() {
     return Swal.fire('View-Only Mode', 'You have View-Only permission. Modifying users is disabled.', 'warning');
   }
   const perms = [];
-  document.querySelectorAll('.perm-view-cb:checked').forEach(cb => {
-    if (!perms.includes(cb.value)) perms.push(cb.value);
-  });
-  document.querySelectorAll('.perm-edit-cb:checked').forEach(cb => {
-    if (!perms.includes(cb.value)) perms.push(cb.value);
-  });
-  document.querySelectorAll('.attendance-dept-cb:checked').forEach(cb => {
-    const v = parseInt(cb.value);
-    if (!isNaN(v) && !perms.includes(v)) {
-      perms.push(v);
-    }
-  });
+  const selectedRole = document.getElementById('u-role').value;
+  if (selectedRole === 'SUB_ADMIN' || selectedRole === 'STOCK_MANAGER') {
+    document.querySelectorAll('.perm-view-cb:checked').forEach(cb => {
+      const card = cb.closest('.perm-group-card');
+      if (card && card.style.display === 'none') return;
+      if (!perms.includes(cb.value)) perms.push(cb.value);
+    });
+    document.querySelectorAll('.perm-edit-cb:checked').forEach(cb => {
+      const card = cb.closest('.perm-group-card');
+      if (card && card.style.display === 'none') return;
+      if (!perms.includes(cb.value)) perms.push(cb.value);
+    });
+  }
+  const attPermContainer = document.getElementById('attendance-permissions-container');
+  if (!attPermContainer || attPermContainer.style.display !== 'none') {
+    document.querySelectorAll('.attendance-dept-cb:checked').forEach(cb => {
+      const v = parseInt(cb.value);
+      if (!isNaN(v) && !perms.includes(v)) {
+        perms.push(v);
+      }
+    });
+  }
 
   const code = (document.getElementById('u-country-code').value || '').trim();
   const phone = (document.getElementById('u-phone').value || '').trim();
@@ -929,12 +945,15 @@ function adminSaveUser() {
     headers: { 
         'Content-Type': 'application/json', 
         'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
         'X-CSRF-TOKEN': window.csrfToken 
     },
     body: JSON.stringify(payload)
   }).then(async r => {
-    if (!r.ok && r.status !== 422) throw new Error('Server error: ' + r.status);
-    return r.json();
+    const d = await r.json().catch(() => null);
+    if (r.status === 419) throw new Error('Session expired. Please refresh the page.');
+    if (!r.ok && r.status !== 422) throw new Error(d?.message || ('Server error: ' + r.status));
+    return d || {};
   }).then(d => {
     if (d.success || (d.id && !d.errors)) { 
       Swal.fire('Success', d.message || 'Saved successfully', 'success');
@@ -962,14 +981,22 @@ function adminToggleUser(id) {
 
   fetch(window.baseUrl + '/' + window.userSlug + '/users/toggle', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': window.csrfToken },
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-CSRF-TOKEN': window.csrfToken
+    },
     body: JSON.stringify({ user_id: id })
-  }).then(r => r.json()).then(d => {
-    if (d.success) {
+  }).then(async r => {
+    const d = await r.json().catch(() => ({}));
+    return { ok: r.ok, d };
+  }).then(({ ok, d }) => {
+    if (ok && d.success) {
       app.toast(d.message);
     } else {
       app.toast(d.message || 'Error', 'error');
-      location.reload();
+      if (toggleEl) toggleEl.checked = !toggleEl.checked;
     }
   }).catch(err => {
     app.toast('Network error', 'error');

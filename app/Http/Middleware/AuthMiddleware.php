@@ -16,6 +16,7 @@ class AuthMiddleware
         }
 
         // Live sync permissions and status from database on every request
+        $hasConfiguredPerms = isset($user['permissions']) && $user['permissions'] !== null;
         if (isset($user['id'])) {
             $dbUser = \App\Models\User::find($user['id']);
             if ($dbUser) {
@@ -25,6 +26,9 @@ class AuthMiddleware
                 }
                 if ($dbUser->permissions !== null) {
                     $user['permissions'] = $dbUser->permissions;
+                    $hasConfiguredPerms = true;
+                } else {
+                    $hasConfiguredPerms = false;
                 }
                 $user['role'] = $dbUser->role;
                 session(['auth_user' => $user]);
@@ -106,6 +110,8 @@ class AuthMiddleware
                 'stock_manager_home' => ['stock_manager_home', 'admin_dashboard'],
                 'admin_dashboard' => ['admin_dashboard', 'stock_manager_home'],
                 'sales_history' => ['sales_history'],
+                'sales_order_mutate' => ['sales_action', 'sales_history'],
+                'cashier_bill_manage' => ['cashier_history', 'cashier_action'],
                 'dispatch_history' => ['dispatch_history', 'dispatch_report'],
                 'dispatch_report' => ['dispatch_report', 'dispatch_history'],
                 'dispatch_update_lr' => ['dispatch_history', 'dispatch_action', 'dispatch_report', 'admin_dispatch_activity'],
@@ -180,10 +186,10 @@ class AuthMiddleware
             }
 
             if (!$hasAnyModulePerm && empty($normalizedPerms)) {
-                if ($user['role'] === 'STOCK_MANAGER' && (str_starts_with($moduleKey, 'stock_manager_') || in_array($moduleKey, ['admin_categories', 'cashier_categories']))) {
+                if ($user['role'] === 'STOCK_MANAGER' && !$hasConfiguredPerms && (str_starts_with($moduleKey, 'stock_manager_') || in_array($moduleKey, ['admin_categories', 'cashier_categories']))) {
                     $hasView = true;
                     $hasEdit = true;
-                } elseif ($user['role'] === 'SUB_ADMIN' && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home'])) {
+                } elseif ($user['role'] === 'SUB_ADMIN' && !$hasConfiguredPerms && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home'])) {
                     $hasView = true;
                     $hasEdit = false;
                 }
@@ -193,7 +199,7 @@ class AuthMiddleware
             if (!$hasView) {
                 // If hitting the home/dashboard without view permission, redirect to their first permitted page
                 if ($request->isMethod('GET') && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home'])) {
-                    $firstUrl = $this->getFirstPermittedUrl($user, $normalizedPerms);
+                    $firstUrl = $this->getFirstPermittedUrl($user, $normalizedPerms, $request);
                     if ($firstUrl && $firstUrl !== $request->url()) {
                         return redirect($firstUrl);
                     }
@@ -245,8 +251,15 @@ class AuthMiddleware
         if (in_array($seg1, ['logout', 'notifications']) || in_array($seg2, ['profile', 'logout'])) {
             return null;
         }
-        if ($seg1 === 'api' && in_array($seg2, ['notifications', 'locations'])) {
-            return null;
+        if ($seg1 === 'api') {
+            if ($seg2 === 'notifications') return null;
+            if ($seg2 === 'locations') {
+                return $request->isMethod('GET') ? null : 'stock_manager_locations';
+            }
+            if ($seg2 === 'stock' && $seg3 === 'locations') {
+                if ($seg4 === 'transfer') return 'stock_manager_stock';
+                return $request->isMethod('GET') ? null : 'stock_manager_stock';
+            }
         }
 
         // Check if $seg1 is a role or user slug prefix (e.g. admin, sub_admin, sub_admin2, cashier, etc.)
@@ -265,6 +278,23 @@ class AuthMiddleware
             $action = $seg2;
             $subaction = $seg3;
         }
+        $extra = strtolower($segments[$isRoleSlug ? 4 : 3] ?? '');
+
+        // Prefixed API helpers (must work for any Stock Manager / Sub-Admin regardless of home permission)
+        if ($section === 'api') {
+            if ($action === 'notifications') return null;
+            if ($action === 'locations') {
+                return $request->isMethod('GET') ? null : 'stock_manager_locations';
+            }
+            if ($action === 'stock' && $subaction === 'locations') {
+                if ($extra === 'transfer') return 'stock_manager_stock';
+                return $request->isMethod('GET') ? null : 'stock_manager_stock';
+            }
+            if ($action === 'dispatch') {
+                return 'dispatch_action';
+            }
+            return null;
+        }
 
         // 1. Attendance module
         if ($section === 'attendance' || $prefix === 'attendance' || in_array($section, ['attendance', 'departments', 'workers', 'daily', 'team', 'reports'])) {
@@ -280,7 +310,13 @@ class AuthMiddleware
         // 2. Cashier module
         if ($section === 'cashier' || $prefix === 'cashier') {
             $cashierSub = ($section === 'cashier') ? $action : $section;
-            if (in_array($cashierSub, ['action', 'home', 'bill'])) return 'cashier_action';
+            if ($cashierSub === 'bill') {
+                if ($request->isMethod('GET') || $subaction === 'view' || $extra === 'view') {
+                    return null;
+                }
+                return 'cashier_bill_manage';
+            }
+            if (in_array($cashierSub, ['action', 'home', 'bill', 'auto-recover-bills'])) return 'cashier_action';
             if (in_array($cashierSub, ['history'])) return 'cashier_history';
             if (in_array($cashierSub, ['ledger'])) return 'cashier_ledger';
             if (in_array($cashierSub, ['categories', 'category'])) return 'admin_categories';
@@ -290,53 +326,78 @@ class AuthMiddleware
             if (in_array($cashierSub, ['stock'])) return 'admin_stock';
             return 'cashier_action';
         }
+        if ($section === 'bill') {
+            if ($request->isMethod('GET') || $action === 'view' || $subaction === 'view') {
+                return null;
+            }
+            return 'cashier_bill_manage';
+        }
 
         // 3. Sales module
         if ($section === 'sales' || $prefix === 'sales') {
             $salesSub = ($section === 'sales') ? $action : $section;
+            if ($salesSub === 'clear') return 'sales_history';
             if (in_array($salesSub, ['home', 'dashboard', ''])) return 'sales_home';
             if ($salesSub === 'order' && ($subaction === 'pdf' || in_array('pdf', $segments))) return 'sales_order_pdf';
+            if ($salesSub === 'order' && ($extra === 'cancel' || $extra === 'delete' || $request->isMethod('DELETE'))) {
+                return 'sales_order_mutate';
+            }
             if (in_array($salesSub, ['action', 'order', 'company', 'transport'])) return 'sales_action';
             if (in_array($salesSub, ['history', 'download-lr', 'download-multiple-lr', 'view-lr'])) return 'sales_history';
             return 'sales_action';
         }
         if (in_array($section, ['order', 'company', 'transport'])) {
-            return ($action === 'pdf' || $subaction === 'pdf' || in_array('pdf', $segments)) ? 'sales_order_pdf' : 'sales_action';
+            if ($action === 'pdf' || $subaction === 'pdf' || in_array('pdf', $segments)) {
+                return 'sales_order_pdf';
+            }
+            if ($section === 'order' && ($subaction === 'cancel' || $subaction === 'delete' || $request->isMethod('DELETE'))) {
+                return 'sales_order_mutate';
+            }
+            return 'sales_action';
         }
 
         // 4. Dispatch module
         if ($section === 'dispatch' || $prefix === 'dispatch') {
             $dispSub = ($section === 'dispatch') ? $action : $section;
+            if ($dispSub === 'clear') return 'dispatch_history';
             if ($dispSub === 'order' && in_array('pdf', $segments)) return 'sales_order_pdf';
             if (in_array($dispSub, ['home', 'dashboard', ''])) return 'dispatch_home';
             if ($dispSub === 'update-lr') return 'dispatch_update_lr';
             if ($dispSub === 'revert') return 'dispatch_revert';
             if (in_array($dispSub, ['update', 'dispatch-update'])) return 'dispatch_update';
             if (in_array($dispSub, ['action'])) return 'dispatch_action';
-            if (in_array($dispSub, ['history', 'pdf', 'download-lr', 'download-multiple-lr', 'view-lr'])) return 'dispatch_history';
+            if (in_array($dispSub, ['history', 'pdf', 'download-lr', 'download-multiple-lr', 'view-lr', 'restore-lr-archive', 'clear-missing-lr'])) return 'dispatch_history';
             if (in_array($dispSub, ['report'])) return 'dispatch_report';
             return 'dispatch_action';
         }
 
         if ($section === 'update-lr') return 'dispatch_update_lr';
         if ($section === 'revert') return 'dispatch_revert';
-        if (in_array($section, ['download-lr', 'download-multiple-lr', 'view-lr'])) return 'dispatch_history';
+        if (in_array($section, ['download-lr', 'download-multiple-lr', 'view-lr', 'restore-lr-archive', 'clear-missing-lr'])) return 'dispatch_history';
+
+        // API stock transfer endpoints (must enforce edit_stock_manager_stock / edit_admin_stock)
+        if ($section === 'api' && $action === 'stock' && $subaction === 'locations' && $extra === 'transfer') {
+            return 'stock_manager_stock';
+        }
 
         // 5. Stock Manager panel routes
         if (in_array($section, ['stock-manager', 'stock_manager']) || $prefix === 'stock_manager') {
             $smSub = in_array($section, ['stock-manager', 'stock_manager']) ? $action : $section;
+            $smArg = in_array($section, ['stock-manager', 'stock_manager']) ? $subaction : $action;
             if (in_array($smSub, ['home', 'dashboard', ''])) return 'stock_manager_home';
+            if ($smSub === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) return 'cashier_history';
             if (in_array($smSub, ['action', 'outward'])) return 'stock_manager_action';
-            if (in_array($smSub, ['stock', 'live', 'adjust', 'limit', 'delete', 'bulk-add', 'note'])) return 'stock_manager_stock';
+            if ($smSub === 'stock' && $smArg === 'note') return 'stock_manager_history';
+            if (in_array($smSub, ['stock', 'live', 'adjust', 'limit', 'rate', 'delete', 'bulk-add', 'product'])) return 'stock_manager_stock';
             if (in_array($smSub, ['po'])) return 'stock_manager_po';
-            if (in_array($smSub, ['history'])) return 'stock_manager_history';
+            if (in_array($smSub, ['history', 'note'])) return 'stock_manager_history';
             if (in_array($smSub, ['products'])) return 'stock_manager_products';
             if (in_array($smSub, ['grades'])) return 'stock_manager_grades';
             if (in_array($smSub, ['locations'])) return 'stock_manager_locations';
             if (in_array($smSub, ['categories'])) return 'admin_categories';
             if (in_array($smSub, ['dispatch-activity'])) return 'admin_dispatch_activity';
             if (in_array($smSub, ['cashier-overview'])) return 'admin_cashier_overview';
-            if (in_array($smSub, ['users'])) return 'admin_users';
+            if (in_array($smSub, ['users', 'branches'])) return 'admin_users';
             return 'stock_manager_home';
         }
 
@@ -347,15 +408,17 @@ class AuthMiddleware
             }
             return 'admin_dashboard';
         }
+        if ($section === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) return 'cashier_history';
         if (in_array($section, ['action', 'outward'])) return 'stock_manager_action';
         if (in_array($section, ['history'])) {
             if ($action === 'dispatch' || $subaction === 'dispatch') return 'dispatch_history';
             if ($action === 'sales' || $subaction === 'sales') return 'sales_history';
             return 'stock_manager_history';
         }
-        if (in_array($section, ['users'])) return 'admin_users';
+        if (in_array($section, ['users', 'branches'])) return 'admin_users';
         if (in_array($section, ['products'])) return 'admin_products';
-        if (in_array($section, ['stock'])) return 'admin_stock';
+        if ($section === 'stock' && $action === 'note') return 'stock_manager_history';
+        if (in_array($section, ['stock', 'product'])) return 'admin_stock';
         if (in_array($section, ['po'])) return 'admin_po';
         if (in_array($section, ['logs', 'cashier-logs'])) return 'admin_logs';
         if (in_array($section, ['grades'])) return 'admin_grades';
@@ -371,24 +434,24 @@ class AuthMiddleware
     /**
      * Get the first permitted URL for a user to redirect to
      */
-    protected function getFirstPermittedUrl(array $user, array $normalizedPerms): ?string
+    protected function getFirstPermittedUrl(array $user, array $normalizedPerms, ?Request $request = null): ?string
     {
-        $slug = $user['login_slug'] ?? strtolower($user['role'] ?? 'sub_admin');
+        $slug = $user['login_slug'] ?? ($request?->segment(1) ?: strtolower($user['role'] ?? 'sub_admin'));
         $isSubAdmin = ($user['role'] === 'SUB_ADMIN');
 
         $routeMap = [
             'admin_dashboard'         => '/' . $slug . '/dashboard',
             'admin_users'             => '/' . $slug . '/users',
             'admin_stock'             => '/' . $slug . '/stock',
-            'stock_manager_stock'     => $isSubAdmin ? '/' . $slug . '/stock-manager/stock' : '/stock_manager/stock',
+            'stock_manager_stock'     => $isSubAdmin ? '/' . $slug . '/stock-manager/stock' : '/' . $slug . '/stock',
             'admin_products'          => '/' . $slug . '/products',
-            'stock_manager_products'  => $isSubAdmin ? '/' . $slug . '/stock-manager/products' : '/stock_manager/products',
+            'stock_manager_products'  => $isSubAdmin ? '/' . $slug . '/stock-manager/products' : '/' . $slug . '/products',
             'admin_grades'            => '/' . $slug . '/grades',
-            'stock_manager_grades'    => $isSubAdmin ? '/' . $slug . '/stock-manager/grades' : '/stock_manager/grades',
+            'stock_manager_grades'    => $isSubAdmin ? '/' . $slug . '/stock-manager/grades' : '/' . $slug . '/grades',
             'admin_locations'         => '/' . $slug . '/locations',
-            'stock_manager_locations' => $isSubAdmin ? '/' . $slug . '/stock-manager/locations' : '/stock_manager/locations',
+            'stock_manager_locations' => $isSubAdmin ? '/' . $slug . '/stock-manager/locations' : '/' . $slug . '/locations',
             'admin_po'                => '/' . $slug . '/po',
-            'stock_manager_po'        => $isSubAdmin ? '/' . $slug . '/stock-manager/po' : '/stock_manager/po',
+            'stock_manager_po'        => $isSubAdmin ? '/' . $slug . '/stock-manager/po' : '/' . $slug . '/po',
             'admin_dispatch_activity' => '/' . $slug . '/dispatch-activity',
             'admin_cashier_overview'  => '/' . $slug . '/cashier-overview',
             'admin_categories'        => '/' . $slug . '/categories',
@@ -397,21 +460,21 @@ class AuthMiddleware
             'cashier_action'          => $isSubAdmin ? '/' . $slug . '/cashier/action' : '/cashier2/action',
             'cashier_history'         => $isSubAdmin ? '/' . $slug . '/cashier/history' : '/cashier2/history',
             'cashier_ledger'          => $isSubAdmin ? '/' . $slug . '/cashier/ledger' : '/cashier2/ledger',
-            'sales_home'              => $isSubAdmin ? '/' . $slug . '/sales/home' : '/sales/home',
-            'sales_action'            => $isSubAdmin ? '/' . $slug . '/sales/action' : '/sales/action',
-            'sales_history'           => $isSubAdmin ? '/' . $slug . '/sales/history' : '/sales/history',
-            'dispatch_home'           => $isSubAdmin ? '/' . $slug . '/dispatch/home' : '/dispatch/home',
-            'dispatch_action'         => $isSubAdmin ? '/' . $slug . '/dispatch/action' : '/dispatch/action',
-            'dispatch_history'        => $isSubAdmin ? '/' . $slug . '/dispatch/history' : '/dispatch/history',
-            'dispatch_report'         => $isSubAdmin ? '/' . $slug . '/dispatch/report' : '/dispatch/report',
-            'stock_manager_home'      => $isSubAdmin ? '/' . $slug . '/home' : '/stock_manager/home',
-            'stock_manager_action'    => $isSubAdmin ? '/' . $slug . '/stock-manager/action' : '/stock_manager/action',
-            'stock_manager_history'   => $isSubAdmin ? '/' . $slug . '/stock-manager/history' : '/stock_manager/history',
-            'attendance_dashboard'    => $isSubAdmin ? '/' . $slug . '/attendance/dashboard' : '/attendance/dashboard',
-            'attendance_daily'        => $isSubAdmin ? '/' . $slug . '/attendance/daily' : '/attendance/daily',
-            'attendance_departments'  => $isSubAdmin ? '/' . $slug . '/attendance/departments' : '/attendance/departments',
-            'attendance_workers'      => $isSubAdmin ? '/' . $slug . '/attendance/workers' : '/attendance/workers',
-            'attendance_reports'      => $isSubAdmin ? '/' . $slug . '/attendance/reports' : '/attendance/reports',
+            'sales_home'              => '/' . $slug . '/sales/home',
+            'sales_action'            => '/' . $slug . '/sales/action',
+            'sales_history'           => '/' . $slug . '/sales/history',
+            'dispatch_home'           => '/' . $slug . '/dispatch/home',
+            'dispatch_action'         => '/' . $slug . '/dispatch/action',
+            'dispatch_history'        => '/' . $slug . '/dispatch/history',
+            'dispatch_report'         => '/' . $slug . '/dispatch/report',
+            'stock_manager_home'      => $isSubAdmin ? '/' . $slug . '/home' : '/' . $slug . '/home',
+            'stock_manager_action'    => $isSubAdmin ? '/' . $slug . '/stock-manager/action' : '/' . $slug . '/action',
+            'stock_manager_history'   => $isSubAdmin ? '/' . $slug . '/stock-manager/history' : '/' . $slug . '/history',
+            'attendance_dashboard'    => '/' . $slug . '/attendance/dashboard',
+            'attendance_daily'        => '/' . $slug . '/attendance/daily',
+            'attendance_departments'  => '/' . $slug . '/attendance/departments',
+            'attendance_workers'      => '/' . $slug . '/attendance/workers',
+            'attendance_reports'      => '/' . $slug . '/attendance/reports',
         ];
 
         foreach ($routeMap as $k => $targetUrl) {

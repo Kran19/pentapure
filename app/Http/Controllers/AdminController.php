@@ -206,12 +206,25 @@ class AdminController extends Controller
 
         $request->validate($rules);
         
-        $permissions = is_string($request->permissions) ? json_decode($request->permissions, true) : ($request->permissions ?? []);
+        $rawPermsInput = $request->input('permissions');
+        $permissions = is_string($rawPermsInput) ? json_decode($rawPermsInput, true) : ($rawPermsInput ?? []);
+        if (!is_array($permissions)) {
+            $permissions = [];
+        }
+        $permissions = array_values(array_unique(array_filter(array_map(function ($p) {
+            if (is_int($p) || (is_string($p) && ctype_digit(trim($p)))) {
+                $id = (int) $p;
+                return $id > 0 ? $id : null;
+            }
+            $s = is_string($p) ? strtolower(trim($p)) : '';
+            return $s !== '' ? $s : null;
+        }, $permissions), fn ($v) => $v !== null)));
+
         if (!in_array($request->role, ['SUB_ADMIN', 'STOCK_MANAGER', 'ATTENDANCE'])) {
             $permissions = [];
         }
 
-        if ($request->role === 'STOCK_MANAGER' && empty($permissions) && !$request->user_id) {
+        if ($request->role === 'STOCK_MANAGER' && !$request->user_id && !$request->exists('permissions')) {
             $permissions = [
                 'view_stock_manager_home', 'edit_stock_manager_home',
                 'view_stock_manager_action', 'edit_stock_manager_action',
@@ -704,20 +717,48 @@ class AdminController extends Controller
     private function canModifyProducts(): bool
     {
         $authUser = session('auth_user') ?? (auth()->check() ? auth()->user()->toArray() : null);
-        $userRole = strtoupper($authUser['role'] ?? '');
+        $userRole = strtoupper((string)($authUser['role'] ?? ''));
         if ($userRole === 'ADMIN') {
             return true;
         }
-        $userPerms = $authUser['permissions'] ?? [];
-        if (is_string($userPerms)) {
-            $userPerms = json_decode($userPerms, true) ?: [];
+        $rawPerms = $authUser['permissions'] ?? null;
+        if (is_string($rawPerms)) {
+            $decoded = json_decode($rawPerms, true);
+            $userPerms = is_array($decoded) ? $decoded : [];
+        } elseif (is_array($rawPerms)) {
+            $userPerms = $rawPerms;
+        } else {
+            $userPerms = null;
         }
-        $canEdit = in_array('can_manage', $userPerms)
-            || in_array('edit_admin_products', $userPerms)
-            || in_array('edit_stock_manager_products', $userPerms)
-            || in_array('edit_products', $userPerms);
-        $isExplicitViewOnly = (in_array('view_admin_products', $userPerms) || in_array('view_stock_manager_products', $userPerms)) && !$canEdit;
-        if ($isExplicitViewOnly || (!empty($userPerms) && !$canEdit)) {
+
+        if ($userPerms === null) {
+            return in_array($userRole, ['STOCK_MANAGER', 'FINISHED'], true);
+        }
+
+        $normalized = array_map(fn($p) => is_string($p) ? strtolower(trim($p)) : $p, $userPerms);
+        $hasGranular = false;
+        foreach ($normalized as $np) {
+            if (is_string($np) && (str_starts_with($np, 'view_') || str_starts_with($np, 'edit_'))) {
+                $hasGranular = true;
+                break;
+            }
+        }
+
+        $canEdit = in_array('can_manage', $normalized, true)
+            || in_array('edit_admin_products', $normalized, true)
+            || in_array('edit_stock_manager_products', $normalized, true)
+            || in_array('edit_products', $normalized, true)
+            || (!$hasGranular && (
+                in_array('admin_products', $normalized, true)
+                || in_array('stock_manager_products', $normalized, true)
+                || in_array('module_admin_products', $normalized, true)
+                || in_array('module_stock_manager_products', $normalized, true)
+            ));
+
+        if ($canEdit) {
+            return true;
+        }
+        if (in_array($userRole, ['SUB_ADMIN', 'STOCK_MANAGER'], true)) {
             return false;
         }
         return true;
@@ -1281,7 +1322,8 @@ class AdminController extends Controller
 
             $alertLim = $lim ? (float)($lim->alert_limit ?? 0) : 0;
             $thresh = (float)($product->threshold ?? 0);
-            $alertLimit = $alertLim > 0 ? $alertLim : $thresh;
+            $hasExplicitZeroLimit = $lim !== null && $alertLim <= 0 && (!isset($lim->rate) || $lim->rate === null);
+            $alertLimit = ($lim !== null && ($alertLim > 0 || $hasExplicitZeroLimit)) ? $alertLim : $thresh;
 
             $normName = strtoupper(trim((string)$product->name));
             $dedupKey = "{$normName}_{$agg['stage']}_{$agg['grade']}";
@@ -1845,20 +1887,79 @@ class AdminController extends Controller
         $request->validate([
             'product_id' => 'required|exists:products,id',
             'stage' => 'required|string',
-            'grade' => 'required|string',
+            'grade' => 'nullable|string',
             'alert_limit' => 'required|numeric|min:0'
         ]);
 
-        \App\Models\StockLimit::updateOrCreate(
-            [
-                'product_id' => $request->product_id,
-                'stage' => $request->stage,
-                'grade' => $request->grade
-            ],
-            [
-                'alert_limit' => $request->alert_limit
-            ]
-        );
+        $rawStage = strtoupper(trim((string) $request->stage));
+        $normStage = match($rawStage) {
+            'FG', 'FINISHED' => 'FINISHED',
+            'PKG', 'PM', 'PACKAGING' => 'PACKAGING',
+            'SEMI' => 'SEMI',
+            'RAW' => 'RAW',
+            default => $rawStage ?: 'RAW',
+        };
+        $stageList = match($normStage) {
+            'FINISHED' => ['FINISHED', 'FG'],
+            'PACKAGING' => ['PACKAGING', 'PKG', 'PM'],
+            default => [$normStage],
+        };
+
+        $rawGrade = strtoupper(trim((string) ($request->grade ?? '')));
+        $isDefGrade = in_array($rawGrade, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'], true);
+        $normGrade = $isDefGrade ? 'NONE' : $rawGrade;
+
+        DB::transaction(function () use ($request, $normStage, $stageList, $normGrade, $isDefGrade) {
+            $existingRows = \App\Models\StockLimit::where('product_id', $request->product_id)
+                ->whereIn('stage', $stageList)
+                ->where(function ($q) use ($isDefGrade, $normGrade) {
+                    if ($isDefGrade) {
+                        $q->whereNull('grade')
+                          ->orWhere('grade', '')
+                          ->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-']);
+                    } else {
+                        $q->where(DB::raw("UPPER(TRIM(grade))"), $normGrade);
+                    }
+                })
+                ->get();
+
+            $preservedRate = null;
+            if ($this->hasStockLimitsRateColumn()) {
+                foreach ($existingRows as $row) {
+                    if ($row->rate !== null) {
+                        $preservedRate = $row->rate;
+                        break;
+                    }
+                }
+            }
+
+            $canonical = $existingRows->first(fn($r) => $r->stage === $normStage && $r->grade === $normGrade);
+            if ($canonical) {
+                $canonical->alert_limit = $request->alert_limit;
+                if ($preservedRate !== null && $canonical->rate === null) {
+                    $canonical->rate = $preservedRate;
+                }
+                $canonical->save();
+            } else {
+                $payload = ['alert_limit' => $request->alert_limit];
+                if ($preservedRate !== null) {
+                    $payload['rate'] = $preservedRate;
+                }
+                $canonical = \App\Models\StockLimit::updateOrCreate(
+                    [
+                        'product_id' => $request->product_id,
+                        'stage' => $normStage,
+                        'grade' => $normGrade,
+                    ],
+                    $payload
+                );
+            }
+
+            $extraIds = $existingRows->pluck('id')->filter(fn($id) => (int) $id !== (int) $canonical->id)->values();
+            if ($extraIds->isNotEmpty()) {
+                \App\Models\StockLimit::whereIn('id', $extraIds)->delete();
+            }
+        });
 
         return response()->json(['success' => true, 'message' => 'Stock alert limit updated!']);
     }
@@ -1872,21 +1973,30 @@ class AdminController extends Controller
             'rate' => 'required|numeric|min:0'
         ]);
 
-        $stage = $request->input('stage');
-        $rawGrade = $request->input('grade');
-        $grade = ($rawGrade && trim($rawGrade) !== '') ? trim($rawGrade) : 'NONE';
+        $rawStage = strtoupper(trim((string) ($request->input('stage') ?? '')));
+        $stage = $rawStage !== '' ? match($rawStage) {
+            'FG', 'FINISHED' => 'FINISHED',
+            'PKG', 'PM', 'PACKAGING' => 'PACKAGING',
+            'SEMI' => 'SEMI',
+            'RAW' => 'RAW',
+            default => $rawStage,
+        } : null;
+
+        $rawGrade = strtoupper(trim((string) ($request->input('grade') ?? '')));
+        $grade = in_array($rawGrade, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'], true) ? 'NONE' : $rawGrade;
 
         if ($stage && $this->hasStockLimitsRateColumn()) {
-            \App\Models\StockLimit::updateOrCreate(
-                [
-                    'product_id' => $request->product_id,
-                    'stage' => $stage,
-                    'grade' => $grade,
-                ],
-                [
-                    'rate' => $request->rate
-                ]
-            );
+            $product = \App\Models\Product::findOrFail($request->product_id);
+            $limit = \App\Models\StockLimit::firstOrNew([
+                'product_id' => $request->product_id,
+                'stage' => $stage,
+                'grade' => $grade,
+            ]);
+            if (!$limit->exists && $limit->alert_limit === null) {
+                $limit->alert_limit = (float) ($product->threshold ?? 0);
+            }
+            $limit->rate = $request->rate;
+            $limit->save();
         } else {
             $product = \App\Models\Product::findOrFail($request->product_id);
             $product->rate = $request->rate;
@@ -2383,7 +2493,7 @@ class AdminController extends Controller
             $request->merge(['stage' => $stage]);
 
             $rawGrade = strtoupper(trim((string)$request->input('grade', '')));
-            $normGrade = in_array($rawGrade, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL'], true) ? 'NONE' : $rawGrade;
+            $normGrade = in_array($rawGrade, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'], true) ? 'NONE' : $rawGrade;
             $request->merge(['grade' => $normGrade]);
 
             $request->validate([
@@ -2430,7 +2540,7 @@ class AdminController extends Controller
                         ->whereIn('stage', $stageList)
                         ->where(function($q) use ($normGrade) {
                             if ($normGrade === 'NONE') {
-                                $q->where('grade', 'NONE')->orWhereNull('grade')->orWhere('grade', '')->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'NULL']);
+                                $q->where('grade', 'NONE')->orWhereNull('grade')->orWhere('grade', '')->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-']);
                             } else {
                                 $q->where('grade', $normGrade);
                             }
@@ -2469,7 +2579,7 @@ class AdminController extends Controller
                             ->whereIn('stage', $stageList)
                             ->where(function($q) use ($normGrade) {
                                 if ($normGrade === 'NONE') {
-                                    $q->where('grade', 'NONE')->orWhereNull('grade')->orWhere('grade', '')->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'NULL']);
+                                    $q->where('grade', 'NONE')->orWhereNull('grade')->orWhere('grade', '')->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-']);
                                 } else {
                                     $q->where('grade', $normGrade);
                                 }
@@ -2575,7 +2685,7 @@ class AdminController extends Controller
                 ->whereIn('stage', $stageList)
                 ->where(function($q) use ($normGrade) {
                     if ($normGrade === 'NONE') {
-                        $q->where('grade', 'NONE')->orWhereNull('grade')->orWhere('grade', '')->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'NULL']);
+                        $q->where('grade', 'NONE')->orWhereNull('grade')->orWhere('grade', '')->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-']);
                     } else {
                         $q->where('grade', $normGrade);
                     }
@@ -3634,7 +3744,12 @@ class AdminController extends Controller
                 'name' => $loc->name,
                 'quantity' => max(0, $qty),
             ];
-        })->sortByDesc('quantity')->values();
+        })->sort(function ($a, $b) {
+            if (abs($b['quantity'] - $a['quantity']) > 0.000001) {
+                return $b['quantity'] <=> $a['quantity'];
+            }
+            return strcasecmp($a['name'], $b['name']);
+        })->values();
 
         return response()->json(['success' => true, 'breakdown' => $breakdown]);
     }
@@ -3644,21 +3759,27 @@ class AdminController extends Controller
         $request->validate([
             'product_id' => 'required|exists:products,id',
             'stage' => 'required|string',
-            'grade' => 'required|string',
+            'grade' => 'nullable|string',
             'from_location' => 'nullable|string', // If null/unspecified, deducts from null location_id stock
             'to_location' => 'required|string',
-            'quantity' => 'required|numeric|min:0.01',
+            'quantity' => 'required|numeric|min:0.001',
         ]);
 
         $qty = (float) $request->quantity;
 
         // Resolve locations
-        $fromLocationName = $request->from_location ?: 'Main Warehouse';
-        $fromLocationId = Location::firstOrCreate(['name' => $fromLocationName])->id;
+        $allLocations = Location::orderBy('name')->get(['id', 'name']);
+        $primaryLoc = $allLocations->first(fn($l) => in_array(strtoupper(trim($l->name)), ['MAIN WAREHOUSE', 'DEFAULT', 'GENERAL', 'WAREHOUSE', 'MAIN']))
+            ?: $allLocations->first();
 
-        $toLocationId = Location::firstOrCreate(['name' => $request->to_location])->id;
+        $hasExplicitFrom = $request->filled('from_location');
+        $fromLocationName = $hasExplicitFrom ? trim((string) $request->from_location) : ($primaryLoc?->name ?: 'Main Warehouse');
+        $fromLocationId = $hasExplicitFrom ? Location::firstOrCreate(['name' => $fromLocationName])->id : null;
 
-        if ($fromLocationId === $toLocationId) {
+        $toLocationName = trim((string) $request->to_location);
+        $toLocationId = Location::firstOrCreate(['name' => $toLocationName])->id;
+
+        if ($fromLocationId !== null && $fromLocationId === $toLocationId) {
             return response()->json(['success' => false, 'message' => 'Source and destination locations must be different.'], 422);
         }
 
@@ -3678,44 +3799,98 @@ class AdminController extends Controller
             default => [$stage],
         };
 
-        $rawGrade = strtoupper(trim((string)$request->grade));
+        $rawGrade = strtoupper(trim((string)($request->grade ?? '')));
         $grade = in_array($rawGrade, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'], true) ? 'NONE' : $rawGrade;
 
-        // Validate stock availability in the source location
-        $available = (float) (DB::table('stocks')
-            ->where('product_id', $request->product_id)
-            ->whereIn('stage', $stagesList)
-            ->where(function($q) use ($grade) {
-                if ($grade === 'NONE') {
-                    $q->where('grade', 'NONE')->orWhereNull('grade')->orWhere('grade', '')->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-']);
-                } else {
-                    $q->where('grade', $grade);
-                }
-            })
-            ->where('location_id', $fromLocationId)
-            ->selectRaw("SUM(CASE WHEN transaction_type = 'IN' THEN quantity ELSE -quantity END) as net")
-            ->value('net') ?? 0);
+        $gradeFilter = function ($q) use ($grade) {
+            if ($grade === 'NONE') {
+                $q->where('grade', 'NONE')->orWhereNull('grade')->orWhere('grade', '')->orWhereIn(DB::raw("UPPER(TRIM(grade))"), ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-']);
+            } else {
+                $q->where(DB::raw("UPPER(TRIM(grade))"), $grade);
+            }
+        };
 
-        if ($qty > $available) {
-            return response()->json(['success' => false, 'message' => "Insufficient stock at source location. Available: {$available} kg"], 422);
-        }
+        $isPrimaryFrom = $primaryLoc && $fromLocationId !== null && ((int) $primaryLoc->id === (int) $fromLocationId);
+        $now = now();
 
-        DB::transaction(function () use ($request, $fromLocationId, $toLocationId, $qty, $stage, $grade) {
+        $transferError = null;
+        DB::transaction(function () use ($request, $fromLocationId, $toLocationId, $toLocationName, $fromLocationName, $hasExplicitFrom, $isPrimaryFrom, $qty, $stage, $stagesList, $grade, $gradeFilter, $now, &$transferError) {
             $userId = session('auth_user')['id'] ?? null;
 
-            // 1. Create OUT transaction for source location
-            Stock::create([
-                'product_id' => $request->product_id,
-                'user_id' => $userId,
-                'stage' => $stage,
-                'grade' => $grade,
-                'location_id' => $fromLocationId,
-                'quantity' => $qty,
-                'transaction_type' => 'OUT',
-                'notes' => 'Transfer: Moved to location "' . $request->to_location . '"',
-            ]);
+            $assignedAvail = $fromLocationId !== null
+                ? (float) (DB::table('stocks')
+                    ->where('product_id', $request->product_id)
+                    ->whereIn('stage', $stagesList)
+                    ->where($gradeFilter)
+                    ->where('location_id', $fromLocationId)
+                    ->selectRaw("SUM(CASE WHEN transaction_type = 'IN' THEN quantity ELSE -quantity END) as net")
+                    ->value('net') ?? 0)
+                : 0.0;
 
-            // 2. Create IN transaction for destination location
+            $unassignedAvail = (!$hasExplicitFrom || $isPrimaryFrom)
+                ? (float) (DB::table('stocks')
+                    ->where('product_id', $request->product_id)
+                    ->whereIn('stage', $stagesList)
+                    ->where($gradeFilter)
+                    ->whereNull('location_id')
+                    ->selectRaw("SUM(CASE WHEN transaction_type = 'IN' THEN quantity ELSE -quantity END) as net")
+                    ->value('net') ?? 0)
+                : 0.0;
+
+            $available = $hasExplicitFrom
+                ? (max(0, $assignedAvail) + ($isPrimaryFrom ? max(0, $unassignedAvail) : 0))
+                : max(0, $unassignedAvail);
+
+            if ($qty > $available + 0.0001) {
+                $transferError = "Insufficient stock at source location. Available: " . round($available, 3) . " kg";
+                return;
+            }
+
+            if ($hasExplicitFrom) {
+                $deductAssigned = min($qty, max(0, $assignedAvail));
+                $deductUnassigned = $qty - $deductAssigned;
+
+                if ($deductAssigned > 0.0001) {
+                    Stock::create([
+                        'product_id' => $request->product_id,
+                        'user_id' => $userId,
+                        'stage' => $stage,
+                        'grade' => $grade,
+                        'location_id' => $fromLocationId,
+                        'quantity' => $deductAssigned,
+                        'transaction_type' => 'OUT',
+                        'date' => $now,
+                        'notes' => 'Transfer: Moved to location "' . $toLocationName . '"',
+                    ]);
+                }
+
+                if ($deductUnassigned > 0.0001) {
+                    Stock::create([
+                        'product_id' => $request->product_id,
+                        'user_id' => $userId,
+                        'stage' => $stage,
+                        'grade' => $grade,
+                        'location_id' => null,
+                        'quantity' => $deductUnassigned,
+                        'transaction_type' => 'OUT',
+                        'date' => $now,
+                        'notes' => 'Transfer: Moved to location "' . $toLocationName . '"',
+                    ]);
+                }
+            } else {
+                Stock::create([
+                    'product_id' => $request->product_id,
+                    'user_id' => $userId,
+                    'stage' => $stage,
+                    'grade' => $grade,
+                    'location_id' => null,
+                    'quantity' => $qty,
+                    'transaction_type' => 'OUT',
+                    'date' => $now,
+                    'notes' => 'Transfer: Moved to location "' . $toLocationName . '"',
+                ]);
+            }
+
             Stock::create([
                 'product_id' => $request->product_id,
                 'user_id' => $userId,
@@ -3724,9 +3899,14 @@ class AdminController extends Controller
                 'location_id' => $toLocationId,
                 'quantity' => $qty,
                 'transaction_type' => 'IN',
-                'notes' => 'Transfer: Received from location "' . ($request->from_location ?: 'Unspecified') . '"',
+                'date' => $now,
+                'notes' => 'Transfer: Received from location "' . ($hasExplicitFrom ? $fromLocationName : 'Unspecified') . '"',
             ]);
         });
+
+        if ($transferError !== null) {
+            return response()->json(['success' => false, 'message' => $transferError], 422);
+        }
 
         return response()->json(['success' => true, 'message' => 'Stock transferred successfully!']);
     }

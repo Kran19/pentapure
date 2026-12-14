@@ -29,12 +29,12 @@
     $sortStockByLow = function($collection) {
         return $collection->unique(fn($s) => ($s->productId ?? $s->product_id ?? '') . '_' . ($s->grade ?? '') . '_' . ($s->stage ?? ''))
             ->sort(function($a, $b) {
-            $alertA = (float) (($a->alert_limit ?? 0) > 0 ? $a->alert_limit : ($a->threshold ?? 0));
+            $alertA = (float) ($a->alert_limit ?? $a->threshold ?? 0);
             $qtyA = (float) ($a->quantity ?? 0);
             $isLowA = $alertA > 0 && $qtyA <= $alertA;
             $prioA = $isLowA ? 0 : 1;
 
-            $alertB = (float) (($b->alert_limit ?? 0) > 0 ? $b->alert_limit : ($b->threshold ?? 0));
+            $alertB = (float) ($b->alert_limit ?? $b->threshold ?? 0);
             $qtyB = (float) ($b->quantity ?? 0);
             $isLowB = $alertB > 0 && $qtyB <= $alertB;
             $prioB = $isLowB ? 0 : 1;
@@ -53,12 +53,12 @@
     };
 
     $isStockItemLow = function($s) {
-        $alert = (float)(($s->alert_limit ?? 0) > 0 ? $s->alert_limit : ($s->threshold ?? 0));
+        $alert = (float) ($s->alert_limit ?? $s->threshold ?? 0);
         return $alert > 0 && (float)($s->quantity ?? 0) <= $alert;
     };
 
     $getStockAlertLimit = function($s) {
-        return (float)(($s->alert_limit ?? 0) > 0 ? $s->alert_limit : ($s->threshold ?? 0));
+        return (float) ($s->alert_limit ?? $s->threshold ?? 0);
     };
 
     $rawItems       = $sortStockByLow(collect($pageData['allStock'])->where('stage', 'RAW'));
@@ -425,30 +425,39 @@
     }
   </style>
 
+  @php
+    $activeSlugSeg = (request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1)) ?: 'stock_manager';
+    $smSeg2 = (request()->segment(1) === 'public' ? request()->segment(3) : request()->segment(2));
+    $isSmPanelUrl = in_array($smSeg2, ['stock-manager', 'stock_manager'], true);
+    $stockTabsBaseUrl = $isSmPanelUrl
+        ? url($activeSlugSeg . '/' . $smSeg2 . '/stock')
+        : route($activeSlugSeg . '.stock');
+  @endphp
+
   <!-- Modern Segmented Navigation & Filter Toolbar -->
   <div class="stock-nav-bar">
     <div class="stock-tabs-container">
-      <a href="{{ route(request()->segment(1) . '.stock') }}" class="stock-tab {{ !$typeFilter ? 'active is-all' : '' }}">
+      <a href="{{ $stockTabsBaseUrl }}" class="stock-tab {{ !$typeFilter ? 'active is-all' : '' }}">
         <span class="stock-tab-icon">🌐</span>
         <span class="stock-tab-label">ALL</span>
         <span class="stock-tab-badge">{{ count($pageData['allStock']) }}</span>
       </a>
-      <a href="{{ route(request()->segment(1) . '.stock', ['type' => 'raw']) }}" class="stock-tab {{ $typeFilter === 'RAW' ? 'active is-raw' : '' }}">
+      <a href="{{ $stockTabsBaseUrl }}?type=raw" class="stock-tab {{ $typeFilter === 'RAW' ? 'active is-raw' : '' }}">
         <span class="stock-tab-icon">🌿</span>
         <span class="stock-tab-label">RAW</span>
         <span class="stock-tab-badge">{{ $rawItems->count() }}</span>
       </a>
-      <a href="{{ route(request()->segment(1) . '.stock', ['type' => 'semi']) }}" class="stock-tab {{ $typeFilter === 'SEMI' ? 'active is-semi' : '' }}">
+      <a href="{{ $stockTabsBaseUrl }}?type=semi" class="stock-tab {{ $typeFilter === 'SEMI' ? 'active is-semi' : '' }}">
         <span class="stock-tab-icon">⚗️</span>
         <span class="stock-tab-label">SEMI</span>
         <span class="stock-tab-badge">{{ $semiItems->count() }}</span>
       </a>
-      <a href="{{ route(request()->segment(1) . '.stock', ['type' => 'finished']) }}" class="stock-tab {{ ($typeFilter === 'FINISHED' || $typeFilter === 'FG') ? 'active is-fg' : '' }}">
+      <a href="{{ $stockTabsBaseUrl }}?type=finished" class="stock-tab {{ ($typeFilter === 'FINISHED' || $typeFilter === 'FG') ? 'active is-fg' : '' }}">
         <span class="stock-tab-icon">✅</span>
         <span class="stock-tab-label">FG</span>
         <span class="stock-tab-badge">{{ $finishedItems->count() }}</span>
       </a>
-      <a href="{{ route(request()->segment(1) . '.stock', ['type' => 'packaging']) }}" class="stock-tab {{ ($typeFilter === 'PACKAGING' || $typeFilter === 'PKG' || $typeFilter === 'PM') ? 'active is-pkg' : '' }}">
+      <a href="{{ $stockTabsBaseUrl }}?type=packaging" class="stock-tab {{ ($typeFilter === 'PACKAGING' || $typeFilter === 'PKG' || $typeFilter === 'PM') ? 'active is-pkg' : '' }}">
         <span class="stock-tab-icon">📦</span>
         <span class="stock-tab-label">PM</span>
         <span class="stock-tab-badge">{{ $packagingItems->count() }}</span>
@@ -460,7 +469,7 @@
         'RAW' => $rawItems,
         'SEMI' => $semiItems,
         'FINISHED', 'FG' => $finishedItems,
-        'PACKAGING', 'PKG' => $packagingItems,
+        'PACKAGING', 'PKG', 'PM' => $packagingItems,
         default => $rawItems->concat($semiItems)->concat($finishedItems)->concat($packagingItems)
       };
       $currentLowStockCount = $relevantForLow->filter($isStockItemLow)->count();
@@ -506,7 +515,7 @@
     @else
     <div class="table-container">
       <table>
-        <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>min_qty</th><th>Location</th></tr></thead>
+        <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th>Action</th></tr></thead>
         <tbody id="raw-stock-tbody">
           @foreach($rawItems as $s)
           @php 
@@ -531,16 +540,25 @@
             <td style="font-weight:bold; color:var(--text-color);">
               {{ number_format($alertLimit, 2) }}
               @if(empty($isReadOnly))
-              <button class="btn-icon edit read-only-hide" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $alertLimit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+              <button class="btn-icon edit read-only-hide" data-grade="{{ $s->grade }}" data-name="{{ $s->name }}" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', this.getAttribute('data-grade'), '{{ $alertLimit }}', this.getAttribute('data-name'))" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="RAW" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="RAW" data-qty="{{ $qty }}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
               @if((float)($s->quantity ?? 0) <= 0)
                 📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
               @else
                 📍 View Locations
+              @endif
+            </td>
+            <td>
+              @if(!empty($isReadOnly))
+                <span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">View Only</span>
+              @else
+                <button type="button" class="btn-icon edit read-only-hide" data-grade="{{ $s->grade }}" data-name="{{ $s->name }}" data-qty="{{ $qty }}" onclick="adminAdjustStock('{{ $s->productId }}', '{{ $s->stage }}', this.getAttribute('data-grade'), this.getAttribute('data-name'), parseFloat(this.getAttribute('data-qty') || 0))" title="Adjust Stock">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
+                </button>
               @endif
             </td>
           </tr>
@@ -572,7 +590,7 @@
     @else
     <div class="table-container">
       <table>
-        <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>min_qty</th><th>Location</th></tr></thead>
+        <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th>Action</th></tr></thead>
         <tbody id="semi-stock-tbody">
           @foreach($semiItems as $s)
           @php 
@@ -597,16 +615,25 @@
             <td style="font-weight:bold; color:var(--text-color);">
               {{ number_format($alertLimit, 2) }}
               @if(empty($isReadOnly))
-              <button class="btn-icon edit read-only-hide" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $alertLimit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+              <button class="btn-icon edit read-only-hide" data-grade="{{ $s->grade }}" data-name="{{ $s->name }}" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', this.getAttribute('data-grade'), '{{ $alertLimit }}', this.getAttribute('data-name'))" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="SEMI" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="SEMI" data-qty="{{ $qty }}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
               @if((float)($s->quantity ?? 0) <= 0)
                 📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
               @else
                 📍 View Locations
+              @endif
+            </td>
+            <td>
+              @if(!empty($isReadOnly))
+                <span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">View Only</span>
+              @else
+                <button type="button" class="btn-icon edit read-only-hide" data-grade="{{ $s->grade }}" data-name="{{ $s->name }}" data-qty="{{ $qty }}" onclick="adminAdjustStock('{{ $s->productId }}', '{{ $s->stage }}', this.getAttribute('data-grade'), this.getAttribute('data-name'), parseFloat(this.getAttribute('data-qty') || 0))" title="Adjust Stock">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
+                </button>
               @endif
             </td>
           </tr>
@@ -618,7 +645,7 @@
   </div>
   @endif
 
-  @if(!$typeFilter || $typeFilter === 'FINISHED')
+  @if(!$typeFilter || $typeFilter === 'FINISHED' || $typeFilter === 'FG')
   <!-- Finished Stock -->
   <div class="card" style="padding:1.2rem;">
     @php
@@ -638,7 +665,7 @@
     @else
     <div class="table-container">
       <table>
-        <thead><tr><th>Product</th><th>Total Qty</th><th>Unit</th><th>min_qty</th><th>Location</th></tr></thead>
+        <thead><tr><th>Product</th><th>Total Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th>Action</th></tr></thead>
         <tbody id="finished-stock-tbody">
           @foreach($finishedItems as $s)
           @php 
@@ -663,16 +690,25 @@
             <td style="font-weight:bold; color:var(--text-color);">
               {{ number_format($alertLimit, 2) }}
               @if(empty($isReadOnly))
-              <button class="btn-icon edit read-only-hide" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $alertLimit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+              <button class="btn-icon edit read-only-hide" data-grade="{{ $s->grade }}" data-name="{{ $s->name }}" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', this.getAttribute('data-grade'), '{{ $alertLimit }}', this.getAttribute('data-name'))" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="FINISHED" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="FINISHED" data-qty="{{ $qty }}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
               @if((float)($s->quantity ?? 0) <= 0)
                 📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
               @else
                 📍 View Locations
+              @endif
+            </td>
+            <td>
+              @if(!empty($isReadOnly))
+                <span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">View Only</span>
+              @else
+                <button type="button" class="btn-icon edit read-only-hide" data-grade="{{ $s->grade }}" data-name="{{ $s->name }}" data-qty="{{ $qty }}" onclick="adminAdjustStock('{{ $s->productId }}', '{{ $s->stage }}', this.getAttribute('data-grade'), this.getAttribute('data-name'), parseFloat(this.getAttribute('data-qty') || 0))" title="Adjust Stock">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
+                </button>
               @endif
             </td>
           </tr>
@@ -684,7 +720,7 @@
   </div>
   @endif
 
-  @if(!$typeFilter || $typeFilter === 'PACKAGING' || $typeFilter === 'PKG')
+  @if(!$typeFilter || $typeFilter === 'PACKAGING' || $typeFilter === 'PKG' || $typeFilter === 'PM')
   <!-- PACKAGING Stock -->
   <div class="card" style="padding:1.2rem; margin-bottom:1rem;">
     @php
@@ -704,7 +740,7 @@
     @else
     <div class="table-container">
       <table>
-        <thead><tr><th>Product</th><th>Total Qty</th><th>Unit</th><th>min_qty</th><th>Location</th></tr></thead>
+        <thead><tr><th>Product</th><th>Total Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th>Action</th></tr></thead>
         <tbody id="packaging-stock-tbody">
           @foreach($packagingItems as $s)
           @php 
@@ -729,16 +765,25 @@
             <td style="font-weight:bold; color:var(--text-color);">
               {{ number_format($alertLimit, 2) }}
               @if(empty($isReadOnly))
-              <button class="btn-icon edit read-only-hide" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $alertLimit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+              <button class="btn-icon edit read-only-hide" data-grade="{{ $s->grade }}" data-name="{{ $s->name }}" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', this.getAttribute('data-grade'), '{{ $alertLimit }}', this.getAttribute('data-name'))" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="PACKAGING" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="PACKAGING" data-qty="{{ $qty }}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
               @if((float)($s->quantity ?? 0) <= 0)
                 📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
               @else
                 📍 View Locations
+              @endif
+            </td>
+            <td>
+              @if(!empty($isReadOnly))
+                <span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">View Only</span>
+              @else
+                <button type="button" class="btn-icon edit read-only-hide" data-grade="{{ $s->grade }}" data-name="{{ $s->name }}" data-qty="{{ $qty }}" onclick="adminAdjustStock('{{ $s->productId }}', '{{ $s->stage }}', this.getAttribute('data-grade'), this.getAttribute('data-name'), parseFloat(this.getAttribute('data-qty') || 0))" title="Adjust Stock">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
+                </button>
               @endif
             </td>
           </tr>
@@ -887,9 +932,9 @@ function adminAddStock() {
     })
     .then(async r => {
       const data = await r.json().catch(() => null);
-      if (!data) {
+      if (!r.ok || !data) {
         if (r.status === 419) throw new Error('Session expired. Please refresh the page.');
-        throw new Error(`Server returned status ${r.status}`);
+        throw new Error(data?.message || data?.error || `Server returned status ${r.status}`);
       }
       return data;
     })
@@ -921,8 +966,8 @@ async function adminAdjustStock(productId, stage, grade, productName = '', curre
     return Swal.fire('View-Only Mode', 'You have View-Only permission. Stock adjustment is disabled.', 'warning');
   }
   const stageLabel = { RAW: '🌿 Raw', SEMI: '⚗️ Semi-Finished', FINISHED: '✅ FG', PACKAGING: '📦 PM' }[stage] || stage;
-  const isDefGrade = !grade || ['NONE', 'N/A', 'NA', 'N / A'].includes(grade.trim().toUpperCase());
-  const displayGrade = !isDefGrade ? ` &nbsp;·&nbsp; Grade: <strong style="color:#333;">${grade}</strong>` : '';
+  const isDefGrade = !grade || ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'].includes(String(grade).trim().toUpperCase());
+  const displayGrade = !isDefGrade ? ` &nbsp;·&nbsp; Grade: <strong style="color:#333;">${escapeHtml(grade)}</strong>` : '';
 
   let allLocations = window._swalAllLocations || [];
   if (!allLocations || allLocations.length === 0) {
@@ -942,13 +987,7 @@ async function adminAdjustStock(productId, stage, grade, productName = '', curre
     allLocations = [{ name: 'Main Warehouse' }];
   }
 
-  const mappings = getStoredLocationMappings();
-  const normGrade = (!grade || ['NONE', 'N/A', 'NA', 'N / A', 'NULL'].includes(String(grade).trim().toUpperCase())) ? 'NONE' : String(grade).trim().toUpperCase();
-  const normStage = String(stage || '').trim().toUpperCase();
-  const key1 = `${productId}_${normGrade}_${normStage}`;
-  const key2 = `${productId}__${normStage}`;
-  const key3 = `${productId}_${grade}_${stage}`;
-  const locMap = mappings[key1] || mappings[key2] || mappings[key3] || {};
+  const locMap = Object.assign({}, findLocationMap(productId, stage, grade));
 
   const namesSet = new Set();
   const allLocNames = [];
@@ -966,7 +1005,20 @@ async function adminAdjustStock(productId, stage, grade, productName = '', curre
       allLocNames.push(n);
     }
   }
-  allLocNames.sort((a, b) => a.localeCompare(b));
+  const getLocAvailForSort = (locName) => {
+    const target = locName.trim().toLowerCase();
+    for (const [k, v] of Object.entries(locMap)) {
+      if (k.trim().toLowerCase() === target) {
+        return parseFloat(v) || 0;
+      }
+    }
+    return 0;
+  };
+  allLocNames.sort((a, b) => {
+    const diff = getLocAvailForSort(b) - getLocAvailForSort(a);
+    if (Math.abs(diff) > 0.000001) return diff;
+    return a.localeCompare(b, undefined, { sensitivity: 'base' });
+  });
 
   const totalCurrent = parseFloat(currentQty) || 0;
   window._swalProductId = productId;
@@ -1167,9 +1219,9 @@ async function adminAdjustStock(productId, stage, grade, productName = '', curre
     })
     .then(async r => {
       const data = await r.json().catch(() => null);
-      if (!data) {
+      if (!r.ok || !data) {
         if (r.status === 419) throw new Error('Session expired. Please refresh the page.');
-        throw new Error(`Server returned status ${r.status}`);
+        throw new Error(data?.message || data?.error || `Server returned status ${r.status}`);
       }
       return data;
     })
@@ -1348,12 +1400,12 @@ function adminUpdateRate(productId, currentRate, name) {
     title: 'Edit Rate',
     html: `
       <div style="text-align:left; font-size:0.9rem; margin-bottom:1rem; color:#6b7280;">
-        <strong style="color:#333;">${name}</strong>
+        <strong style="color:#333;">${escapeHtml(name)}</strong>
       </div>
       <label style="display:block;text-align:left;font-size:0.82rem;font-weight:600;color:#6b7280;margin-bottom:0.35rem;">
         New Rate (₹)
       </label>
-      <input id="swal-rate-val" type="number" min="0" step="0.01" value="${currentRate}" style="width:100%; padding:0.65rem; border-radius:8px; border:1px solid #d1d5db; background:#fff; color:#333;">
+      <input id="swal-rate-val" type="number" min="0" step="0.01" value="${escapeHtml(currentRate)}" style="width:100%; padding:0.65rem; border-radius:8px; border:1px solid #d1d5db; background:#fff; color:#333;">
     `,
     background: '#ffffff',
     color: '#333333',
@@ -1363,7 +1415,7 @@ function adminUpdateRate(productId, currentRate, name) {
     cancelButtonColor: '#9ca3af',
     preConfirm: () => {
       const val = document.getElementById('swal-rate-val').value;
-      if (!val || val < 0) {
+      if (!val || parseFloat(val) < 0) {
         Swal.showValidationMessage('Enter a valid rate');
         return false;
       }
@@ -1376,14 +1428,22 @@ function adminUpdateRate(productId, currentRate, name) {
         headers: {
           'Content-Type': 'application/json',
           'X-CSRF-TOKEN': csrfToken,
-          'Accept': 'application/json'
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
         },
         body: JSON.stringify({
           product_id: productId,
           rate: result.value
         })
       })
-      .then(res => res.json())
+      .then(async res => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data) {
+          if (res.status === 419) throw new Error('Session expired. Please refresh the page.');
+          throw new Error(data?.message || data?.error || `Server returned status ${res.status}`);
+        }
+        return data;
+      })
       .then(data => {
         if (data.success) {
           Swal.fire({ 
@@ -1412,7 +1472,7 @@ function adminUpdateRate(productId, currentRate, name) {
         Swal.fire({ 
           icon: 'error', 
           title: 'Error', 
-          text: 'Network error',
+          text: err.message || 'Network error',
           background: '#ffffff',
           color: '#333333',
           confirmButtonColor: '#f59e0b',
@@ -1427,21 +1487,21 @@ function adminSetLimit(productId, stage, grade, currentLimit, productName = '') 
     return Swal.fire('View-Only Mode', 'You have View-Only permission. Setting alert limit is disabled.', 'warning');
   }
   const stageLabel = { RAW: '🌿 Raw', SEMI: '⚗️ Semi-Finished', FINISHED: '✅ FG', PACKAGING: '📦 PM' }[stage] || stage;
-  const isDefGrade = !grade || ['NONE', 'N/A', 'NA', 'N / A'].includes(grade.trim().toUpperCase());
-  const displayGrade = !isDefGrade ? ` &nbsp;·&nbsp; Grade: <strong style="color:#333;">${grade}</strong>` : '';
+  const isDefGrade = !grade || ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'].includes(String(grade).trim().toUpperCase());
+  const displayGrade = !isDefGrade ? ` &nbsp;·&nbsp; Grade: <strong style="color:#333;">${escapeHtml(grade)}</strong>` : '';
 
   Swal.fire({
     title: 'Set Alert Limit',
     html: `
       <div style="text-align:left; font-size:0.9rem; margin-bottom:1rem; color:#6b7280;">
-        <strong style="color:var(--primary); font-size:1.05rem;">${productName} (${stage})</strong><br>
+        <strong style="color:var(--primary); font-size:1.05rem;">${escapeHtml(productName)} (${escapeHtml(stage)})</strong><br>
         <span style="font-size:0.85rem;">${stageLabel}${displayGrade}</span>
       </div>
 
       <label style="display:block;text-align:left;font-size:0.82rem;font-weight:600;color:#6b7280;margin-bottom:0.35rem;">
         Alert Limit (kg)
       </label>
-      <input id="swal-limit-qty" type="number" min="0" step="0.01" value="${currentLimit}" style="
+      <input id="swal-limit-qty" type="number" min="0" step="0.01" value="${escapeHtml(currentLimit)}" style="
         width:100%; padding:0.65rem 0.8rem; border-radius:8px;
         background:#fff; border:1px solid #d1d5db; color:#333;
         font-size:1rem; margin-bottom:1rem; outline:none; box-sizing:border-box;
@@ -1475,7 +1535,12 @@ function adminSetLimit(productId, stage, grade, currentLimit, productName = '') 
 
     fetch(window.baseUrl + '/' + window.userSlug + '/stock/limit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-TOKEN': csrfToken
+      },
       body: JSON.stringify({
         product_id: productId,
         stage,
@@ -1483,7 +1548,14 @@ function adminSetLimit(productId, stage, grade, currentLimit, productName = '') 
         alert_limit: result.value
       })
     })
-    .then(r => r.json())
+    .then(async r => {
+      const data = await r.json().catch(() => null);
+      if (!r.ok || !data) {
+        if (r.status === 419) throw new Error('Session expired. Please refresh the page.');
+        throw new Error(data?.message || data?.error || `Server returned status ${r.status}`);
+      }
+      return data;
+    })
     .then(d => {
       if (d.success) {
         Swal.fire({
@@ -1506,6 +1578,17 @@ function adminSetLimit(productId, stage, grade, currentLimit, productName = '') 
           confirmButtonColor: '#f59e0b',
         });
       }
+    })
+    .catch(err => {
+      console.error('Set limit error:', err);
+      Swal.fire({
+        icon: 'error',
+        title: 'Failed',
+        text: err.message || 'Failed to communicate with server.',
+        background: '#ffffff',
+        color: '#333333',
+        confirmButtonColor: '#f59e0b',
+      });
     });
   });
 }
@@ -1585,11 +1668,11 @@ function updateStockTables(stockData) {
     
     // Sort items so low stock always appears at the top
     items.sort((a, b) => {
-      const limitA = parseFloat(a.alert_limit) || parseFloat(a.threshold) || 0;
+      const limitA = (a.alert_limit !== null && a.alert_limit !== undefined) ? parseFloat(a.alert_limit) : (parseFloat(a.threshold) || 0);
       const qtyA = parseFloat(a.quantity) || 0;
       const isLowA = (limitA > 0 && qtyA <= limitA) ? 0 : 1;
 
-      const limitB = parseFloat(b.alert_limit) || parseFloat(b.threshold) || 0;
+      const limitB = (b.alert_limit !== null && b.alert_limit !== undefined) ? parseFloat(b.alert_limit) : (parseFloat(b.threshold) || 0);
       const qtyB = parseFloat(b.quantity) || 0;
       const isLowB = (limitB > 0 && qtyB <= limitB) ? 0 : 1;
 
@@ -1600,17 +1683,17 @@ function updateStockTables(stockData) {
     });
 
     if (items.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted">No stock recorded yet.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No stock recorded yet.</td></tr>`;
       continue;
     }
 
     let html = '';
     items.forEach(s => {
-      const limit = parseFloat(s.alert_limit) || parseFloat(s.threshold) || 0;
+      const limit = (s.alert_limit !== null && s.alert_limit !== undefined) ? (parseFloat(s.alert_limit) || 0) : (parseFloat(s.threshold) || 0);
       const qty = parseFloat(s.quantity) || 0;
       const isLow = limit > 0 && qty <= limit;
       const rowClass = isLow ? 'low-stock-row' : '';
-      const titleAttr = isLow ? `title="Low Stock! min_qty is ${limit}"` : '';
+      const titleAttr = isLow ? `title="Low Stock! min_qty is ${limit.toFixed(2)}"` : '';
 
       const formattedQty = qty.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
       
@@ -1627,20 +1710,27 @@ function updateStockTables(stockData) {
       html += `
         <tr class="${rowClass}" ${titleAttr}>
           <td>
-            <div style="font-weight:normal; color:var(--text-color);" title="${escapeHtml(s.name)}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(s.grade.trim().toUpperCase())) ? '_' + escapeHtml(s.grade) : ''} (${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})">
-              ${escapeHtml(s.name)}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(s.grade.trim().toUpperCase())) ? '_<strong>' + escapeHtml(s.grade) + '</strong>' : ''} <span style="font-weight:bold;">(${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})</span>
+            <div style="font-weight:normal; color:var(--text-color);" title="${escapeHtml(s.name)}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(String(s.grade).trim().toUpperCase())) ? '_' + escapeHtml(s.grade) : ''} (${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})">
+              ${escapeHtml(s.name)}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(String(s.grade).trim().toUpperCase())) ? '_<strong>' + escapeHtml(s.grade) + '</strong>' : ''} <span style="font-weight:bold;">(${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})</span>
             </div>
           </td>
           <td style="font-weight:bold;">${qtyContent}</td>
-          <td>${s.unit || ''}</td>
+          <td>${escapeHtml(s.unit || '')}</td>
           <td style="font-weight:bold; color:var(--text-color);">
             ${limit.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
             ${!window.isReadOnly ? `
-            <button class="btn-icon edit read-only-hide" onclick="adminSetLimit('${s.productId}', '${s.stage}', '${s.grade}', '${limit}', '${escapeHtml(s.name)}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+            <button class="btn-icon edit read-only-hide" data-grade="${escapeHtml(s.grade)}" data-name="${escapeHtml(s.name)}" onclick="adminSetLimit('${s.productId}', '${escapeHtml(s.stage)}', this.getAttribute('data-grade'), '${limit}', this.getAttribute('data-name'))" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
             </button>` : ''}
           </td>
-          <td class="location-col" data-product="${s.productId}" data-grade="${s.grade}" data-stage="${stage}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">${(parseFloat(s.quantity) <= 0) ? '📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>' : '📍 View Locations'}</td>
+          <td class="location-col" data-product="${s.productId}" data-grade="${escapeHtml(s.grade)}" data-stage="${stage}" data-qty="${qty}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">${(parseFloat(s.quantity) <= 0) ? '📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>' : '📍 View Locations'}</td>
+          <td>
+            ${window.isReadOnly
+              ? `<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">View Only</span>`
+              : `<button type="button" class="btn-icon edit read-only-hide" data-grade="${escapeHtml(s.grade)}" data-name="${escapeHtml(s.name)}" data-qty="${qty}" onclick="adminAdjustStock('${s.productId}', '${escapeHtml(s.stage)}', this.getAttribute('data-grade'), this.getAttribute('data-name'), parseFloat(this.getAttribute('data-qty') || 0))" title="Adjust Stock">
+                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
+                 </button>`}
+          </td>
         </tr>
       `;
     });
@@ -1711,7 +1801,7 @@ function onGlobalProductSearch(val) {
     if (!tbody) return;
     const rows = tbody.querySelectorAll('tr');
     rows.forEach(tr => {
-      if (!tr.children || tr.children.length === 0) return;
+      if (!tr.children || tr.children.length <= 1) return;
       if (lowStockOnlyActive && !tr.classList.contains('low-stock-row')) {
         tr.style.display = 'none';
         return;
@@ -1727,14 +1817,34 @@ function onGlobalProductSearch(val) {
 }
 
 function getStoredLocationMappings() {
-  return locationMappings;
+  return locationMappings || {};
+}
+
+function findLocationMap(productId, stage, grade) {
+  const mappings = getStoredLocationMappings();
+  const rawStage = String(stage || '').trim().toUpperCase();
+  const normStage = (rawStage === 'FG' ? 'FINISHED' : ((rawStage === 'PKG' || rawStage === 'PM') ? 'PACKAGING' : rawStage));
+  const rawGrade = String(grade || '').trim().toUpperCase();
+  const normGrade = (!rawGrade || ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'].includes(rawGrade)) ? 'NONE' : rawGrade;
+
+  return mappings[`${productId}_${normGrade}_${normStage}`]
+    || mappings[`${productId}__${normStage}`]
+    || mappings[`${productId}_${grade}_${stage}`]
+    || {};
 }
 
 function parseStockNumber(value) {
-  return parseFloat(String(value || '').replace(/,/g, '')) || 0;
+  const cleaned = String(value || '').replace(/,/g, '');
+  const match = cleaned.match(/-?\d+(?:\.\d+)?/);
+  return match ? parseFloat(match[0]) : 0;
 }
 
 function getAvailableStockForLocationCell(el) {
+  const attrQty = el.getAttribute('data-qty');
+  if (attrQty !== null && attrQty !== '') {
+    const parsed = parseFloat(attrQty);
+    if (!isNaN(parsed)) return parsed;
+  }
   const row = el.closest('tr');
   return row ? parseStockNumber(row.children[1]?.textContent) : 0;
 }
@@ -1745,8 +1855,7 @@ function updateAllLocationLabels() {
     const pId = td.getAttribute('data-product');
     const grade = td.getAttribute('data-grade') || 'NONE';
     const stage = td.getAttribute('data-stage');
-    const key = `${pId}_${grade}_${stage}`;
-    const locMap = locationMappings[key] || {};
+    const locMap = findLocationMap(pId, stage, grade);
     const count = Object.keys(locMap).length;
     if(currentQty <= 0 || count === 0) {
       td.innerHTML = `📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>`;
@@ -1817,7 +1926,6 @@ async function showLocationBreakdown(el) {
     allLocations = [{ id: 1, name: 'Main Warehouse' }];
   }
   
-  const mappings = getStoredLocationMappings();
   const totalStockQty = getAvailableStockForLocationCell(el);
 
   if (totalStockQty <= 0) {
@@ -1842,7 +1950,7 @@ async function showLocationBreakdown(el) {
     return;
   }
 
-  const locMap = mappings[key] || {};
+  const locMap = findLocationMap(pId, stage, grade);
 
   window._swalAllLocations = allLocations;
   window._swalCurrentLocMap = locMap;
@@ -1887,8 +1995,8 @@ async function showLocationBreakdown(el) {
             <option value="" disabled selected>To Location</option>
             ${initialToOptionsHtml}
           </select>
-          <input type="number" id="swal-transfer-qty" min="0.01" step="0.01" placeholder="Qty (kg)" style="width:80px; padding:0.45rem; background:#ffffff; border:1px solid #d1d5db; color:#333333; border-radius:6px; font-size:0.8rem;">
-          <button class="btn btn-sm" onclick="transferLocationMapping('${pId}', '${stage}', '${grade}', this)" style="padding:0.45rem 0.8rem;">Transfer</button>
+          <input type="number" id="swal-transfer-qty" min="0.001" step="0.001" placeholder="Qty (kg)" style="width:80px; padding:0.45rem; background:#ffffff; border:1px solid #d1d5db; color:#333333; border-radius:6px; font-size:0.8rem;">
+          <button type="button" class="btn btn-sm" data-product="${escapeHtml(pId)}" data-stage="${escapeHtml(stage)}" data-grade="${escapeHtml(grade)}" onclick="transferLocationMapping(this.getAttribute('data-product'), this.getAttribute('data-stage'), this.getAttribute('data-grade'), this)" style="padding:0.45rem 0.8rem;">Transfer</button>
         </div>
       </div>
     `;
@@ -1937,9 +2045,15 @@ window.addLocationMapping = async function(productId, stage, grade, remainingQty
   }
 
   try {
+    if (buttonEl) buttonEl.disabled = true;
     const res = await fetch(window.baseUrl + '/' + window.userSlug + '/api/stock/locations/transfer', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-TOKEN': csrfToken
+      },
       body: JSON.stringify({
         product_id: productId,
         stage: stage,
@@ -1949,8 +2063,8 @@ window.addLocationMapping = async function(productId, stage, grade, remainingQty
         quantity: quantity
       })
     });
-    const data = await res.json();
-    if(data.success) {
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && data.success) {
       Swal.fire({
         icon: 'success',
         title: 'Saved',
@@ -1962,10 +2076,15 @@ window.addLocationMapping = async function(productId, stage, grade, remainingQty
         fetchLiveStock();
       });
     } else {
-      Swal.showValidationMessage(data.message || 'Failed to save mapping');
+      const msg = res.status === 419
+        ? 'Session expired. Please refresh the page.'
+        : (data?.message || `Failed to save mapping (status ${res.status})`);
+      Swal.showValidationMessage(msg);
     }
   } catch(e) {
     Swal.showValidationMessage('Network error: ' + e.message);
+  } finally {
+    if (buttonEl) buttonEl.disabled = false;
   }
 }
 
@@ -1987,9 +2106,15 @@ window.transferLocationMapping = async function(productId, stage, grade, buttonE
   }
 
   try {
+    if (buttonEl) buttonEl.disabled = true;
     const res = await fetch(window.baseUrl + '/' + window.userSlug + '/api/stock/locations/transfer', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-TOKEN': csrfToken
+      },
       body: JSON.stringify({
         product_id: productId,
         stage: stage,
@@ -1999,8 +2124,8 @@ window.transferLocationMapping = async function(productId, stage, grade, buttonE
         quantity: quantity
       })
     });
-    const data = await res.json();
-    if(data.success) {
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && data.success) {
       Swal.fire({
         icon: 'success',
         title: 'Transferred',
@@ -2012,21 +2137,28 @@ window.transferLocationMapping = async function(productId, stage, grade, buttonE
         fetchLiveStock();
       });
     } else {
-      Swal.showValidationMessage(data.message || 'Failed to transfer stock');
+      const msg = res.status === 419
+        ? 'Session expired. Please refresh the page.'
+        : (data?.message || `Failed to transfer stock (status ${res.status})`);
+      Swal.showValidationMessage(msg);
     }
   } catch(e) {
     Swal.showValidationMessage('Network error: ' + e.message);
+  } finally {
+    if (buttonEl) buttonEl.disabled = false;
   }
 }
 
 @php
-  $isSmRoute = (request()->segment(2) === 'stock-manager' || request()->segment(2) === 'stock_manager');
-  $stockPdfExportUrl = $isSmRoute 
-      ? url(request()->segment(1) . '/stock-manager/stock/pdf') 
-      : route(request()->segment(1) . '.stock.pdf');
-  $stockCsvExportUrl = $isSmRoute 
-      ? url(request()->segment(1) . '/stock-manager/stock/csv') 
-      : route(request()->segment(1) . '.stock.csv');
+  $smExportSlug = (request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1)) ?: 'stock_manager';
+  $smExportSeg2 = (request()->segment(1) === 'public' ? request()->segment(3) : request()->segment(2));
+  $isSmRoute = ($smExportSeg2 === 'stock-manager' || $smExportSeg2 === 'stock_manager');
+  $stockPdfExportUrl = $isSmRoute
+      ? url($smExportSlug . '/' . $smExportSeg2 . '/stock/pdf')
+      : route($smExportSlug . '.stock.pdf');
+  $stockCsvExportUrl = $isSmRoute
+      ? url($smExportSlug . '/' . $smExportSeg2 . '/stock/csv')
+      : route($smExportSlug . '.stock.csv');
 @endphp
 
 function adminExportStockPdf() {
@@ -2288,22 +2420,6 @@ window.onBsProductChange = function(element) {
   const allRows = document.querySelectorAll('.bulk-stock-row');
   let duplicateCount = 0;
   allRows.forEach(r => {
-    const sel = r.querySelector('.bs-product');
-    if (sel && sel.value === val) {
-      duplicateCount++;
-    }
-  });
-
-  if (duplicateCount > 1) {
-    Swal.fire({
-      icon: 'warning',
-      title: 'Duplicate Product in Rows',
-      html: `<strong>${escapeHtml(prodName)}</strong> is already selected in another row!<br><br>Multiple entries of the same product cannot be added. Please enter the total quantity in one row.`,
-      confirmButtonColor: '#f59e0b'
-    });
-    $(element).val('').trigger('change');
-    return;
-  }
     const sel = r.querySelector('.bs-product');
     if (sel && sel.value === val) {
       duplicateCount++;

@@ -74,7 +74,7 @@
               <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
                 <span id="note-text-{{ $s->id }}">{{ $s->notes ?? '-' }}</span>
                 @if(empty($isReadOnly))
-                <button type="button" onclick="editStockNote({{ $s->id }}, '{{ addslashes($s->notes ?? '') }}')" title="Edit Note" style="background:none; border:none; color:var(--primary, #3b82f6); cursor:pointer; padding:2px 4px; border-radius:4px; font-size:0.85rem; opacity:0.75;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.75">
+                <button type="button" data-note="{{ $s->notes ?? '' }}" onclick="editStockNote({{ $s->id }}, this.getAttribute('data-note') || '')" title="Edit Note" style="background:none; border:none; color:var(--primary, #3b82f6); cursor:pointer; padding:2px 4px; border-radius:4px; font-size:0.85rem; opacity:0.75;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.75">
                   ✏️
                 </button>
                 @endif
@@ -173,26 +173,39 @@ function saveStockNote(id, newNote) {
       'Content-Type': 'application/json',
       'X-CSRF-TOKEN': token,
       'Accept': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest'
     },
     body: JSON.stringify({ notes: newNote })
   })
-  .then(res => res.json())
-  .then(data => {
-    if (data.success) {
+  .then(async res => {
+    const data = await res.json().catch(() => null);
+    if (res.status === 419) throw new Error('Session expired. Please refresh the page.');
+    return { ok: res.ok, status: res.status, data: data || {} };
+  })
+  .then(({ ok, status, data }) => {
+    if (ok && data.success) {
       const el = document.getElementById(`note-text-${id}`);
       if (el) {
         el.innerText = data.notes || '-';
+      }
+      const row = document.getElementById(`history-row-${id}`);
+      const editBtn = row ? row.querySelector('button[data-note]') : null;
+      if (editBtn) {
+        editBtn.setAttribute('data-note', data.notes || '');
       }
       if (typeof Swal !== 'undefined') {
         Swal.fire({ icon: 'success', title: 'Updated!', text: 'Note updated successfully.', timer: 1500, showConfirmButton: false });
       }
     } else {
-      alert(data.message || 'Failed to update note.');
+      const msg = data.message || `Failed to update note (status ${status}).`;
+      if (typeof Swal !== 'undefined') Swal.fire('Error', msg, 'error');
+      else alert(msg);
     }
   })
   .catch(err => {
     console.error(err);
-    alert('An error occurred while updating the note.');
+    if (typeof Swal !== 'undefined') Swal.fire('Error', err.message || 'An error occurred while updating the note.', 'error');
+    else alert(err.message || 'An error occurred while updating the note.');
   });
 }
 

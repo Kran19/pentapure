@@ -1,0 +1,375 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Company;
+use App\Models\DispatchLog;
+use App\Models\Grade;
+use App\Models\Location;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Product;
+use App\Models\PurchaseOrder;
+use App\Models\Stock;
+use App\Models\Transaction;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class AdminUsersViewEditPermissionsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createAdmin(): User
+    {
+        return User::create([
+            'name' => 'Master Admin',
+            'username' => 'master_admin',
+            'phone' => '+91 9898000100',
+            'password' => Hash::make('password123'),
+            'role' => 'ADMIN',
+            'status' => 'ACTIVE',
+        ]);
+    }
+
+    public function test_admin_users_page_renders_you_badge_and_other_user_toggle_switches(): void
+    {
+        $admin = $this->createAdmin();
+        $otherUser = User::create([
+            'name' => 'Stock Worker 1',
+            'username' => 'stock_w1',
+            'phone' => '+91 9898000101',
+            'password' => Hash::make('password123'),
+            'role' => 'STOCK_MANAGER',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_stock_manager_home'],
+        ]);
+
+        $res = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/users');
+
+        $res->assertStatus(200);
+        $html = $res->getContent();
+        $this->assertStringContainsString('>YOU<', $html);
+        $this->assertStringContainsString('id="status-toggle-' . $otherUser->id . '"', $html);
+        $this->assertStringNotContainsString('id="status-toggle-' . $admin->id . '"', $html);
+    }
+
+    public function test_admin_can_configure_view_edit_and_clear_all_on_stock_manager_via_admin_users(): void
+    {
+        $admin = $this->createAdmin();
+
+        // 1. Create STOCK_MANAGER with View-Only Stock + View-Only Action
+        $createRes = $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'name' => 'STOCK VIEWER',
+                'username' => 'stock_viewer_sm',
+                'phone' => '+91 9512049916',
+                'role' => 'STOCK_MANAGER',
+                'password' => 'secret123',
+                'permissions' => ['view_stock_manager_action', 'view_stock_manager_stock'],
+            ]);
+        $createRes->assertStatus(200)->assertJson(['success' => true]);
+
+        $sm = User::where('username', 'stock_viewer_sm')->firstOrFail();
+        $this->assertSame(['view_stock_manager_action', 'view_stock_manager_stock'], $sm->permissions);
+
+        // Hitting /stock_manager/home without view_stock_manager_home redirects to permitted page
+        $homeRes = $this->withSession(['auth_user' => $sm->toArray()])
+            ->get('/stock_manager/home');
+        $homeRes->assertStatus(302);
+
+        // Shared API location helpers MUST still succeed even without stock_manager_home
+        $this->withSession(['auth_user' => $sm->toArray()])
+            ->getJson('/stock_manager/api/locations')
+            ->assertStatus(200);
+        $this->withSession(['auth_user' => $sm->toArray()])
+            ->getJson('/stock_manager/api/stock/locations?product_id=0')
+            ->assertStatus(422); // validation reached, NOT 403 unauthorized
+
+        // 2. Explicitly Clear All permissions on STOCK_MANAGER -> saves [] and revokes module access
+        $clearRes = $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'user_id' => $sm->id,
+                'name' => 'STOCK VIEWER',
+                'username' => 'stock_viewer_sm',
+                'phone' => '+91 9512049916',
+                'role' => 'STOCK_MANAGER',
+                'permissions' => [],
+            ]);
+        $clearRes->assertStatus(200)->assertJson(['success' => true]);
+
+        $sm->refresh();
+        $this->assertSame([], $sm->permissions);
+
+        $this->withSession(['auth_user' => $sm->toArray()])
+            ->getJson('/stock_manager/stock')
+            ->assertStatus(403);
+    }
+
+    public function test_stock_manager_panel_8_modules_enforce_view_vs_edit_strictly_for_both_roles(): void
+    {
+        Location::firstOrCreate(['name' => 'Main Warehouse']);
+        $grade = Grade::create(['name' => 'PRIME A', 'is_active' => true]);
+        $product = Product::create([
+            'name' => 'AUDIT POWDER',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'threshold' => 10,
+            'is_active' => true,
+        ]);
+
+        // View-Only user across all 8 Stock Manager modules
+        $smViewer = User::create([
+            'name' => 'SM Pure Viewer',
+            'username' => 'sm_pure_viewer',
+            'phone' => '+91 9898000102',
+            'password' => Hash::make('password123'),
+            'role' => 'STOCK_MANAGER',
+            'status' => 'ACTIVE',
+            'permissions' => [
+                'view_stock_manager_home',
+                'view_stock_manager_action',
+                'view_stock_manager_stock',
+                'view_stock_manager_po',
+                'view_stock_manager_history',
+                'view_stock_manager_products',
+                'view_stock_manager_grades',
+                'view_stock_manager_locations',
+            ],
+        ]);
+
+        $stockRow = Stock::create([
+            'product_id' => $product->id,
+            'user_id' => $smViewer->id,
+            'location_id' => Location::first()->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 50,
+            'transaction_type' => 'IN',
+            'notes' => 'Initial note',
+        ]);
+        $poRow = PurchaseOrder::create([
+            'user_id' => $smViewer->id,
+            'product_id' => $product->id,
+            'quantity' => 25,
+            'status' => 'ORDERED',
+        ]);
+
+        // Every GET page renders 200 with View Only context
+        foreach (['home', 'action', 'stock', 'po', 'history', 'products', 'grades', 'locations'] as $page) {
+            $res = $this->withSession(['auth_user' => $smViewer->toArray()])
+                ->get("/stock_manager/{$page}");
+            $res->assertStatus(200);
+            if ($page !== 'home') {
+                $this->assertStringContainsString('window.isReadOnly = true;', $res->getContent());
+            }
+        }
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->get('/stock_manager/action')
+            ->assertSee('View Only');
+
+        // Every write endpoint returns 403 for View-Only STOCK_MANAGER
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson('/stock_manager/action', ['product_id' => $product->id, 'quantity' => 5, 'location' => 'Main Warehouse'])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson('/stock_manager/outward', ['product_id' => $product->id, 'quantity' => 5, 'location' => 'Main Warehouse'])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson('/stock_manager/stock/limit', ['product_id' => $product->id, 'stage' => 'RAW', 'grade' => 'NONE', 'alert_limit' => 5])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson('/stock_manager/po', ['product_id' => $product->id, 'quantity' => 10])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson('/stock_manager/po/receive', ['po_id' => $poRow->id])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->deleteJson("/stock_manager/po/{$poRow->id}")
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson("/stock_manager/stock/note/{$stockRow->id}", ['notes' => 'Hacked'])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->deleteJson("/stock_manager/history/{$stockRow->id}")
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson('/stock_manager/products', ['name' => 'BLOCKED PROD', 'type' => 'RAW', 'unit' => 'KG'])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson('/stock_manager/grades', ['name' => 'BLOCKED GRADE'])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $smViewer->toArray()])
+            ->postJson('/stock_manager/locations', ['name' => 'Blocked Shed'])
+            ->assertStatus(403);
+
+        // Now test SUB_ADMIN with Edit on all 8 Stock Manager modules using /sub_admin/stock-manager/* paths
+        $subEditor = User::create([
+            'name' => 'SubAdmin SM Editor',
+            'username' => 'sub_sm_editor',
+            'phone' => '+91 9898000103',
+            'password' => Hash::make('password123'),
+            'role' => 'SUB_ADMIN',
+            'status' => 'ACTIVE',
+            'permissions' => [
+                'view_stock_manager_home', 'edit_stock_manager_home',
+                'view_stock_manager_action', 'edit_stock_manager_action',
+                'view_stock_manager_stock', 'edit_stock_manager_stock',
+                'view_stock_manager_po', 'edit_stock_manager_po',
+                'view_stock_manager_history', 'edit_stock_manager_history',
+                'view_stock_manager_products', 'edit_stock_manager_products',
+                'view_stock_manager_grades', 'edit_stock_manager_grades',
+                'view_stock_manager_locations', 'edit_stock_manager_locations',
+            ],
+        ]);
+
+        // Storage Location CRUD directly via /sub_admin/stock-manager/locations
+        $locAdd = $this->withSession(['auth_user' => $subEditor->toArray()])
+            ->postJson('/sub_admin/stock-manager/locations', ['name' => 'New Shed Alpha', 'description' => 'Rack B']);
+        $locAdd->assertStatus(200)->assertJson(['success' => true]);
+        $locId = $locAdd->json('location.id');
+
+        $this->withSession(['auth_user' => $subEditor->toArray()])
+            ->deleteJson("/sub_admin/stock-manager/locations/{$locId}")
+            ->assertStatus(200)->assertJson(['success' => true]);
+
+        // Grades & Products directly via /sub_admin/stock-manager/*
+        $this->withSession(['auth_user' => $subEditor->toArray()])
+            ->postJson('/sub_admin/stock-manager/grades', ['name' => 'SUB GRADE X'])
+            ->assertStatus(200)->assertJson(['success' => true]);
+        $this->withSession(['auth_user' => $subEditor->toArray()])
+            ->postJson('/sub_admin/stock-manager/products', ['name' => 'SUB PROD X', 'type' => 'RAW', 'unit' => 'KG'])
+            ->assertStatus(200)->assertJson(['success' => true]);
+
+        // History note edit via /sub_admin/stock/note/{id}
+        $this->withSession(['auth_user' => $subEditor->toArray()])
+            ->postJson("/sub_admin/stock/note/{$stockRow->id}", ['notes' => 'Updated by editor'])
+            ->assertStatus(200)->assertJson(['success' => true, 'notes' => 'Updated by editor']);
+    }
+
+    public function test_stock_history_note_permission_is_isolated_from_live_stock_edit(): void
+    {
+        $loc = Location::firstOrCreate(['name' => 'Main Warehouse']);
+        $product = Product::create(['name' => 'PEPPER', 'type' => 'RAW', 'unit' => 'KG', 'is_active' => true]);
+        // User has EDIT on Live Stock, but ONLY VIEW on History -> MUST be forbidden from editing History notes
+        $stockEditorHistoryViewer = User::create([
+            'name' => 'Stock Editor History Viewer',
+            'username' => 'se_hv',
+            'phone' => '+91 9898000104',
+            'password' => Hash::make('password123'),
+            'role' => 'SUB_ADMIN',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_stock_manager_stock', 'edit_stock_manager_stock', 'view_stock_manager_history'],
+        ]);
+
+        $stockRow = Stock::create([
+            'product_id' => $product->id,
+            'user_id' => $stockEditorHistoryViewer->id,
+            'location_id' => $loc->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 10,
+            'transaction_type' => 'IN',
+            'notes' => 'Original note',
+        ]);
+
+        $this->withSession(['auth_user' => $stockEditorHistoryViewer->toArray()])
+            ->postJson("/sub_admin/stock/note/{$stockRow->id}", ['notes' => 'Unauthorized overwrite'])
+            ->assertStatus(403);
+
+        // User has EDIT on History, NO Live Stock access -> MUST be allowed to edit History notes
+        $historyEditorOnly = User::create([
+            'name' => 'History Editor Only',
+            'username' => 'hist_editor_only',
+            'phone' => '+91 9898000105',
+            'password' => Hash::make('password123'),
+            'role' => 'SUB_ADMIN',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_stock_manager_history', 'edit_stock_manager_history'],
+        ]);
+
+        $this->withSession(['auth_user' => $historyEditorOnly->toArray()])
+            ->postJson("/sub_admin/stock/note/{$stockRow->id}", ['notes' => 'Authorized note edit'])
+            ->assertStatus(200)
+            ->assertJson(['success' => true, 'notes' => 'Authorized note edit']);
+    }
+
+    public function test_view_only_enforcement_on_cashier_sales_and_dispatch_history_actions(): void
+    {
+        $company = Company::create(['name' => 'ACME AUDIT']);
+        $product = Product::create(['name' => 'PACK PIPE', 'type' => 'FINISHED', 'unit' => 'm', 'is_active' => true]);
+
+        $subViewer = User::create([
+            'name' => 'History Multi Viewer',
+            'username' => 'multi_viewer',
+            'phone' => '+91 9898000106',
+            'password' => Hash::make('password123'),
+            'role' => 'SUB_ADMIN',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_cashier_history', 'view_sales_history', 'view_dispatch_history', 'view_stock_manager_action', 'edit_stock_manager_action'],
+        ]);
+
+        $tx = Transaction::create([
+            'user_id' => $subViewer->id,
+            'type' => 'OUT',
+            'amount' => 100,
+            'note' => 'Audit tx',
+        ]);
+
+        $order = Order::create([
+            'created_by' => $subViewer->id,
+            'company_id' => $company->id,
+            'total' => 500,
+            'status' => 'OPEN',
+            'dispatch_status' => 'PENDING',
+        ]);
+        OrderItem::create([
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'grade' => 'NONE',
+            'quantity' => 5,
+            'price' => 100,
+        ]);
+
+        $dlog = DispatchLog::create([
+            'order_id' => $order->id,
+            'user_id' => $subViewer->id,
+            'lr_image_path' => 'lr_images/missing.jpg',
+        ]);
+
+        // View-Only Cashier History cannot PUT/DELETE /sub_admin/action/{id} or upload bills (even when edit_stock_manager_action is enabled)
+        $this->withSession(['auth_user' => $subViewer->toArray()])
+            ->putJson("/sub_admin/action/{$tx->id}", ['type' => 'OUT', 'amount' => 200])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $subViewer->toArray()])
+            ->postJson('/sub_admin/bill/upload', ['transaction_id' => $tx->id])
+            ->assertStatus(403);
+
+        // View-Only Dispatch History cannot restore LR archive or clear missing LR
+        $this->withSession(['auth_user' => $subViewer->toArray()])
+            ->postJson('/sub_admin/dispatch/restore-lr-archive', [])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $subViewer->toArray()])
+            ->postJson("/sub_admin/dispatch/clear-missing-lr/{$dlog->id}", [])
+            ->assertStatus(403);
+
+        // View-Only Sales History page hides Edit/Cancel/Delete/Clear buttons and blocks order delete/cancel
+        $salesPage = $this->withSession(['auth_user' => $subViewer->toArray()])
+            ->get('/sub_admin/sales/history');
+        $salesPage->assertStatus(200);
+        $salesHtml = $salesPage->getContent();
+        $this->assertStringNotContainsString('Clear All Sales History', $salesHtml);
+        $this->assertStringNotContainsString('app.deleteSalesOrder(' . $order->id . ')', $salesHtml);
+        $this->assertStringNotContainsString('app.cancelSalesOrder(' . $order->id . ')', $salesHtml);
+        $this->assertStringNotContainsString('✏️ Edit Order', $salesHtml);
+
+        $this->withSession(['auth_user' => $subViewer->toArray()])
+            ->postJson("/sub_admin/sales/order/{$order->id}/cancel")
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $subViewer->toArray()])
+            ->deleteJson("/sub_admin/sales/order/{$order->id}/delete")
+            ->assertStatus(403);
+    }
+}

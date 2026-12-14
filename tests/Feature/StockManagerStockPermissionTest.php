@@ -59,11 +59,14 @@ class StockManagerStockPermissionTest extends TestCase
 
         // Edit buttons must NOT be rendered in initial Blade HTML table
         $this->assertStringNotContainsString("adminSetLimit('{$product->id}'", $content);
+        $this->assertStringNotContainsString("adminAdjustStock('{$product->id}'", $content);
+        $this->assertStringContainsString('View Only', $content);
+        $this->assertStringNotContainsString('Rate (Ref)', $content);
 
         // Client-side JS script must have guard for !window.isReadOnly
         $this->assertStringContainsString('${!window.isReadOnly ?', $content);
 
-        // Mutation to update stock limit should be rejected with 403
+        // Mutations to update stock limit or adjust stock should be rejected with 403
         $postResponse = $this->withSession(['auth_user' => $viewOnlyUser->toArray()])
             ->postJson('/stock_manager/stock/limit', [
                 'product_id' => $product->id,
@@ -73,6 +76,18 @@ class StockManagerStockPermissionTest extends TestCase
             ]);
 
         $postResponse->assertStatus(403);
+
+        $adjustResponse = $this->withSession(['auth_user' => $viewOnlyUser->toArray()])
+            ->postJson('/stock_manager/stock/adjust', [
+                'product_id' => $product->id,
+                'stage' => 'RAW',
+                'grade' => 'A GRADE',
+                'quantity' => 10,
+                'adjust_type' => 'add',
+                'location' => $location->name,
+            ]);
+
+        $adjustResponse->assertStatus(403);
     }
 
     public function test_edit_permitted_stock_user_sees_edit_buttons_and_can_mutate()
@@ -118,10 +133,12 @@ class StockManagerStockPermissionTest extends TestCase
         $this->assertStringContainsString('window.isReadOnly = false;', $content);
         $this->assertStringNotContainsString('body class="admin-mode is-read-only', $content);
 
-        // Edit buttons should be rendered in table
+        // Edit & Adjust Stock buttons should be rendered in table (without exposing Admin Rate column)
         $this->assertStringContainsString("adminSetLimit('{$product->id}'", $content);
+        $this->assertStringContainsString("adminAdjustStock('{$product->id}'", $content);
+        $this->assertStringNotContainsString('Rate (Ref)', $content);
 
-        // Mutation should be permitted
+        // Mutations should be permitted
         $postResponse = $this->withSession(['auth_user' => $editUser->toArray()])
             ->postJson('/stock_manager/stock/limit', [
                 'product_id' => $product->id,
@@ -132,5 +149,28 @@ class StockManagerStockPermissionTest extends TestCase
 
         $postResponse->assertStatus(200);
         $postResponse->assertJson(['success' => true]);
+
+        $adjustResponse = $this->withSession(['auth_user' => $editUser->toArray()])
+            ->postJson('/stock_manager/stock/adjust', [
+                'product_id' => $product->id,
+                'stage' => 'RAW',
+                'grade' => 'A GRADE',
+                'quantity' => 15,
+                'adjust_type' => 'add',
+                'location' => $location->name,
+                'location_splits' => [
+                    ['location' => $location->name, 'quantity' => 15],
+                ],
+                'reason' => 'Stock manager audit check',
+            ]);
+
+        $adjustResponse->assertStatus(200);
+        $adjustResponse->assertJson(['success' => true]);
+
+        $netQty = \Illuminate\Support\Facades\DB::table('stocks')
+            ->where('product_id', $product->id)
+            ->selectRaw("SUM(CASE WHEN transaction_type='IN' THEN quantity ELSE -quantity END) as net")
+            ->value('net');
+        $this->assertEquals(115.0, (float) $netQty);
     }
 }
