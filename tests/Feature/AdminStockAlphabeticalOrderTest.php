@@ -98,17 +98,25 @@ class AdminStockAlphabeticalOrderTest extends TestCase
         $response->assertStatus(200);
         $content = $response->getContent();
 
-        // On /admin/stock, products must appear strictly in alphabetical A to Z order:
-        // ALMOND POWDER -> MANGO POWDER -> ZUCCHINI POWDER
-        $posA = strpos($content, 'ALMOND POWDER');
-        $posM = strpos($content, 'MANGO POWDER');
-        $posZ = strpos($content, 'ZUCCHINI POWDER');
+        $tbodyStart = strpos($content, '<tbody id="finished-stock-tbody">');
+        $tbodyEnd = strpos($content, '</tbody>', $tbodyStart);
+        $tbody = substr($content, $tbodyStart, $tbodyEnd - $tbodyStart);
 
-        $this->assertNotFalse($posA, 'ALMOND POWDER not found in stock view');
-        $this->assertNotFalse($posM, 'MANGO POWDER not found in stock view');
-        $this->assertNotFalse($posZ, 'ZUCCHINI POWDER not found in stock view');
-        $this->assertTrue($posA < $posM, 'ALMOND POWDER must appear before MANGO POWDER');
-        $this->assertTrue($posM < $posZ, 'MANGO POWDER must appear before ZUCCHINI POWDER (A to Z order)');
+        // On /admin/stock, low-stock products (ZUCCHINI POWDER) must appear on top,
+        // followed by normal-stock products in alphabetical A to Z order:
+        // ZUCCHINI POWDER (low) -> ALMOND POWDER -> MANGO POWDER
+        $posZ = strpos($tbody, 'ZUCCHINI POWDER');
+        $posA = strpos($tbody, 'ALMOND POWDER');
+        $posM = strpos($tbody, 'MANGO POWDER');
+
+        $this->assertNotFalse($posZ, 'ZUCCHINI POWDER not found in finished stock table');
+        $this->assertNotFalse($posA, 'ALMOND POWDER not found in finished stock table');
+        $this->assertNotFalse($posM, 'MANGO POWDER not found in finished stock table');
+        $this->assertTrue($posZ < $posA, 'Low-stock ZUCCHINI POWDER must appear on top before ALMOND POWDER');
+        $this->assertTrue($posA < $posM, 'Normal-stock ALMOND POWDER must appear before MANGO POWDER');
+
+        // Also ensure live auto-refresh JS sorts low-stock items to the top
+        $this->assertStringContainsString('const prioA = isStockLowItem(a) ? 0 : 1;', $content);
 
         // Now add a new product via storeProduct (e.g. BANANA POWDER)
         $newProdResponse = $this->withSession([
@@ -140,17 +148,56 @@ class AdminStockAlphabeticalOrderTest extends TestCase
 
         $responseAfterNew->assertStatus(200);
         $contentAfterNew = $responseAfterNew->getContent();
+        $tbodyStart2 = strpos($contentAfterNew, '<tbody id="finished-stock-tbody">');
+        $tbodyEnd2 = strpos($contentAfterNew, '</tbody>', $tbodyStart2);
+        $tbody2 = substr($contentAfterNew, $tbodyStart2, $tbodyEnd2 - $tbodyStart2);
 
-        $posA2 = strpos($contentAfterNew, 'ALMOND POWDER');
-        $posB2 = strpos($contentAfterNew, 'BANANA POWDER');
-        $posM2 = strpos($contentAfterNew, 'MANGO POWDER');
-        $posZ2 = strpos($contentAfterNew, 'ZUCCHINI POWDER');
+        $posZ2 = strpos($tbody2, 'ZUCCHINI POWDER');
+        $posA2 = strpos($tbody2, 'ALMOND POWDER');
+        $posB2 = strpos($tbody2, 'BANANA POWDER');
+        $posM2 = strpos($tbody2, 'MANGO POWDER');
 
+        $this->assertTrue($posZ2 < $posA2, 'Low-stock ZUCCHINI POWDER must remain on top before ALMOND POWDER');
         $this->assertTrue($posA2 < $posB2, 'ALMOND POWDER must appear before BANANA POWDER');
         $this->assertTrue($posB2 < $posM2, 'BANANA POWDER must appear before MANGO POWDER');
-        $this->assertTrue($posM2 < $posZ2, 'MANGO POWDER must appear before ZUCCHINI POWDER');
 
-        // Verify live stock API also returns A to Z
+        // Add a second low-stock item (e.g. WATERMELON POWDER at 0 qty with min_qty 10)
+        // Both low-stock items must sit on top sorted A-Z among themselves: WATERMELON -> ZUCCHINI -> ALMOND -> BANANA -> MANGO
+        $prodW = Product::create([
+            'name' => 'WATERMELON POWDER',
+            'type' => 'FINISHED',
+            'unit' => 'KG',
+            'rate' => 140.0,
+            'threshold' => 10.0,
+            'is_active' => true,
+        ]);
+        Stock::create([
+            'user_id' => $this->adminUser->id,
+            'location_id' => $this->location->id,
+            'product_id' => $prodW->id,
+            'stage' => 'FINISHED',
+            'grade' => 'NONE',
+            'quantity' => 0,
+            'transaction_type' => 'IN',
+        ]);
+
+        $responseWithZeroLow = $this->withSession([
+            'auth_user' => $this->adminUser->toArray(),
+        ])->get('/admin/stock');
+        $responseWithZeroLow->assertStatus(200);
+        $content3 = $responseWithZeroLow->getContent();
+        $tbodyStart3 = strpos($content3, '<tbody id="finished-stock-tbody">');
+        $tbodyEnd3 = strpos($content3, '</tbody>', $tbodyStart3);
+        $tbody3 = substr($content3, $tbodyStart3, $tbodyEnd3 - $tbodyStart3);
+
+        $posW3 = strpos($tbody3, 'WATERMELON POWDER');
+        $posZ3 = strpos($tbody3, 'ZUCCHINI POWDER');
+        $posA3 = strpos($tbody3, 'ALMOND POWDER');
+        $this->assertNotFalse($posW3, 'WATERMELON POWDER not found');
+        $this->assertTrue($posW3 < $posZ3, 'Low-stock WATERMELON POWDER must sort A-Z before low-stock ZUCCHINI POWDER');
+        $this->assertTrue($posZ3 < $posA3, 'All low-stock items must appear before normal-stock ALMOND POWDER');
+
+        // Verify live stock API keeps alphabetical A to Z data ordering
         $liveResponse = $this->withSession([
             'auth_user' => $this->adminUser->toArray(),
         ])->get('/admin/stock/live');
@@ -162,6 +209,6 @@ class AdminStockAlphabeticalOrderTest extends TestCase
             ->values()
             ->toArray();
 
-        $this->assertEquals(['ALMOND POWDER', 'BANANA POWDER', 'MANGO POWDER', 'ZUCCHINI POWDER'], $liveNames);
+        $this->assertEquals(['ALMOND POWDER', 'BANANA POWDER', 'MANGO POWDER', 'WATERMELON POWDER', 'ZUCCHINI POWDER'], $liveNames);
     }
 }

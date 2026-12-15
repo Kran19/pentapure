@@ -17,17 +17,6 @@
 @php
   $typeFilter = request('type') ? strtoupper(request('type')) : null;
 
-  $sortStockAlphabetical = function($collection) {
-      return $collection->unique(fn($s) => ($s->productId ?? $s->product_id ?? '') . '_' . ($s->grade ?? '') . '_' . ($s->stage ?? ''))
-          ->sort(function($a, $b) {
-              $cmp = strcasecmp(trim($a->name ?? ''), trim($b->name ?? ''));
-              if ($cmp !== 0) {
-                  return $cmp;
-              }
-              return strcasecmp(trim($a->grade ?? ''), trim($b->grade ?? ''));
-          })->values();
-  };
-
   $getStockAlertLimit = function($s) {
       return (float) ($s->alert_limit ?? $s->threshold ?? 0);
   };
@@ -37,10 +26,26 @@
       return $alert > 0 && (float) ($s->quantity ?? 0) <= $alert;
   };
 
-  $rawItems       = $sortStockAlphabetical(collect($pageData['allStock'])->where('stage', 'RAW'));
-  $semiItems      = $sortStockAlphabetical(collect($pageData['allStock'])->where('stage', 'SEMI'));
-  $finishedItems  = $sortStockAlphabetical(collect($pageData['allStock'])->filter(fn($s) => in_array($s->stage, ['FINISHED', 'FG'])));
-  $packagingItems = $sortStockAlphabetical(collect($pageData['allStock'])->filter(fn($s) => in_array($s->stage, ['PACKAGING', 'PKG', 'PM'])));
+  $sortStockByLowFirst = function($collection) use ($isStockItemLow) {
+      return $collection->unique(fn($s) => ($s->productId ?? $s->product_id ?? '') . '_' . ($s->grade ?? '') . '_' . ($s->stage ?? ''))
+          ->sort(function($a, $b) use ($isStockItemLow) {
+              $prioA = $isStockItemLow($a) ? 0 : 1;
+              $prioB = $isStockItemLow($b) ? 0 : 1;
+              if ($prioA !== $prioB) {
+                  return $prioA <=> $prioB;
+              }
+              $cmp = strcasecmp(trim($a->name ?? ''), trim($b->name ?? ''));
+              if ($cmp !== 0) {
+                  return $cmp;
+              }
+              return strcasecmp(trim($a->grade ?? ''), trim($b->grade ?? ''));
+          })->values();
+  };
+
+  $rawItems       = $sortStockByLowFirst(collect($pageData['allStock'])->where('stage', 'RAW'));
+  $semiItems      = $sortStockByLowFirst(collect($pageData['allStock'])->where('stage', 'SEMI'));
+  $finishedItems  = $sortStockByLowFirst(collect($pageData['allStock'])->filter(fn($s) => in_array($s->stage, ['FINISHED', 'FG'])));
+  $packagingItems = $sortStockByLowFirst(collect($pageData['allStock'])->filter(fn($s) => in_array($s->stage, ['PACKAGING', 'PKG', 'PM'])));
   $adminAllGrades = \App\Models\Grade::orderBy('id')->get();
 @endphp
 
@@ -2639,14 +2644,19 @@ function updateStockTables(stockData) {
     'PACKAGING': { banner: 'packaging-low-alert-banner', text: 'packaging-low-count-text' }
   };
 
+  const getStockItemAlertLimit = (s) => (s.alert_limit !== null && s.alert_limit !== undefined)
+    ? (parseFloat(s.alert_limit) || 0)
+    : (parseFloat(s.threshold) || 0);
+  const isStockLowItem = (s) => {
+    const lim = getStockItemAlertLimit(s);
+    const q = parseFloat(s.quantity) || 0;
+    return lim > 0 && q <= lim;
+  };
+
   for (const [stage, tbodyId] of Object.entries(stages)) {
     const tbody = document.getElementById(tbodyId);
     const items = grouped[stage];
-    const stageLowCount = items.filter(s => {
-      const lim = (s.alert_limit !== null && s.alert_limit !== undefined) ? (parseFloat(s.alert_limit) || 0) : (parseFloat(s.threshold) || 0);
-      const q = parseFloat(s.quantity) || 0;
-      return lim > 0 && q <= lim;
-    }).length;
+    const stageLowCount = items.filter(isStockLowItem).length;
     if (tbody) totalLowCount += stageLowCount;
 
     const bannerCfg = lowStageMap[stage];
@@ -2659,8 +2669,12 @@ function updateStockTables(stockData) {
 
     if (!tbody) continue;
     
-    // Sort items alphabetically A to Z by product name then grade
+    // Sort items with low stock first, then alphabetically A to Z by product name and grade
     items.sort((a, b) => {
+      const prioA = isStockLowItem(a) ? 0 : 1;
+      const prioB = isStockLowItem(b) ? 0 : 1;
+      if (prioA !== prioB) return prioA - prioB;
+
       const nameCmp = (a.name || '').trim().localeCompare((b.name || '').trim(), undefined, { sensitivity: 'base' });
       if (nameCmp !== 0) return nameCmp;
       return (a.grade || '').trim().localeCompare((b.grade || '').trim(), undefined, { sensitivity: 'base' });
@@ -2673,10 +2687,10 @@ function updateStockTables(stockData) {
 
     let html = '';
     items.forEach(s => {
-      const limit = (s.alert_limit !== null && s.alert_limit !== undefined) ? (parseFloat(s.alert_limit) || 0) : (parseFloat(s.threshold) || 0);
+      const limit = getStockItemAlertLimit(s);
       const qty = parseFloat(s.quantity) || 0;
       const hasQty = qty > 0;
-      const isLow = limit > 0 && qty <= limit;
+      const isLow = isStockLowItem(s);
       const rowClass = isLow ? 'low-stock-row' : '';
       const titleAttr = isLow ? `title="Low Stock! min_qty is ${limit.toFixed(2)}"` : '';
 
