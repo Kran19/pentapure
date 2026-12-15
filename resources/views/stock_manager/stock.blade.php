@@ -515,7 +515,7 @@
     @else
     <div class="table-container">
       <table>
-        <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th>Action</th></tr></thead>
+        <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th data-sortable="false">Action</th></tr></thead>
         <tbody id="raw-stock-tbody">
           @foreach($rawItems as $s)
           @php 
@@ -590,7 +590,7 @@
     @else
     <div class="table-container">
       <table>
-        <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th>Action</th></tr></thead>
+        <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th data-sortable="false">Action</th></tr></thead>
         <tbody id="semi-stock-tbody">
           @foreach($semiItems as $s)
           @php 
@@ -665,7 +665,7 @@
     @else
     <div class="table-container">
       <table>
-        <thead><tr><th>Product</th><th>Total Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th>Action</th></tr></thead>
+        <thead><tr><th>Product</th><th>Total Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th data-sortable="false">Action</th></tr></thead>
         <tbody id="finished-stock-tbody">
           @foreach($finishedItems as $s)
           @php 
@@ -740,7 +740,7 @@
     @else
     <div class="table-container">
       <table>
-        <thead><tr><th>Product</th><th>Total Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th>Action</th></tr></thead>
+        <thead><tr><th>Product</th><th>Total Qty</th><th>Unit</th><th>min_qty</th><th>Location</th><th data-sortable="false">Action</th></tr></thead>
         <tbody id="packaging-stock-tbody">
           @foreach($packagingItems as $s)
           @php 
@@ -1737,12 +1737,12 @@ function updateStockTables(stockData) {
     tbody.innerHTML = html;
   }
   updateAllLocationLabels();
-  if (lowStockOnlyActive) {
-    applyLowStockFilter();
+  applyStockRowFilters(false, true);
+  if (window.TableSorterManager && typeof window.TableSorterManager.reapply === 'function') {
+    window.TableSorterManager.reapply(document);
   }
-  const searchInput = document.getElementById('global-product-search');
-  if (searchInput && searchInput.value) {
-    onGlobalProductSearch(searchInput.value);
+  if (window.TableFilterManager && typeof window.TableFilterManager.refresh === 'function') {
+    window.TableFilterManager.refresh(document, false);
   }
 }
 
@@ -1769,52 +1769,55 @@ function toggleLowStockOnly() {
   applyLowStockFilter();
 }
 
-function applyLowStockFilter() {
+function applyStockRowFilters(resetPage = true, skipRefresh = false) {
+  const searchInput = document.getElementById('global-product-search');
+  const val = searchInput ? searchInput.value : '';
+  const q = (val || '').trim().toUpperCase();
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const hasTableFilter = !!(window.TableFilterManager && typeof window.TableFilterManager.isAttached === 'function');
+
   ['raw-stock-tbody', 'semi-stock-tbody', 'finished-stock-tbody', 'packaging-stock-tbody'].forEach(tbodyId => {
     const tbody = document.getElementById(tbodyId);
     if (!tbody) return;
+    const table = tbody.closest('table');
+    const managedByPagination = !!(hasTableFilter && table && window.TableFilterManager.isAttached(table));
+
     tbody.querySelectorAll('tr').forEach(tr => {
-      if (!tr.children || tr.children.length <= 1) return;
-      if (lowStockOnlyActive) {
-        if (tr.classList.contains('low-stock-row')) {
-          tr.style.display = '';
-        } else {
-          tr.style.display = 'none';
-        }
-      } else {
-        tr.style.display = '';
+      if (!tr.children || tr.children.length <= 1 || tr.querySelector('td[colspan]')) return;
+      const hiddenByLow = lowStockOnlyActive && !tr.classList.contains('low-stock-row');
+      const text = (tr.children[0]?.textContent || tr.children[0]?.innerText || '').toUpperCase();
+      const hiddenBySearch = tokens.length > 0 && !tokens.every(token => text.indexOf(token) > -1);
+      const shouldHide = hiddenByLow || hiddenBySearch;
+
+      tr.dataset.externalFilterHidden = shouldHide ? '1' : '0';
+      if (!managedByPagination) {
+        tr.style.display = shouldHide ? 'none' : '';
       }
     });
-  });
 
-  const searchInput = document.getElementById('global-product-search');
-  if (searchInput && searchInput.value) {
-    onGlobalProductSearch(searchInput.value);
-  }
+    if (!skipRefresh && managedByPagination && table) {
+      window.TableFilterManager.refresh(table, resetPage);
+    }
+  });
+}
+
+function applyLowStockFilter() {
+  applyStockRowFilters(true, false);
 }
 
 function onGlobalProductSearch(val) {
-  const q = (val || '').trim().toUpperCase();
-  const tokens = q.split(/\s+/).filter(Boolean);
-  ['raw-stock-tbody', 'semi-stock-tbody', 'finished-stock-tbody', 'packaging-stock-tbody'].forEach(tbodyId => {
-    const tbody = document.getElementById(tbodyId);
-    if (!tbody) return;
-    const rows = tbody.querySelectorAll('tr');
-    rows.forEach(tr => {
-      if (!tr.children || tr.children.length <= 1) return;
-      if (lowStockOnlyActive && !tr.classList.contains('low-stock-row')) {
-        tr.style.display = 'none';
-        return;
-      }
-      const text = (tr.children[0]?.textContent || tr.children[0]?.innerText || '').toUpperCase();
-      if (tokens.length === 0 || tokens.every(token => text.indexOf(token) > -1)) {
-        tr.style.display = '';
-      } else {
-        tr.style.display = 'none';
-      }
-    });
-  });
+  applyStockRowFilters(true, false);
 }
+
+document.addEventListener('table:reset', (event) => {
+  const tbl = event.target;
+  const tbodyId = tbl?.tBodies?.[0]?.id;
+  if (['raw-stock-tbody', 'semi-stock-tbody', 'finished-stock-tbody', 'packaging-stock-tbody'].includes(tbodyId)) {
+    if (Array.isArray(adminCurrentStock)) {
+      updateStockTables(adminCurrentStock);
+    }
+  }
+});
 
 function getStoredLocationMappings() {
   return locationMappings || {};

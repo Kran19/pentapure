@@ -116,7 +116,12 @@ class AdminStockAlphabeticalOrderTest extends TestCase
         $this->assertTrue($posA < $posM, 'Normal-stock ALMOND POWDER must appear before MANGO POWDER');
 
         // Also ensure live auto-refresh JS sorts low-stock items to the top
+        // and preserves active header sort, row filters, and pagination across refreshes
         $this->assertStringContainsString('const prioA = isStockLowItem(a) ? 0 : 1;', $content);
+        $this->assertStringContainsString('<th data-sortable="false">Action</th>', $content);
+        $this->assertStringContainsString('window.TableSorterManager.reapply(document);', $content);
+        $this->assertStringContainsString('window.TableFilterManager.refresh(document, false);', $content);
+        $this->assertStringContainsString('applyStockRowFilters(false, true);', $content);
 
         // Now add a new product via storeProduct (e.g. BANANA POWDER)
         $newProdResponse = $this->withSession([

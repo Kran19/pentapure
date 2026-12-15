@@ -1,5 +1,6 @@
 (function () {
   const DATE_VALUE_PATTERN = /^(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}|\d{1,2}\s+[A-Za-z]{3,}\s+\d{4})$/;
+  const tableFilterStates = new WeakMap();
 
   function normalizeText(value) {
     return (value || '').trim();
@@ -119,8 +120,12 @@
     const allRows = Array.from(table.tBodies[0].querySelectorAll('tr'));
     if (!allRows.length) return;
 
-    // Filter matching rows
-    const matchingRows = allRows.filter((row) => {
+    const dataRows = allRows.filter((row) => row.children.length > 1 && !row.querySelector('td[colspan]'));
+    const placeholderRows = allRows.filter((row) => row.children.length <= 1 || row.querySelector('td[colspan]'));
+
+    // Filter matching rows while honoring any external filter state (e.g. search/low-stock)
+    const matchingRows = dataRows.filter((row) => {
+      if (row.dataset.externalFilterHidden === '1') return false;
       return controls.every((control) => {
         if (!control.element.value) return true;
         const cell = row.children[control.index];
@@ -141,8 +146,9 @@
     const startIdx = sizeVal === 'all' || total === 0 ? 0 : (currentPage - 1) * pageSize;
     const endIdx = sizeVal === 'all' ? total : Math.min(startIdx + pageSize, total);
 
-    // Hide all rows
-    allRows.forEach((row) => { row.style.display = 'none'; });
+    // Keep placeholder rows visible when present and hide filtered-out rows
+    placeholderRows.forEach((row) => { row.style.display = ''; });
+    dataRows.forEach((row) => { row.style.display = 'none'; });
 
     // Show visible page rows
     matchingRows.slice(startIdx, endIdx).forEach((row) => {
@@ -283,6 +289,10 @@
     resetButton.addEventListener('click', () => {
       controls.forEach((control) => { control.element.value = ''; });
       paginationState.currentPage = 1;
+      if (window.TableSorterManager && typeof window.TableSorterManager.clear === 'function') {
+        window.TableSorterManager.clear(table);
+      }
+      table.dispatchEvent(new CustomEvent('table:reset', { bubbles: true }));
       updateTableState(table, controls, paginationState);
     });
 
@@ -304,10 +314,38 @@
         targetWrapper.parentNode.insertBefore(filterBar, targetWrapper);
     }
     table.dataset.filterAttached = 'true';
+    tableFilterStates.set(table, paginationState);
 
     // Initial state update & rendering
     updateTableState(table, controls, paginationState);
   }
+
+  function resolveTables(target) {
+    if (!target || target === document) {
+      return Array.from(document.querySelectorAll('table[data-filter-attached="true"]'));
+    }
+    if (target instanceof HTMLTableElement) {
+      return [target];
+    }
+    if (target.querySelectorAll) {
+      return Array.from(target.querySelectorAll('table[data-filter-attached="true"]'));
+    }
+    return [];
+  }
+
+  window.TableFilterManager = {
+    isAttached: function (table) {
+      return !!(table && tableFilterStates.has(table));
+    },
+    refresh: function (target = document, resetPage = false) {
+      resolveTables(target).forEach((table) => {
+        const paginationState = tableFilterStates.get(table);
+        if (!paginationState) return;
+        if (resetPage) paginationState.currentPage = 1;
+        updateTableState(table, paginationState.controls, paginationState);
+      });
+    },
+  };
 
   function scanTables(root = document) {
     const tables = Array.from(root.querySelectorAll('table:not([data-tabulator="true"])'));
