@@ -364,7 +364,7 @@ class SubAdminStockManagerStockAuditTest extends TestCase
             'password' => Hash::make('password123'),
             'role' => 'STOCK_MANAGER',
             'status' => 'ACTIVE',
-            'permissions' => ['view_stock_manager_stock', 'edit_stock_manager_stock'],
+            'permissions' => ['view_stock_manager_home', 'view_stock_manager_stock', 'edit_stock_manager_stock'],
         ]);
 
         $loc = Location::firstOrCreate(['name' => 'Main Warehouse']);
@@ -509,5 +509,24 @@ class SubAdminStockManagerStockAuditTest extends TestCase
             $this->assertEquals($expectedLimit, (float) $sRow['alert_limit']);
             $this->assertEquals((float) $aRow['quantity'], (float) $sRow['quantity']);
         }
+
+        // /admin/home and /stock_manager/home must show the exact matching low-stock product count (all 3 RAW items including 0.00 kg)
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/home')
+            ->assertStatus(200)
+            ->assertSee('Raw Material Low Stock: 3')
+            ->assertSee('type=raw&low_stock=1');
+
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/stock?type=raw&low_stock=1')
+            ->assertStatus(200)
+            ->assertSee('ALOE VERA POWDER')
+            ->assertSee('BASIL POWDER')
+            ->assertSee('CARDAMOM POWDER');
+
+        $this->withSession(['auth_user' => $stockManager->toArray()])
+            ->get('/stock_manager/home')
+            ->assertStatus(200)
+            ->assertSee('Raw Material Low Stock: 3');
     }
 }

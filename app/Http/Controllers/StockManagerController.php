@@ -21,7 +21,22 @@ class StockManagerController extends Controller
     public function home()
     {
         $user = $this->authUser();
-        $liveStock = $this->getAllLiveStock();
+        $aggregatedStock = $this->getAggregatedLiveStock()
+            ->unique(fn ($s) => ($s->productId ?? '') . '_' . ($s->grade ?? '') . '_' . ($s->stage ?? ''));
+
+        $liveStock = $aggregatedStock
+            ->filter(fn($item) => (float)$item->quantity > 0)
+            ->map(fn($item) => [
+                'productId' => $item->productId,
+                'name'      => $item->name,
+                'unit'      => $item->unit,
+                'type'      => $item->type ?? null,
+                'stage'     => $item->stage,
+                'grade'     => $item->grade,
+                'quantity'  => (float)$item->quantity,
+            ])
+            ->values()
+            ->toArray();
         
         $totalItems = count($liveStock);
         $totalNetQty = array_sum(array_column($liveStock, 'quantity'));
@@ -38,28 +53,15 @@ class StockManagerController extends Controller
 
         $pendingPOs = PurchaseOrder::where('status', 'PENDING')->count();
 
-        $getLowCount = function (string $stage): int {
-            return DB::table('stocks')
-                ->join('products', 'stocks.product_id', '=', 'products.id')
-                ->leftJoin('stock_limits', function ($join) {
-                    $join->on('stocks.product_id', '=', 'stock_limits.product_id')
-                         ->on('stocks.stage', '=', 'stock_limits.stage')
-                         ->on('stocks.grade', '=', 'stock_limits.grade');
-                })
-                ->select('stocks.product_id', 'stocks.stage', 'stocks.grade')
-                ->where('stocks.stage', $stage)
-                ->groupBy('stocks.product_id', 'stocks.stage', 'stocks.grade', 'products.threshold', 'stock_limits.alert_limit')
-                ->havingRaw("SUM(CASE WHEN stocks.transaction_type='IN' THEN stocks.quantity ELSE -stocks.quantity END) <= IFNULL(stock_limits.alert_limit, products.threshold)")
-                ->havingRaw("SUM(CASE WHEN stocks.transaction_type='IN' THEN stocks.quantity ELSE -stocks.quantity END) > 0")
-                ->havingRaw("IFNULL(stock_limits.alert_limit, products.threshold) > 0")
-                ->get()
-                ->count();
+        $isLowStockItem = function ($s): bool {
+            $limit = (float) ($s->alert_limit ?? $s->threshold ?? 0);
+            return $limit > 0 && (float) ($s->quantity ?? 0) <= $limit;
         };
 
-        $lowRawCount       = $getLowCount('RAW');
-        $lowSemiCount      = $getLowCount('SEMI');
-        $lowFinishedCount  = $getLowCount('FINISHED');
-        $lowPackagingCount = $getLowCount('PACKAGING');
+        $lowRawCount       = $aggregatedStock->where('stage', 'RAW')->filter($isLowStockItem)->count();
+        $lowSemiCount      = $aggregatedStock->where('stage', 'SEMI')->filter($isLowStockItem)->count();
+        $lowFinishedCount  = $aggregatedStock->filter(fn ($s) => in_array($s->stage, ['FINISHED', 'FG'], true))->filter($isLowStockItem)->count();
+        $lowPackagingCount = $aggregatedStock->filter(fn ($s) => in_array($s->stage, ['PACKAGING', 'PKG', 'PM'], true))->filter($isLowStockItem)->count();
 
         $pageData = compact('totalItems', 'totalNetQty', 'todayInward', 'todayOutward', 'pendingPOs', 'liveStock', 'lowRawCount', 'lowSemiCount', 'lowFinishedCount', 'lowPackagingCount');
 
