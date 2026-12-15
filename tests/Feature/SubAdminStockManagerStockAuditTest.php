@@ -466,5 +466,48 @@ class SubAdminStockManagerStockAuditTest extends TestCase
         $this->assertStringNotContainsString('<span>⚠</span> 100.00', $tbodyHtml);
         $this->assertStringContainsString('id="stock-low-badge-count" style="">2</span>', $html);
         $this->assertStringContainsString('id="raw-low-count-text">2</strong>', $html);
+
+        // Reverse direction: Admin updates CARDAMOM POWDER min_qty -> 150 via /admin/stock/limit
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/stock/limit', [
+                'product_id' => $prodOk->id,
+                'stage' => 'RAW',
+                'grade' => 'NONE',
+                'alert_limit' => 150,
+            ])->assertStatus(200);
+
+        // BOTH /stock_manager/stock and /admin/stock must highlight all 3 items cleanly
+        $smHtml = $this->withSession(['auth_user' => $stockManager->toArray()])
+            ->get('/stock_manager/stock')
+            ->assertStatus(200)
+            ->getContent();
+        $smStart = strpos($smHtml, '<tbody id="raw-stock-tbody">');
+        $smEnd = strpos($smHtml, '</tbody>', $smStart);
+        $smTbody = substr($smHtml, $smStart, $smEnd - $smStart);
+        $this->assertSame(3, substr_count($smTbody, 'class="low-stock-row"'));
+        $this->assertSame(3, substr_count($smTbody, 'class="low-qty-badge"'));
+        $this->assertStringContainsString('<span>⚠</span> 100.00', $smTbody);
+
+        $adminHtml2 = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/stock')
+            ->assertStatus(200)
+            ->getContent();
+        $adStart = strpos($adminHtml2, '<tbody id="raw-stock-tbody">');
+        $adEnd = strpos($adminHtml2, '</tbody>', $adStart);
+        $adTbody = substr($adminHtml2, $adStart, $adEnd - $adStart);
+        $this->assertSame(3, substr_count($adTbody, 'class="low-stock-row"'));
+        $this->assertSame(3, substr_count($adTbody, 'class="low-qty-badge"'));
+        $this->assertStringContainsString('<span>⚠</span> 100.00', $adTbody);
+
+        // Live API endpoints return matching alert_limit & quantity for both roles
+        $adminLive = collect($this->withSession(['auth_user' => $admin->toArray()])->getJson('/admin/stock/live')->assertStatus(200)->json('data'));
+        $smLive = collect($this->withSession(['auth_user' => $stockManager->toArray()])->getJson('/stock_manager/stock/live')->assertStatus(200)->json('data'));
+        foreach ([$prodPos->id => 25.0, $prodZero->id => 10.0, $prodOk->id => 150.0] as $pid => $expectedLimit) {
+            $aRow = $adminLive->firstWhere('productId', $pid);
+            $sRow = $smLive->firstWhere('productId', $pid);
+            $this->assertEquals($expectedLimit, (float) $aRow['alert_limit']);
+            $this->assertEquals($expectedLimit, (float) $sRow['alert_limit']);
+            $this->assertEquals((float) $aRow['quantity'], (float) $sRow['quantity']);
+        }
     }
 }
