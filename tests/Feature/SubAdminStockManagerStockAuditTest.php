@@ -346,4 +346,125 @@ class SubAdminStockManagerStockAuditTest extends TestCase
             ->assertStatus(200);
         $this->assertStringContainsString('Sort locations by available quantity descending', $pageRes->getContent());
     }
+
+    public function test_stock_manager_min_qty_highlights_quantity_in_admin_stock_including_zero_qty(): void
+    {
+        $admin = User::create([
+            'name' => 'Admin Tester',
+            'username' => 'admin_hl_' . uniqid(),
+            'phone' => '+91 9898' . random_int(100000, 999999),
+            'password' => Hash::make('password123'),
+            'role' => 'ADMIN',
+            'status' => 'ACTIVE',
+        ]);
+        $stockManager = User::create([
+            'name' => 'Stock Manager Setter',
+            'username' => 'sm_hl_' . uniqid(),
+            'phone' => '+91 9898' . random_int(100000, 999999),
+            'password' => Hash::make('password123'),
+            'role' => 'STOCK_MANAGER',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_stock_manager_stock', 'edit_stock_manager_stock'],
+        ]);
+
+        $loc = Location::firstOrCreate(['name' => 'Main Warehouse']);
+
+        // 1. Positive stock (15 kg), threshold initially 0
+        $prodPos = Product::create([
+            'name' => 'ALOE VERA POWDER',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'threshold' => 0,
+            'is_active' => true,
+        ]);
+        Stock::create([
+            'product_id' => $prodPos->id,
+            'user_id' => $stockManager->id,
+            'location_id' => $loc->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 15,
+            'transaction_type' => 'IN',
+        ]);
+
+        // 2. Zero-net stock (IN 5 then OUT 5 = 0 kg), threshold initially 0
+        $prodZero = Product::create([
+            'name' => 'BASIL POWDER',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'threshold' => 0,
+            'is_active' => true,
+        ]);
+        Stock::create([
+            'product_id' => $prodZero->id,
+            'user_id' => $stockManager->id,
+            'location_id' => $loc->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 5,
+            'transaction_type' => 'IN',
+        ]);
+        Stock::create([
+            'product_id' => $prodZero->id,
+            'user_id' => $stockManager->id,
+            'location_id' => $loc->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 5,
+            'transaction_type' => 'OUT',
+        ]);
+
+        // 3. Adequate stock (100 kg > min_qty 10) must NOT be highlighted
+        $prodOk = Product::create([
+            'name' => 'CARDAMOM POWDER',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'threshold' => 10,
+            'is_active' => true,
+        ]);
+        Stock::create([
+            'product_id' => $prodOk->id,
+            'user_id' => $stockManager->id,
+            'location_id' => $loc->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 100,
+            'transaction_type' => 'IN',
+        ]);
+
+        // Stock Manager sets min_qty on both low items via /stock_manager/stock/limit
+        $this->withSession(['auth_user' => $stockManager->toArray()])
+            ->postJson('/stock_manager/stock/limit', [
+                'product_id' => $prodPos->id,
+                'stage' => 'RAW',
+                'grade' => 'NONE',
+                'alert_limit' => 25,
+            ])->assertStatus(200);
+
+        $this->withSession(['auth_user' => $stockManager->toArray()])
+            ->postJson('/stock_manager/stock/limit', [
+                'product_id' => $prodZero->id,
+                'stage' => 'RAW',
+                'grade' => 'NONE',
+                'alert_limit' => 10,
+            ])->assertStatus(200);
+
+        // Verify /admin/stock highlights BOTH low rows and quantities (including 0.00 kg), but not adequate stock
+        $adminRes = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/stock')
+            ->assertStatus(200);
+        $html = $adminRes->getContent();
+
+        $tbodyStart = strpos($html, '<tbody id="raw-stock-tbody">');
+        $tbodyEnd = strpos($html, '</tbody>', $tbodyStart);
+        $tbodyHtml = substr($html, $tbodyStart, $tbodyEnd - $tbodyStart);
+
+        $this->assertSame(2, substr_count($tbodyHtml, 'class="low-stock-row"'));
+        $this->assertSame(2, substr_count($tbodyHtml, 'class="low-qty-badge"'));
+        $this->assertStringContainsString('<span>⚠</span> 15.00', $tbodyHtml);
+        $this->assertStringContainsString('<span>⚠</span> 0.00', $tbodyHtml);
+        $this->assertStringNotContainsString('<span>⚠</span> 100.00', $tbodyHtml);
+        $this->assertStringContainsString('id="stock-low-badge-count" style="">2</span>', $html);
+        $this->assertStringContainsString('id="raw-low-count-text">2</strong>', $html);
+    }
 }

@@ -1177,6 +1177,46 @@ class AdminController extends Controller
                     // Reassign transactions
                     DB::table('transactions')->where('product_id', $extra->id)->update(['product_id' => $primary->id]);
 
+                    // Migrate any stock_limits (min_qty / rate) from duplicate product to primary before cleanup
+                    $extraLimits = DB::table('stock_limits')->where('product_id', $extra->id)->get();
+                    foreach ($extraLimits as $el) {
+                        $elSt = strtoupper(trim((string) $el->stage));
+                        if (in_array($elSt, ['FG', 'FINISHED'])) $elSt = 'FINISHED';
+                        elseif (in_array($elSt, ['PKG', 'PM', 'PACKAGING'])) $elSt = 'PACKAGING';
+                        $elGr = strtoupper(trim((string) ($el->grade ?? '')));
+                        if (in_array($elGr, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'])) $elGr = 'NONE';
+
+                        $primaryLimit = \App\Models\StockLimit::where('product_id', $primary->id)
+                            ->where('stage', $elSt)
+                            ->where('grade', $elGr)
+                            ->first();
+                        if ($primaryLimit) {
+                            $dirty = false;
+                            if ((float) ($primaryLimit->alert_limit ?? 0) <= 0 && (float) ($el->alert_limit ?? 0) > 0) {
+                                $primaryLimit->alert_limit = $el->alert_limit;
+                                $dirty = true;
+                            }
+                            if ($this->hasStockLimitsRateColumn() && ($primaryLimit->rate === null || (float) $primaryLimit->rate <= 0) && isset($el->rate) && (float) $el->rate > 0) {
+                                $primaryLimit->rate = $el->rate;
+                                $dirty = true;
+                            }
+                            if ($dirty) {
+                                $primaryLimit->save();
+                            }
+                        } else {
+                            $insertData = [
+                                'product_id' => $primary->id,
+                                'stage' => $elSt,
+                                'grade' => $elGr,
+                                'alert_limit' => $el->alert_limit ?? 0,
+                            ];
+                            if ($this->hasStockLimitsRateColumn() && isset($el->rate)) {
+                                $insertData['rate'] = $el->rate;
+                            }
+                            \App\Models\StockLimit::create($insertData);
+                        }
+                    }
+
                     // Delete pivot & limits for extra
                     DB::table('grade_product')->where('product_id', $extra->id)->delete();
                     DB::table('stock_limits')->where('product_id', $extra->id)->delete();
@@ -1334,6 +1374,9 @@ class AdminController extends Controller
                 $existing->quantity += $agg['quantity'];
                 if ($rate > $existing->rate) {
                     $existing->rate = $rate;
+                }
+                if ((float) ($existing->alert_limit ?? 0) <= 0 && $alertLimit > 0) {
+                    $existing->alert_limit = $alertLimit;
                 }
                 continue;
             }

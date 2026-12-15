@@ -28,6 +28,15 @@
           })->values();
   };
 
+  $getStockAlertLimit = function($s) {
+      return (float) ($s->alert_limit ?? $s->threshold ?? 0);
+  };
+
+  $isStockItemLow = function($s) use ($getStockAlertLimit) {
+      $alert = $getStockAlertLimit($s);
+      return $alert > 0 && (float) ($s->quantity ?? 0) <= $alert;
+  };
+
   $rawItems       = $sortStockAlphabetical(collect($pageData['allStock'])->where('stage', 'RAW'));
   $semiItems      = $sortStockAlphabetical(collect($pageData['allStock'])->where('stage', 'SEMI'));
   $finishedItems  = $sortStockAlphabetical(collect($pageData['allStock'])->filter(fn($s) => in_array($s->stage, ['FINISHED', 'FG'])));
@@ -212,14 +221,31 @@
     tbody tr.low-stock-row td,
     tbody tr.low-stock-row:hover td {
         background-color: #dc3545 !important;
+        color: #ffffff !important;
     }
     
     tbody tr.low-stock-row td,
     tbody tr.low-stock-row td *,
     tbody tr.low-stock-row td span,
     tbody tr.low-stock-row td div,
+    tbody tr.low-stock-row td strong,
+    tbody tr.low-stock-row td a,
+    tbody tr.low-stock-row td.location-col,
     tbody tr.low-stock-row button {
         color: #ffffff !important;
+    }
+
+    .low-qty-badge {
+        background: #991b1b !important;
+        color: #ffffff !important;
+        padding: 3px 8px !important;
+        border-radius: 6px !important;
+        font-weight: 800 !important;
+        border: 1px solid rgba(255, 255, 255, 0.45) !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2) !important;
     }
     
     tbody tr.low-stock-row button.btn-icon svg {
@@ -1173,7 +1199,7 @@
         'PACKAGING', 'PKG' => $packagingItems,
         default => $rawItems->concat($semiItems)->concat($finishedItems)->concat($packagingItems)
       };
-      $currentLowStockCount = $relevantForLow->filter(fn($s) => (float)($s->alert_limit ?? 0) > 0 && (float)($s->quantity ?? 0) <= (float)($s->alert_limit ?? 0) && (float)($s->quantity ?? 0) > 0)->count();
+      $currentLowStockCount = $relevantForLow->filter($isStockItemLow)->count();
     @endphp
 
     <div class="stock-quick-actions">
@@ -1181,9 +1207,7 @@
       <button type="button" id="toggle-low-stock-btn" onclick="toggleLowStockOnly()" class="stock-low-toggle-btn" title="Filter to only products that need replenishment">
         <span class="low-stock-icon">⚠</span>
         <span id="toggle-low-stock-label">Show Low Stock Only</span>
-        @if($currentLowStockCount > 0)
-          <span class="stock-low-badge" id="stock-low-badge-count">{{ $currentLowStockCount }}</span>
-        @endif
+        <span class="stock-low-badge" id="stock-low-badge-count" style="{{ $currentLowStockCount > 0 ? '' : 'display:none;' }}">{{ $currentLowStockCount }}</span>
       </button>
     </div>
   </div>
@@ -1216,7 +1240,7 @@
   <!-- RAW Stock -->
   <div class="card stock-table-card">
     @php
-      $rawLowCount = $rawItems->filter(fn($s) => (float)($s->alert_limit ?? 0) > 0 && (float)($s->quantity ?? 0) <= (float)($s->alert_limit ?? 0) && (float)($s->quantity ?? 0) > 0)->count();
+      $rawLowCount = $rawItems->filter($isStockItemLow)->count();
     @endphp
     <div class="stock-card-header">
       <div class="stock-card-title-group">
@@ -1224,12 +1248,10 @@
         <h3 class="stock-card-title">🌿 Raw Material Stock</h3>
         <span class="stock-card-count-pill" id="raw-count-pill">{{ $rawItems->count() }} items</span>
       </div>
-      @if($rawLowCount > 0)
-        <div class="stock-low-alert-banner">
-          <span class="alert-icon">⚠</span>
-          <span><strong>{{ $rawLowCount }}</strong> Low Stock Alert</span>
-        </div>
-      @endif
+      <div class="stock-low-alert-banner" id="raw-low-alert-banner" style="{{ $rawLowCount > 0 ? '' : 'display:none;' }}">
+        <span class="alert-icon">⚠</span>
+        <span><strong id="raw-low-count-text">{{ $rawLowCount }}</strong> Low Stock Alert</span>
+      </div>
     </div>
     @if($rawItems->isEmpty())
       <div class="stock-empty-state">
@@ -1243,16 +1265,24 @@
         <tbody id="raw-stock-tbody">
 @foreach($rawItems as $s)
           @php 
-            $hasQty = (float) $s->quantity > 0;
-            $isLow = $s->alert_limit > 0 && $s->quantity <= $s->alert_limit;
+            $alertLimit = $getStockAlertLimit($s);
+            $qty = (float) ($s->quantity ?? 0);
+            $hasQty = $qty > 0;
+            $isLow = $isStockItemLow($s);
           @endphp
-          <tr @if($isLow && $hasQty) class="low-stock-row" title="Low Stock! min_qty is {{ $s->alert_limit }}" @endif>
+          <tr @if($isLow) class="low-stock-row" title="Low Stock! min_qty is {{ number_format($alertLimit, 2) }}" @endif>
             <td style="font-weight:400;">
               <div style="font-weight:normal; color:var(--text-color);" title="{{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_{{ $s->grade }}@endif (RAW)">
                 {{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_<strong>{{ $s->grade }}</strong>@endif <span style='font-weight:bold;'>(RAW)</span>
               </div>
             </td>
-            <td style="font-weight:bold; color:var(--secondary);">{{ number_format($s->quantity, 2) }}</td>
+            <td style="font-weight:bold;">
+              @if($isLow)
+                <span class="low-qty-badge"><span>⚠</span> {{ number_format($qty, 2) }}</span>
+              @else
+                <span style="color:var(--secondary);">{{ number_format($qty, 2) }}</span>
+              @endif
+            </td>
             <td>{{ $s->unit }}</td>
             <td style="font-weight:bold;">
               ₹{{ number_format($s->rate ?? 0, 2) }}
@@ -1263,14 +1293,14 @@
               @endif
             </td>
             <td style="font-weight:bold; color:var(--text-color);">
-              {{ number_format($s->alert_limit, 2) }}
+              {{ number_format($alertLimit, 2) }}
               @if(empty($isReadOnly))
-              <button class="btn-icon edit" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $s->alert_limit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+              <button class="btn-icon edit" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $alertLimit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="RAW" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="RAW" data-qty="{{ $qty }}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
               @if((float)($s->quantity ?? 0) <= 0)
                 📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
               @else
@@ -1310,7 +1340,7 @@
   <!-- SEMI Stock -->
   <div class="card stock-table-card">
     @php
-      $semiLowCount = $semiItems->filter(fn($s) => (float)($s->alert_limit ?? 0) > 0 && (float)($s->quantity ?? 0) <= (float)($s->alert_limit ?? 0) && (float)($s->quantity ?? 0) > 0)->count();
+      $semiLowCount = $semiItems->filter($isStockItemLow)->count();
     @endphp
     <div class="stock-card-header">
       <div class="stock-card-title-group">
@@ -1318,12 +1348,10 @@
         <h3 class="stock-card-title">⚗️ Semi-Finished Stock</h3>
         <span class="stock-card-count-pill" id="semi-count-pill">{{ $semiItems->count() }} items</span>
       </div>
-      @if($semiLowCount > 0)
-        <div class="stock-low-alert-banner">
-          <span class="alert-icon">⚠</span>
-          <span><strong>{{ $semiLowCount }}</strong> Low Stock Alert</span>
-        </div>
-      @endif
+      <div class="stock-low-alert-banner" id="semi-low-alert-banner" style="{{ $semiLowCount > 0 ? '' : 'display:none;' }}">
+        <span class="alert-icon">⚠</span>
+        <span><strong id="semi-low-count-text">{{ $semiLowCount }}</strong> Low Stock Alert</span>
+      </div>
     </div>
     @if($semiItems->isEmpty())
       <div class="stock-empty-state">
@@ -1337,16 +1365,24 @@
         <tbody id="semi-stock-tbody">
           @foreach($semiItems as $s)
           @php 
-            $hasQty = (float) $s->quantity > 0;
-            $isLow = $s->alert_limit > 0 && $s->quantity <= $s->alert_limit;
+            $alertLimit = $getStockAlertLimit($s);
+            $qty = (float) ($s->quantity ?? 0);
+            $hasQty = $qty > 0;
+            $isLow = $isStockItemLow($s);
           @endphp
-          <tr @if($isLow && $hasQty) class="low-stock-row" title="Low Stock! min_qty is {{ $s->alert_limit }}" @endif>
+          <tr @if($isLow) class="low-stock-row" title="Low Stock! min_qty is {{ number_format($alertLimit, 2) }}" @endif>
             <td style="font-weight:400;">
               <div style="font-weight:normal; color:var(--text-color);" title="{{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_{{ $s->grade }}@endif (SEMI)">
                 {{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_<strong>{{ $s->grade }}</strong>@endif <span style='font-weight:bold;'>(SEMI)</span>
               </div>
             </td>
-            <td style="font-weight:bold; color:var(--warning);">{{ number_format($s->quantity, 2) }}</td>
+            <td style="font-weight:bold;">
+              @if($isLow)
+                <span class="low-qty-badge"><span>⚠</span> {{ number_format($qty, 2) }}</span>
+              @else
+                <span style="color:var(--warning);">{{ number_format($qty, 2) }}</span>
+              @endif
+            </td>
             <td>{{ $s->unit }}</td>
             <td style="font-weight:bold;">
               ₹{{ number_format($s->rate ?? 0, 2) }}
@@ -1357,14 +1393,14 @@
               @endif
             </td>
             <td style="font-weight:bold; color:var(--text-color);">
-              {{ number_format($s->alert_limit, 2) }}
+              {{ number_format($alertLimit, 2) }}
               @if(empty($isReadOnly))
-              <button class="btn-icon edit" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $s->alert_limit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+              <button class="btn-icon edit" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $alertLimit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="SEMI" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="SEMI" data-qty="{{ $qty }}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
               @if((float)($s->quantity ?? 0) <= 0)
                 📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
               @else
@@ -1404,7 +1440,7 @@
   <!-- Finished Stock -->
   <div class="card stock-table-card">
     @php
-      $finishedLowCount = $finishedItems->filter(fn($s) => (float)($s->alert_limit ?? 0) > 0 && (float)($s->quantity ?? 0) <= (float)($s->alert_limit ?? 0) && (float)($s->quantity ?? 0) > 0)->count();
+      $finishedLowCount = $finishedItems->filter($isStockItemLow)->count();
     @endphp
     <div class="stock-card-header">
       <div class="stock-card-title-group">
@@ -1412,12 +1448,10 @@
         <h3 class="stock-card-title">✅ Finished Goods (FG) Stock</h3>
         <span class="stock-card-count-pill" id="finished-count-pill">{{ $finishedItems->count() }} items</span>
       </div>
-      @if($finishedLowCount > 0)
-        <div class="stock-low-alert-banner">
-          <span class="alert-icon">⚠</span>
-          <span><strong>{{ $finishedLowCount }}</strong> Low Stock Alert</span>
-        </div>
-      @endif
+      <div class="stock-low-alert-banner" id="finished-low-alert-banner" style="{{ $finishedLowCount > 0 ? '' : 'display:none;' }}">
+        <span class="alert-icon">⚠</span>
+        <span><strong id="finished-low-count-text">{{ $finishedLowCount }}</strong> Low Stock Alert</span>
+      </div>
     </div>
     @if($finishedItems->isEmpty())
       <div class="stock-empty-state">
@@ -1431,16 +1465,24 @@
         <tbody id="finished-stock-tbody">
           @foreach($finishedItems as $s)
           @php 
-            $hasQty = (float) $s->quantity > 0;
-            $isLow = $s->alert_limit > 0 && $s->quantity <= $s->alert_limit;
+            $alertLimit = $getStockAlertLimit($s);
+            $qty = (float) ($s->quantity ?? 0);
+            $hasQty = $qty > 0;
+            $isLow = $isStockItemLow($s);
           @endphp
-          <tr @if($isLow && $hasQty) class="low-stock-row" title="Low Stock! min_qty is {{ $s->alert_limit }}" @endif>
+          <tr @if($isLow) class="low-stock-row" title="Low Stock! min_qty is {{ number_format($alertLimit, 2) }}" @endif>
             <td style="font-weight:400;">
               <div style="font-weight:normal; color:var(--text-color);" title="{{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_{{ $s->grade }}@endif (FG)">
                 {{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_<strong>{{ $s->grade }}</strong>@endif <span style='font-weight:bold;'>(FG)</span>
               </div>
             </td>
-            <td style="font-weight:bold; color:var(--secondary);">{{ number_format($s->quantity, 2) }}</td>
+            <td style="font-weight:bold;">
+              @if($isLow)
+                <span class="low-qty-badge"><span>⚠</span> {{ number_format($qty, 2) }}</span>
+              @else
+                <span style="color:var(--secondary);">{{ number_format($qty, 2) }}</span>
+              @endif
+            </td>
             <td>{{ $s->unit }}</td>
             <td style="font-weight:bold;">
               ₹{{ number_format($s->rate ?? 0, 2) }}
@@ -1451,14 +1493,14 @@
               @endif
             </td>
             <td style="font-weight:bold; color:var(--text-color);">
-              {{ number_format($s->alert_limit, 2) }}
+              {{ number_format($alertLimit, 2) }}
               @if(empty($isReadOnly))
-              <button class="btn-icon edit" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $s->alert_limit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+              <button class="btn-icon edit" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $alertLimit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="FINISHED" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="FINISHED" data-qty="{{ $qty }}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
               @if((float)($s->quantity ?? 0) <= 0)
                 📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
               @else
@@ -1498,7 +1540,7 @@
   <!-- Packaging Stock -->
   <div class="card stock-table-card" style="margin-top:1.25rem;">
     @php
-      $packagingLowCount = $packagingItems->filter(fn($s) => (float)($s->alert_limit ?? 0) > 0 && (float)($s->quantity ?? 0) <= (float)($s->alert_limit ?? 0) && (float)($s->quantity ?? 0) > 0)->count();
+      $packagingLowCount = $packagingItems->filter($isStockItemLow)->count();
     @endphp
     <div class="stock-card-header">
       <div class="stock-card-title-group">
@@ -1506,12 +1548,10 @@
         <h3 class="stock-card-title">📦 Packaging Material Stock</h3>
         <span class="stock-card-count-pill" id="packaging-count-pill">{{ $packagingItems->count() }} items</span>
       </div>
-      @if($packagingLowCount > 0)
-        <div class="stock-low-alert-banner">
-          <span class="alert-icon">⚠</span>
-          <span><strong>{{ $packagingLowCount }}</strong> Low Stock Alert</span>
-        </div>
-      @endif
+      <div class="stock-low-alert-banner" id="packaging-low-alert-banner" style="{{ $packagingLowCount > 0 ? '' : 'display:none;' }}">
+        <span class="alert-icon">⚠</span>
+        <span><strong id="packaging-low-count-text">{{ $packagingLowCount }}</strong> Low Stock Alert</span>
+      </div>
     </div>
     @if($packagingItems->isEmpty())
       <div class="stock-empty-state">
@@ -1525,16 +1565,24 @@
         <tbody id="packaging-stock-tbody">
           @foreach($packagingItems as $s)
           @php 
-            $hasQty = (float) $s->quantity > 0;
-            $isLow = $s->alert_limit > 0 && $s->quantity <= $s->alert_limit;
+            $alertLimit = $getStockAlertLimit($s);
+            $qty = (float) ($s->quantity ?? 0);
+            $hasQty = $qty > 0;
+            $isLow = $isStockItemLow($s);
           @endphp
-          <tr @if($isLow && $hasQty) class="low-stock-row" title="Low Stock! min_qty is {{ $s->alert_limit }}" @endif>
+          <tr @if($isLow) class="low-stock-row" title="Low Stock! min_qty is {{ number_format($alertLimit, 2) }}" @endif>
             <td style="font-weight:400;">
               <div style="font-weight:normal; color:var(--text-color);" title="{{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_{{ $s->grade }}@endif (PM)">
                 {{ $s->name }}@if($s->grade && !in_array(strtoupper(trim($s->grade)), ['NONE', 'N/A', 'NA', 'N / A'], true))_<strong>{{ $s->grade }}</strong>@endif <span style='font-weight:bold;'>(PM)</span>
               </div>
             </td>
-            <td style="font-weight:bold; color:var(--secondary);">{{ number_format($s->quantity, 2) }}</td>
+            <td style="font-weight:bold;">
+              @if($isLow)
+                <span class="low-qty-badge"><span>⚠</span> {{ number_format($qty, 2) }}</span>
+              @else
+                <span style="color:#0284c7;">{{ number_format($qty, 2) }}</span>
+              @endif
+            </td>
             <td>{{ $s->unit }}</td>
             <td style="font-weight:bold;">
               ₹{{ number_format($s->rate ?? 0, 2) }}
@@ -1545,14 +1593,14 @@
               @endif
             </td>
             <td style="font-weight:bold; color:var(--text-color);">
-              {{ number_format($s->alert_limit, 2) }}
+              {{ number_format($alertLimit, 2) }}
               @if(empty($isReadOnly))
-              <button class="btn-icon edit" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $s->alert_limit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
+              <button class="btn-icon edit" onclick="adminSetLimit('{{ $s->productId }}', '{{ $s->stage }}', '{{ $s->grade }}', '{{ $alertLimit }}', '{{ addslashes($s->name) }}')" title="Edit Min Qty" style="color:var(--secondary); padding: 0; margin-left: 0.4rem; background: none; border: none; cursor: pointer; display: inline-flex; vertical-align: middle;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4L18.5 2.5z"></path></svg>
               </button>
               @endif
             </td>
-            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="PACKAGING" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
+            <td class="location-col" data-product="{{ $s->productId }}" data-grade="{{ $s->grade }}" data-stage="PACKAGING" data-qty="{{ $qty }}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">
               @if((float)($s->quantity ?? 0) <= 0)
                 📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>
               @else
@@ -2397,21 +2445,21 @@ function adminUpdateRate(productId, stage, grade, currentRate, name) {
 function adminSetLimit(productId, stage, grade, currentLimit, productName = '') {
   if (window.isReadOnly) { Swal.fire('Notice', 'You have view-only access.', 'info'); return; }
   const stageLabel = { RAW: '🌿 Raw', SEMI: '⚗️ Semi-Finished', FINISHED: '✅ FG', PACKAGING: '📦 Packaging' }[stage] || stage;
-  const isDefGrade = !grade || ['NONE', 'N/A', 'NA', 'N / A'].includes(grade.trim().toUpperCase());
-  const displayGrade = !isDefGrade ? ` &nbsp;·&nbsp; Grade: <strong style="color:#333;">${grade}</strong>` : '';
+  const isDefGrade = !grade || ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'].includes(String(grade).trim().toUpperCase());
+  const displayGrade = !isDefGrade ? ` &nbsp;·&nbsp; Grade: <strong style="color:#333;">${escapeHtml(grade)}</strong>` : '';
 
   Swal.fire({
     title: 'Set Alert Limit',
     html: `
       <div style="text-align:left; font-size:0.9rem; margin-bottom:1rem; color:#6b7280;">
-        <strong style="color:var(--primary); font-size:1.05rem;">${productName} (${stage})</strong><br>
+        <strong style="color:var(--primary); font-size:1.05rem;">${escapeHtml(productName)} (${escapeHtml(stage)})</strong><br>
         <span style="font-size:0.85rem;">${stageLabel}${displayGrade}</span>
       </div>
 
       <label style="display:block;text-align:left;font-size:0.82rem;font-weight:600;color:#6b7280;margin-bottom:0.35rem;">
         Alert Limit (kg)
       </label>
-      <input id="swal-limit-qty" type="number" min="0" step="0.01" value="${currentLimit}" style="
+      <input id="swal-limit-qty" type="number" min="0" step="0.01" value="${escapeHtml(currentLimit)}" style="
         width:100%; padding:0.65rem 0.8rem; border-radius:8px;
         background:#fff; border:1px solid #d1d5db; color:#333;
         font-size:1rem; margin-bottom:1rem; outline:none; box-sizing:border-box;
@@ -2583,11 +2631,33 @@ function updateStockTables(stockData) {
   const totalProductsEl = document.getElementById('total-products-count');
   if (totalProductsEl) totalProductsEl.textContent = stockData.length;
 
+  let totalLowCount = 0;
+  const lowStageMap = {
+    'RAW': { banner: 'raw-low-alert-banner', text: 'raw-low-count-text' },
+    'SEMI': { banner: 'semi-low-alert-banner', text: 'semi-low-count-text' },
+    'FINISHED': { banner: 'finished-low-alert-banner', text: 'finished-low-count-text' },
+    'PACKAGING': { banner: 'packaging-low-alert-banner', text: 'packaging-low-count-text' }
+  };
+
   for (const [stage, tbodyId] of Object.entries(stages)) {
     const tbody = document.getElementById(tbodyId);
-    if (!tbody) continue;
-
     const items = grouped[stage];
+    const stageLowCount = items.filter(s => {
+      const lim = (s.alert_limit !== null && s.alert_limit !== undefined) ? (parseFloat(s.alert_limit) || 0) : (parseFloat(s.threshold) || 0);
+      const q = parseFloat(s.quantity) || 0;
+      return lim > 0 && q <= lim;
+    }).length;
+    if (tbody) totalLowCount += stageLowCount;
+
+    const bannerCfg = lowStageMap[stage];
+    if (bannerCfg) {
+      const bannerEl = document.getElementById(bannerCfg.banner);
+      const textEl = document.getElementById(bannerCfg.text);
+      if (textEl) textEl.textContent = stageLowCount;
+      if (bannerEl) bannerEl.style.display = stageLowCount > 0 ? 'inline-flex' : 'none';
+    }
+
+    if (!tbody) continue;
     
     // Sort items alphabetically A to Z by product name then grade
     items.sort((a, b) => {
@@ -2603,12 +2673,12 @@ function updateStockTables(stockData) {
 
     let html = '';
     items.forEach(s => {
-      const limit = parseFloat(s.alert_limit) || 0;
-      const qty = parseFloat(s.quantity);
+      const limit = (s.alert_limit !== null && s.alert_limit !== undefined) ? (parseFloat(s.alert_limit) || 0) : (parseFloat(s.threshold) || 0);
+      const qty = parseFloat(s.quantity) || 0;
       const hasQty = qty > 0;
       const isLow = limit > 0 && qty <= limit;
-      const rowClass = (isLow && hasQty) ? 'low-stock-row' : '';
-      const titleAttr = (isLow && hasQty) ? `title="Low Stock! min_qty is ${limit}"` : '';
+      const rowClass = isLow ? 'low-stock-row' : '';
+      const titleAttr = isLow ? `title="Low Stock! min_qty is ${limit.toFixed(2)}"` : '';
 
       const formattedQty = qty.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
       
@@ -2616,16 +2686,21 @@ function updateStockTables(stockData) {
       if (stage === 'RAW') qtyColor = 'var(--secondary)';
       if (stage === 'SEMI') qtyColor = 'var(--warning)';
       if (stage === 'FINISHED') qtyColor = 'var(--secondary)';
+      if (stage === 'PACKAGING') qtyColor = '#0284c7';
+
+      const qtyContent = isLow
+        ? `<span class="low-qty-badge"><span>⚠</span> ${formattedQty}</span>`
+        : `<span style="color:${qtyColor};">${formattedQty}</span>`;
 
       html += `
         <tr class="${rowClass}" ${titleAttr}>
           <td>
             <div style="font-weight:normal; color:var(--text-color);" title="${escapeHtml(s.name)}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(s.grade.trim().toUpperCase())) ? '_' + escapeHtml(s.grade) : ''} (${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})">
-              @php @endphp${s.name}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(s.grade.trim().toUpperCase())) ? '_<strong>' + escapeHtml(s.grade) + '</strong>' : ''} <span style="font-weight:bold;">(${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})</span>
+              ${escapeHtml(s.name)}${(s.grade && !['NONE', 'N/A', 'NA', 'N / A'].includes(s.grade.trim().toUpperCase())) ? '_<strong>' + escapeHtml(s.grade) + '</strong>' : ''} <span style="font-weight:bold;">(${s.stage === 'FINISHED' || s.stage === 'FG' ? 'FG' : (s.stage === 'PACKAGING' || s.stage === 'PKG' ? 'PM' : s.stage)})</span>
             </div>
           </td>
-          <td style="font-weight:bold; color:${qtyColor};">${formattedQty}</td>
-          <td>${s.unit || ''}</td>
+          <td style="font-weight:bold;">${qtyContent}</td>
+          <td>${escapeHtml(s.unit || '')}</td>
           <td style="font-weight:bold;">
             ₹${window.number_format(s.rate ?? 0, 2)}
             ${window.isReadOnly ? '' : `
@@ -2642,7 +2717,7 @@ function updateStockTables(stockData) {
             </button>
             `}
           </td>
-          <td class="location-col" data-product="${s.productId}" data-grade="${s.grade}" data-stage="${stage}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">${(parseFloat(s.quantity) <= 0) ? '📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>' : '📍 View Locations'}</td>
+          <td class="location-col" data-product="${s.productId}" data-grade="${escapeHtml(s.grade)}" data-stage="${stage}" data-qty="${qty}" style="cursor:pointer; text-decoration:underline; color:var(--primary-light);" onclick="showLocationBreakdown(this)">${(parseFloat(s.quantity) <= 0) ? '📍 <span style="font-size:0.75rem; color:#6b7280;">Not Set</span>' : '📍 View Locations'}</td>
           <td>
             ${window.isReadOnly ? '<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">View Only</span>' : `
             <div style="display:flex; align-items:center; gap:0.4rem;">
@@ -2665,6 +2740,11 @@ function updateStockTables(stockData) {
       `;
     });
     tbody.innerHTML = html;
+  }
+  const lowBadgeCountEl = document.getElementById('stock-low-badge-count');
+  if (lowBadgeCountEl) {
+    lowBadgeCountEl.textContent = totalLowCount;
+    lowBadgeCountEl.style.display = totalLowCount > 0 ? 'inline-flex' : 'none';
   }
   updateAllLocationLabels();
   if (lowStockOnlyActive) {
