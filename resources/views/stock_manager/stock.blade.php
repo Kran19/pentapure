@@ -804,6 +804,27 @@ let adminCurrentStock = @json($pageData['allStock']);
 const adminStockLogsByKey = @json($pageData['stockLogsByKey']);
 let locationMappings = @json($pageData['locationMappings'] ?? (object)[]);
 
+function buildLiveStockRenderSignature(stockList, mappings) {
+  const itemsPart = (Array.isArray(stockList) ? stockList : []).map(s => [
+    s.productId ?? s.product_id ?? '',
+    s.stage ?? '',
+    s.grade ?? '',
+    s.name ?? '',
+    s.unit ?? '',
+    Number(s.quantity || 0).toFixed(4),
+    Number(s.rate || 0).toFixed(2),
+    Number((s.alert_limit !== null && s.alert_limit !== undefined) ? s.alert_limit : (s.threshold || 0)).toFixed(3),
+  ].join('|')).join(';');
+  const mapObj = mappings && typeof mappings === 'object' ? mappings : {};
+  const mapPart = Object.keys(mapObj).sort().map(k => {
+    const locs = mapObj[k] && typeof mapObj[k] === 'object' ? mapObj[k] : {};
+    const vals = Object.keys(locs).sort().map(lk => `${lk}:${Number(locs[lk] || 0).toFixed(4)}`).join(',');
+    return `${k}=${vals}`;
+  }).join(';');
+  return itemsPart + '||' + mapPart;
+}
+let lastLiveStockSignature = buildLiveStockRenderSignature(adminCurrentStock, locationMappings);
+
 window.isStockItemAlreadyExists = function(productId, stage, grade) {
   const normStage = (stage === 'FG' ? 'FINISHED' : (stage === 'PKG' || stage === 'PM' ? 'PACKAGING' : stage));
   const normGrade = (!grade || ['NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL'].includes(String(grade).trim().toUpperCase())) ? 'NONE' : String(grade).trim().toUpperCase();
@@ -1611,8 +1632,11 @@ function fetchLiveStock(isManual = false) {
         locationMappings = data.locationMappings;
       }
       adminCurrentStock = data.data;
-      updateStockTables(data.data);
-      updateAllLocationLabels();
+      const nextSignature = buildLiveStockRenderSignature(data.data, locationMappings);
+      if (isManual || nextSignature !== lastLiveStockSignature) {
+        lastLiveStockSignature = nextSignature;
+        updateStockTables(data.data);
+      }
 
       if (indicator) {
         const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -1652,6 +1676,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function updateStockTables(stockData) {
+  const mainContentEl = document.querySelector('.main-content');
+  const prevMainScrollTop = mainContentEl ? mainContentEl.scrollTop : 0;
+  const prevWindowX = window.scrollX;
+  const prevWindowY = window.scrollY;
+  const containerScrolls = Array.from(document.querySelectorAll('.table-container')).map(el => ({ el, left: el.scrollLeft }));
+
   const stages = { 'RAW': 'raw-stock-tbody', 'SEMI': 'semi-stock-tbody', 'FINISHED': 'finished-stock-tbody', 'PACKAGING': 'packaging-stock-tbody' };
   
   // Group data by stage
@@ -1743,6 +1773,15 @@ function updateStockTables(stockData) {
   }
   if (window.TableFilterManager && typeof window.TableFilterManager.refresh === 'function') {
     window.TableFilterManager.refresh(document, false);
+  }
+  containerScrolls.forEach(({ el, left }) => {
+    if (el && el.scrollLeft !== left) el.scrollLeft = left;
+  });
+  if (mainContentEl && mainContentEl.scrollTop !== prevMainScrollTop) {
+    mainContentEl.scrollTop = prevMainScrollTop;
+  }
+  if (window.scrollX !== prevWindowX || window.scrollY !== prevWindowY) {
+    window.scrollTo(prevWindowX, prevWindowY);
   }
 }
 

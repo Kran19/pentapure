@@ -122,6 +122,8 @@ class AdminStockAlphabeticalOrderTest extends TestCase
         $this->assertStringContainsString('window.TableSorterManager.reapply(document);', $content);
         $this->assertStringContainsString('window.TableFilterManager.refresh(document, false);', $content);
         $this->assertStringContainsString('applyStockRowFilters(false, true);', $content);
+        $this->assertStringContainsString('buildLiveStockRenderSignature', $content);
+        $this->assertStringContainsString('lastLiveStockSignature', $content);
 
         // Now add a new product via storeProduct (e.g. BANANA POWDER)
         $newProdResponse = $this->withSession([
