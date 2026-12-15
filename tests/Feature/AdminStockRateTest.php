@@ -5,8 +5,11 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\StockLimit;
+use App\Models\StockRateHistory;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\View;
 use Tests\TestCase;
 
 class AdminStockRateTest extends TestCase
@@ -212,5 +215,170 @@ class AdminStockRateTest extends TestCase
 
         $response->assertStatus(200);
         $this->assertEquals(450.00, (float)$this->product->fresh()->rate);
+    }
+
+    public function test_previous_date_export_shows_previous_rate_after_today_stage_rate_change(): void
+    {
+        $location = \App\Models\Location::create(['name' => 'Main Warehouse']);
+        $yesterday = now()->subDay();
+        $yesterdayDate = $yesterday->toDateString();
+
+        // Product created yesterday with base rate 8.00 and existing stage rate 8.00 + 10 KG stock from yesterday
+        $prod = Product::create([
+            'name' => 'HISTORICAL RATE POWDER',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'rate' => 8.00,
+            'is_active' => true,
+        ]);
+        $prod->created_at = $yesterday->copy()->subDay();
+        $prod->save();
+
+        $limit = StockLimit::create([
+            'product_id' => $prod->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'alert_limit' => 0,
+            'rate' => 8.00,
+        ]);
+        $limit->created_at = $yesterday->copy()->subDay();
+        $limit->save();
+
+        Stock::create([
+            'user_id' => $this->adminUser->id,
+            'location_id' => $location->id,
+            'product_id' => $prod->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 10,
+            'transaction_type' => 'IN',
+            'date' => $yesterday,
+        ]);
+
+        $session = ['auth_user' => [
+            'id' => $this->adminUser->id,
+            'name' => $this->adminUser->name,
+            'role' => 'ADMIN',
+        ]];
+
+        // Today, Admin changes rate to 10.00 Rs
+        $this->withSession($session)->postJson('/admin/stock/rate', [
+            'product_id' => $prod->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'rate' => 10.00,
+        ])->assertStatus(200);
+
+        // 1. Live / Today CSV must show 10 Rs and valuation 100
+        $liveCsv = $this->withSession($session)
+            ->get('/admin/stock/csv?stages=RAW')
+            ->assertStatus(200)
+            ->streamedContent();
+        $this->assertStringContainsString('HISTORICAL RATE POWDER', $liveCsv);
+        $this->assertStringContainsString(',10,KG,10,100', $liveCsv);
+
+        // 2. Yesterday CSV must show PREVIOUS rate (8 Rs) and PREVIOUS valuation (80)
+        $prevCsv = $this->withSession($session)
+            ->get('/admin/stock/csv?stages=RAW&date=' . $yesterdayDate)
+            ->assertStatus(200)
+            ->streamedContent();
+        $this->assertStringContainsString('HISTORICAL RATE POWDER', $prevCsv);
+        $this->assertStringContainsString(',10,KG,8,80', $prevCsv);
+        $this->assertStringNotContainsString(',10,KG,10,100', $prevCsv);
+
+        // 3. Yesterday PDF must also show 8.00 rate and Rs. 80.00 valuation (not 10.00 / 100.00)
+        $capturedPdfViewData = null;
+        View::composer('pdf.live-stock', function ($view) use (&$capturedPdfViewData) {
+            $capturedPdfViewData = $view->getData();
+        });
+
+        $prevPdf = $this->withSession($session)->post('/admin/stock/pdf', [
+            'stages' => ['RAW'],
+            'date' => $yesterdayDate,
+        ])->assertStatus(200);
+        $this->assertStringContainsString('%PDF', $prevPdf->getContent());
+        $this->assertNotNull($capturedPdfViewData);
+        $this->assertEquals(80.00, round((float) $capturedPdfViewData['totalValuation'], 2));
+        $pdfItem = collect($capturedPdfViewData['items'])->firstWhere('productId', $prod->id);
+        $this->assertNotNull($pdfItem);
+        $this->assertEquals(8.00, (float) $pdfItem['rate']);
+        $this->assertEquals(80.00, (float) $pdfItem['amount']);
+    }
+
+    public function test_previous_date_export_shows_previous_rate_across_base_product_updates_and_new_stage_overrides(): void
+    {
+        $location = \App\Models\Location::create(['name' => 'Main Warehouse']);
+        $threeDaysAgo = now()->subDays(3);
+        $twoDaysAgo = now()->subDays(2);
+        $yesterday = now()->subDay();
+
+        $session = ['auth_user' => [
+            'id' => $this->adminUser->id,
+            'name' => $this->adminUser->name,
+            'role' => 'ADMIN',
+        ]];
+
+        // Product created 3 days ago via storeProduct with initial rate 8.00
+        $createRes = $this->withSession($session)->postJson('/admin/products', [
+            'name' => 'BASE HISTORY POWDER',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'rate' => 8.00,
+        ])->assertStatus(200);
+        $prodId = (int) $createRes->json('product.id');
+
+        // Backdate initial creation rate snapshot to 3 days ago + add stock 3 days ago
+        StockRateHistory::where('product_id', $prodId)->update(['effective_at' => $threeDaysAgo]);
+        Stock::create([
+            'user_id' => $this->adminUser->id,
+            'location_id' => $location->id,
+            'product_id' => $prodId,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 5,
+            'transaction_type' => 'IN',
+            'date' => $threeDaysAgo,
+        ]);
+
+        // Update base product rate to 12.00 yesterday via product edit form
+        $this->withSession($session)->postJson('/admin/products', [
+            'product_id' => $prodId,
+            'name' => 'BASE HISTORY POWDER',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'rate' => 12.00,
+        ])->assertStatus(200);
+        StockRateHistory::where('product_id', $prodId)
+            ->where('rate', 12.00)
+            ->update(['effective_at' => $yesterday]);
+
+        // Today, create a brand-new stage override rate = 20.00 (no prior stage override existed before today!)
+        $this->withSession($session)->postJson('/admin/stock/rate', [
+            'product_id' => $prodId,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'rate' => 20.00,
+        ])->assertStatus(200);
+
+        // Two days ago -> base rate was 8.00 (qty 5 * 8 = 40)
+        $csvTwoDaysAgo = $this->withSession($session)
+            ->get('/admin/stock/csv?stages=RAW&date=' . $twoDaysAgo->toDateString())
+            ->assertStatus(200)
+            ->streamedContent();
+        $this->assertStringContainsString(',5,KG,8,40', $csvTwoDaysAgo);
+
+        // Yesterday -> base rate was 12.00 (qty 5 * 12 = 60), NOT today's new 20.00 override
+        $csvYesterday = $this->withSession($session)
+            ->get('/admin/stock/csv?stages=RAW&date=' . $yesterday->toDateString())
+            ->assertStatus(200)
+            ->streamedContent();
+        $this->assertStringContainsString(',5,KG,12,60', $csvYesterday);
+
+        // Live -> shows today's 20.00 override (qty 5 * 20 = 100)
+        $csvLive = $this->withSession($session)
+            ->get('/admin/stock/csv?stages=RAW')
+            ->assertStatus(200)
+            ->streamedContent();
+        $this->assertStringContainsString(',5,KG,20,100', $csvLive);
     }
 }

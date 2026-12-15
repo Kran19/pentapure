@@ -828,6 +828,7 @@ class AdminController extends Controller
             if ($request->filled('product_id')) {
                 $product = Product::findOrFail($request->product_id);
                 $oldType = $product->type;
+                $oldBaseRate = (float) ($product->rate ?? 0);
                 try {
                     $product->update($data);
                 } catch (\Throwable $saveEx) {
@@ -841,6 +842,15 @@ class AdminController extends Controller
                         throw $saveEx;
                     }
                 }
+
+                \App\Models\StockRateHistory::recordChange(
+                    (int) $product->id,
+                    null,
+                    null,
+                    (float) ($product->rate ?? 0),
+                    $oldBaseRate,
+                    'product_update'
+                );
 
                 if (is_array($grades)) {
                     // Prevent unselecting grades that currently have stock (> 0)
@@ -907,6 +917,14 @@ class AdminController extends Controller
                 if (is_array($grades) && !empty($grades)) {
                     $product->grades()->sync($grades);
                 }
+                \App\Models\StockRateHistory::recordChange(
+                    (int) $product->id,
+                    null,
+                    null,
+                    (float) ($product->rate ?? 0),
+                    (float) ($product->rate ?? 0),
+                    'product_create'
+                );
                 $msg = 'Product created successfully!';
             }
 
@@ -1049,7 +1067,10 @@ class AdminController extends Controller
             ], 422);
         }
 
-        // Clean up stock limits, old stock ledger records, detached grades, and delete product
+        // Clean up stock limits, rate histories, old stock ledger records, detached grades, and delete product
+        if (Schema::hasTable('stock_rate_histories')) {
+            \App\Models\StockRateHistory::where('product_id', $product->id)->delete();
+        }
         \App\Models\StockLimit::where('product_id', $product->id)->delete();
         \App\Models\Stock::where('product_id', $product->id)->delete();
         $product->grades()->detach();
@@ -1207,6 +1228,11 @@ class AdminController extends Controller
                         }
                     }
 
+                    // Reassign rate history records before deleting duplicate product
+                    if (Schema::hasTable('stock_rate_histories')) {
+                        DB::table('stock_rate_histories')->where('product_id', $extra->id)->update(['product_id' => $primary->id]);
+                    }
+
                     // Delete pivot & limits for extra
                     DB::table('grade_product')->where('product_id', $extra->id)->delete();
                     DB::table('stock_limits')->where('product_id', $extra->id)->delete();
@@ -1337,6 +1363,34 @@ class AdminController extends Controller
             }
         }
 
+        $cutoffStr = null;
+        $hasRateHistory = false;
+        $rateHistoryByProduct = [];
+        $rateHistoryByStage = [];
+        if ($date) {
+            $normalizedDate = Carbon::parse($date)->format('Y-m-d');
+            $cutoffStr = $normalizedDate . ' 23:59:59';
+            $hasRateHistory = Schema::hasTable('stock_rate_histories');
+            if ($hasRateHistory && !empty($stockAggMap)) {
+                $productIdsForRates = array_values(array_unique(array_column($stockAggMap, 'product_id')));
+                $historyRows = DB::table('stock_rate_histories')
+                    ->whereIn('product_id', $productIdsForRates)
+                    ->orderBy('effective_at', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->get();
+
+                foreach ($historyRows as $hr) {
+                    $normHrStage = \App\Models\StockRateHistory::normalizeStage($hr->stage);
+                    if ($normHrStage === null) {
+                        $rateHistoryByProduct[$hr->product_id][] = $hr;
+                    } else {
+                        $normHrGrade = \App\Models\StockRateHistory::normalizeGrade($hr->grade);
+                        $rateHistoryByStage["{$hr->product_id}_{$normHrStage}_{$normHrGrade}"][] = $hr;
+                    }
+                }
+            }
+        }
+
         $allStock = collect();
         $dedupByKey = [];
 
@@ -1347,8 +1401,31 @@ class AdminController extends Controller
             }
 
             $lim = $limitsMap[$key] ?? null;
-            $limitRate = $hasLimitRate && $lim ? (float)($lim->rate ?? 0) : 0;
-            $rate = $limitRate > 0 ? $limitRate : (float)($product->rate ?? 0);
+            if ($cutoffStr !== null && $hasRateHistory) {
+                $prodId = $agg['product_id'];
+                $stageKey = "{$prodId}_{$agg['stage']}_{$agg['grade']}";
+                $stageRows = $rateHistoryByStage[$stageKey] ?? [];
+                $prodRows = $rateHistoryByProduct[$prodId] ?? [];
+
+                if (!empty($stageRows)) {
+                    $resolvedLimitRate = \App\Models\StockRateHistory::resolveRateAtCutoff($stageRows, $cutoffStr);
+                    $limitRate = $resolvedLimitRate !== null ? $resolvedLimitRate : 0.0;
+                } else {
+                    $limitRate = $hasLimitRate && $lim ? (float) ($lim->rate ?? 0) : 0.0;
+                }
+
+                if (!empty($prodRows)) {
+                    $resolvedProdRate = \App\Models\StockRateHistory::resolveRateAtCutoff($prodRows, $cutoffStr);
+                    $baseProductRate = $resolvedProdRate !== null ? $resolvedProdRate : (float) ($product->rate ?? 0);
+                } else {
+                    $baseProductRate = (float) ($product->rate ?? 0);
+                }
+
+                $rate = $limitRate > 0 ? $limitRate : $baseProductRate;
+            } else {
+                $limitRate = $hasLimitRate && $lim ? (float)($lim->rate ?? 0) : 0;
+                $rate = $limitRate > 0 ? $limitRate : (float)($product->rate ?? 0);
+            }
 
             $alertLim = $lim ? (float)($lim->alert_limit ?? 0) : 0;
             $thresh = (float)($product->threshold ?? 0);
@@ -2018,6 +2095,8 @@ class AdminController extends Controller
         $rawGrade = strtoupper(trim((string) ($request->input('grade') ?? '')));
         $grade = in_array($rawGrade, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'], true) ? 'NONE' : $rawGrade;
 
+        $newRate = (float) $request->rate;
+
         if ($stage && $this->hasStockLimitsRateColumn()) {
             $product = \App\Models\Product::findOrFail($request->product_id);
             $limit = \App\Models\StockLimit::firstOrNew([
@@ -2025,15 +2104,37 @@ class AdminController extends Controller
                 'stage' => $stage,
                 'grade' => $grade,
             ]);
+            $prevLimitRate = ($limit->exists && $limit->rate !== null && (float) $limit->rate > 0)
+                ? (float) $limit->rate
+                : null;
             if (!$limit->exists && $limit->alert_limit === null) {
                 $limit->alert_limit = (float) ($product->threshold ?? 0);
             }
-            $limit->rate = $request->rate;
+            $limit->rate = $newRate;
             $limit->save();
+
+            \App\Models\StockRateHistory::recordChange(
+                (int) $product->id,
+                $stage,
+                $grade,
+                $newRate,
+                $prevLimitRate,
+                'rate_update'
+            );
         } else {
             $product = \App\Models\Product::findOrFail($request->product_id);
-            $product->rate = $request->rate;
+            $prevBaseRate = (float) ($product->rate ?? 0);
+            $product->rate = $newRate;
             $product->save();
+
+            \App\Models\StockRateHistory::recordChange(
+                (int) $product->id,
+                null,
+                null,
+                $newRate,
+                $prevBaseRate,
+                'rate_update'
+            );
         }
 
         return response()->json(['success' => true, 'message' => 'Rate updated successfully!']);
@@ -2962,16 +3063,45 @@ class AdminController extends Controller
                         $limitData['rate'] = $item['rate'];
                     }
                     if (!empty($limitData)) {
+                        $existingLimit = \App\Models\StockLimit::where([
+                            'product_id' => $productId,
+                            'stage' => $stage,
+                            'grade' => $grade,
+                        ])->first();
+                        $prevLimitRate = ($existingLimit && $existingLimit->rate !== null && (float) $existingLimit->rate > 0)
+                            ? (float) $existingLimit->rate
+                            : null;
+
                         \App\Models\StockLimit::updateOrCreate(
                             ['product_id' => $productId, 'stage' => $stage, 'grade' => $grade],
                             $limitData
                         );
+
+                        if (isset($limitData['rate'])) {
+                            \App\Models\StockRateHistory::recordChange(
+                                (int) $productId,
+                                $stage,
+                                $grade,
+                                (float) $limitData['rate'],
+                                $prevLimitRate,
+                                'bulk_add'
+                            );
+                        }
                     }
 
                     if (isset($item['rate']) && $item['rate'] > 0) {
                         $product = Product::find($productId);
                         if ($product && empty($product->rate)) {
+                            $oldBase = (float) ($product->rate ?? 0);
                             $product->update(['rate' => $item['rate']]);
+                            \App\Models\StockRateHistory::recordChange(
+                                (int) $product->id,
+                                null,
+                                null,
+                                (float) $item['rate'],
+                                $oldBase,
+                                'bulk_add'
+                            );
                         }
                     }
 
