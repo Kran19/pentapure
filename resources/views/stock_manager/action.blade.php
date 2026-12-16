@@ -16,9 +16,10 @@
       $gradesList = $p->grades
           ->filter(fn($g) => $g->is_active ?? true)
           ->pluck('name')
-          ->map(fn($g) => trim((string) $g))
-          ->reject($isDefaultGrade)
+          ->map(fn($g) => $isDefaultGrade($g) ? 'N/A' : trim((string) $g))
+          ->filter(fn($g) => $g !== '')
           ->unique(fn($g) => strtoupper($g))
+          ->sortBy(fn($g) => $g === 'N/A' ? 0 : 1)
           ->values()
           ->toArray();
 
@@ -474,12 +475,22 @@ function populateSmGradeSelect(grades) {
   const gradeSelect = document.getElementById('sm-grade');
   if (!gradeSelect) return;
 
-  const realGrades = (Array.isArray(grades) ? grades : [])
-    .map(g => String(g ?? '').trim())
-    .filter(g => !isDefaultGradeName(g));
+  const seen = new Set();
+  const options = [];
+  (Array.isArray(grades) ? grades : []).forEach(rawG => {
+    const g = String(rawG ?? '').trim();
+    if (!g) return;
+    const isDef = isDefaultGradeName(g);
+    const val = isDef ? 'NONE' : g;
+    const label = isDef ? 'N/A' : g;
+    const dedupKey = val.toUpperCase();
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+    options.push({ val, label });
+  });
 
-  if (realGrades.length > 0) {
-    gradeSelect.innerHTML = realGrades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+  if (options.length > 0) {
+    gradeSelect.innerHTML = options.map(opt => `<option value="${escapeHtml(opt.val)}">${escapeHtml(opt.label)}</option>`).join('');
   } else {
     gradeSelect.innerHTML = '<option value="NONE">N/A</option>';
   }
@@ -532,7 +543,7 @@ let lastSmProdSyncToken = '';
 function onProductChange(prodId) {
   const cleanId = String(prodId ?? '').trim();
   const p = cleanId ? allMasterProducts.find(item => String(item.id) === cleanId) : null;
-  const grades = (p && Array.isArray(p.grades) && p.grades.length > 0)
+  const grades = (p && Array.isArray(p.grades))
     ? p.grades
     : getSelectedOptionGrades(cleanId);
 

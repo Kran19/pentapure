@@ -115,8 +115,8 @@
             <td style="white-space:normal; min-width:200px;">
                 @if(!empty($p['gradeNames']))
                   @foreach($p['gradeNames'] as $gn)
-                      @if(in_array(strtoupper(trim($gn)), ['NONE', 'N/A', 'NA', 'N / A'], true)) @continue @endif
-                      <span style="font-size:0.75rem; background:var(--bg-hover); color:var(--primary-light); padding:4px 8px; border-radius:6px; margin:2px; display:inline-block; border:1px solid var(--primary-light); font-weight:600;">{{ $gn }}</span>
+                      @php $dispGn = strtoupper(trim((string) $gn)) === 'NONE' ? 'N/A' : trim((string) $gn); @endphp
+                      <span style="font-size:0.75rem; background:var(--bg-hover); color:var(--primary-light); padding:4px 8px; border-radius:6px; margin:2px; display:inline-block; border:1px solid var(--primary-light); font-weight:600;">{{ $dispGn }}</span>
                   @endforeach
                 @endif
             </td>
@@ -194,8 +194,8 @@
             <td style="white-space:normal; min-width:200px;">
                 @if(!empty($p['gradeNames']))
                   @foreach($p['gradeNames'] as $gn)
-                      @if(in_array(strtoupper(trim($gn)), ['NONE', 'N/A', 'NA', 'N / A'], true)) @continue @endif
-                      <span style="font-size:0.75rem; background:var(--bg-hover); color:var(--warning); padding:4px 8px; border-radius:6px; margin:2px; display:inline-block; border:1px solid var(--warning); font-weight:600;">{{ $gn }}</span>
+                      @php $dispGn = strtoupper(trim((string) $gn)) === 'NONE' ? 'N/A' : trim((string) $gn); @endphp
+                      <span style="font-size:0.75rem; background:var(--bg-hover); color:var(--warning); padding:4px 8px; border-radius:6px; margin:2px; display:inline-block; border:1px solid var(--warning); font-weight:600;">{{ $dispGn }}</span>
                   @endforeach
                 @endif
             </td>
@@ -273,8 +273,8 @@
             <td style="white-space:normal; min-width:200px;">
                 @if(!empty($p['gradeNames']))
                   @foreach($p['gradeNames'] as $gn)
-                      @if(in_array(strtoupper(trim($gn)), ['NONE', 'N/A', 'NA', 'N / A'], true)) @continue @endif
-                      <span style="font-size:0.75rem; background:var(--bg-hover); color:var(--secondary); padding:4px 8px; border-radius:6px; margin:2px; display:inline-block; border:1px solid var(--secondary); font-weight:600;">{{ $gn }}</span>
+                      @php $dispGn = strtoupper(trim((string) $gn)) === 'NONE' ? 'N/A' : trim((string) $gn); @endphp
+                      <span style="font-size:0.75rem; background:var(--bg-hover); color:var(--secondary); padding:4px 8px; border-radius:6px; margin:2px; display:inline-block; border:1px solid var(--secondary); font-weight:600;">{{ $dispGn }}</span>
                   @endforeach
                 @endif
             </td>
@@ -361,8 +361,8 @@
             <td style="white-space:normal; min-width:200px;">
                 @if(!empty($p['gradeNames']))
                   @foreach($p['gradeNames'] as $gn)
-                      @if(in_array(strtoupper(trim($gn)), ['NONE', 'N/A', 'NA', 'N / A'], true)) @continue @endif
-                      <span style="font-size:0.75rem; background:var(--bg-hover); color:#0284c7; padding:4px 8px; border-radius:6px; margin:2px; display:inline-block; border:1px solid #0284c7; font-weight:600;">{{ $gn }}</span>
+                      @php $dispGn = strtoupper(trim((string) $gn)) === 'NONE' ? 'N/A' : trim((string) $gn); @endphp
+                      <span style="font-size:0.75rem; background:var(--bg-hover); color:#0284c7; padding:4px 8px; border-radius:6px; margin:2px; display:inline-block; border:1px solid #0284c7; font-weight:600;">{{ $dispGn }}</span>
                   @endforeach
                 @endif
             </td>

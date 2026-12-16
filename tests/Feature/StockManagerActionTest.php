@@ -470,7 +470,16 @@ class StockManagerActionTest extends TestCase
             'is_active' => true,
         ]);
 
-        // 3. Product with only N/A attached
+        // 3. Product with only real created grades (no N/A)
+        $onlyNamedGrades = Product::create([
+            'name' => 'CARROT POWDER ONLY NAMED',
+            'type' => 'FINISHED',
+            'unit' => 'KG',
+            'is_active' => true,
+        ]);
+        $onlyNamedGrades->grades()->attach([$grade80->id, $grade60->id]);
+
+        // 4. Product with only N/A attached
         $onlyNa = Product::create([
             'name' => 'GINGER POWDER ONLY NA',
             'type' => 'RAW',
@@ -495,18 +504,44 @@ class StockManagerActionTest extends TestCase
         $masterProducts = collect(json_decode($matches[1], true));
 
         $prodWithGrades = $masterProducts->firstWhere('id', $withGrades->id);
+        $prodOnlyNamed = $masterProducts->firstWhere('id', $onlyNamedGrades->id);
         $prodWithoutGrades = $masterProducts->firstWhere('id', $withoutGrades->id);
         $prodOnlyNa = $masterProducts->firstWhere('id', $onlyNa->id);
 
         $this->assertNotNull($prodWithGrades);
-        $this->assertSame(['80 MESH', '60 MESH'], $prodWithGrades['grades']);
+        $this->assertSame(['N/A', '80 MESH', '60 MESH'], $prodWithGrades['grades']);
         $this->assertNotContains($gradeOther->name, $prodWithGrades['grades']);
+
+        $this->assertNotNull($prodOnlyNamed);
+        $this->assertSame(['80 MESH', '60 MESH'], $prodOnlyNamed['grades']);
 
         $this->assertNotNull($prodWithoutGrades);
         $this->assertSame([], $prodWithoutGrades['grades']);
 
         $this->assertNotNull($prodOnlyNa);
-        $this->assertSame([], $prodOnlyNa['grades']);
+        $this->assertSame(['N/A'], $prodOnlyNa['grades']);
+
+        // Admin Products page also shows N/A badge when N/A is assigned alongside other grades
+        $admin = User::create([
+            'name' => 'Admin Grade Viewer',
+            'username' => 'admin_gv_' . uniqid(),
+            'phone' => '+91 9898' . random_int(100000, 999999),
+            'password' => bcrypt('password123'),
+            'role' => 'ADMIN',
+            'status' => 'ACTIVE',
+        ]);
+        $prodHtml = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/products')
+            ->assertStatus(200)
+            ->getContent();
+        $rowPos = strpos($prodHtml, 'TOMATO POWDER WITH GRADES');
+        $this->assertNotFalse($rowPos);
+        $rowEnd = strpos($prodHtml, '</tr>', $rowPos);
+        $this->assertNotFalse($rowEnd);
+        $rowSlice = substr($prodHtml, $rowPos, $rowEnd - $rowPos);
+        $this->assertStringContainsString('>N/A</span>', $rowSlice);
+        $this->assertStringContainsString('>80 MESH</span>', $rowSlice);
+        $this->assertStringContainsString('>60 MESH</span>', $rowSlice);
 
         // Submitting inward & outward with N/A normalizes cleanly to NONE in stocks
         $this->withSession(['auth_user' => $this->stockManager->toArray()])
