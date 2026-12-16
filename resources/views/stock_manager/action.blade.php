@@ -10,9 +10,18 @@
       ->groupBy(fn($item) => (int) (data_get($item, 'productId') ?? data_get($item, 'product_id') ?? 0))
       ->map(fn($group) => (float) $group->sum(fn($item) => (float) data_get($item, 'quantity', 0)));
 
-  $productsJson = $pageData['products']->map(function($p) use ($liveStockByProd) {
-      $gradesList = $p->grades->pluck('name')->toArray();
-      if (empty($gradesList)) $gradesList = ['NONE'];
+  $isDefaultGrade = fn($g) => in_array(strtoupper(trim((string) $g)), ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'], true);
+
+  $productsJson = $pageData['products']->map(function($p) use ($liveStockByProd, $isDefaultGrade) {
+      $gradesList = $p->grades
+          ->filter(fn($g) => $g->is_active ?? true)
+          ->pluck('name')
+          ->map(fn($g) => trim((string) $g))
+          ->reject($isDefaultGrade)
+          ->unique(fn($g) => strtoupper($g))
+          ->values()
+          ->toArray();
+
       return [
           'id' => $p->id,
           'name' => $p->name,
@@ -332,7 +341,12 @@ input[type=number].no-spinners {
             $cleanType = strtoupper(trim((string)$p->type));
             $dispType = in_array($cleanType, ['FINISHED', 'FG']) ? 'FG' : (in_array($cleanType, ['PACKAGING', 'PKG', 'PM']) ? 'PM' : $cleanType);
             $prodAvail = round((float) ($liveStockByProd[$p->id] ?? 0), 3);
-            $prodGrades = $p->grades->pluck('name')->filter(fn($g) => !in_array(strtoupper(trim((string)$g)), ['', 'NONE', 'N/A', 'NA', 'N / A'], true))->implode(', ');
+            $prodGrades = $p->grades
+                ->filter(fn($g) => $g->is_active ?? true)
+                ->pluck('name')
+                ->reject($isDefaultGrade)
+                ->unique(fn($g) => strtoupper(trim((string) $g)))
+                ->implode(', ');
           @endphp
           <option value="{{ $p->id }}" data-name="{{ $p->name }}" data-type="{{ $p->type }}" data-stage="{{ $dispType }}" data-unit="{{ $p->unit ?? 'kg' }}" data-avail="{{ $prodAvail }}" data-grades="{{ $prodGrades }}">{{ $p->name }} ({{ $dispType }})</option>
         @endforeach
@@ -343,8 +357,7 @@ input[type=number].no-spinners {
     <div class="form-group" style="margin-bottom:1.2rem;">
       <label>Grade *</label>
       <select id="sm-grade" name="grade" onchange="onGradeChange(this.value)" style="padding:0.75rem; width:100%; font-weight:600; cursor:pointer;">
-        <option value="ALL">ALL GRADES</option>
-        <option value="NONE">NONE</option>
+        <option value="NONE">N/A</option>
       </select>
     </div>
 
@@ -453,6 +466,25 @@ function getShortStageLabel(prodType) {
   return t || 'RAW';
 }
 
+function isDefaultGradeName(g) {
+  return ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'].includes(String(g ?? '').trim().toUpperCase());
+}
+
+function populateSmGradeSelect(grades) {
+  const gradeSelect = document.getElementById('sm-grade');
+  if (!gradeSelect) return;
+
+  const realGrades = (Array.isArray(grades) ? grades : [])
+    .map(g => String(g ?? '').trim())
+    .filter(g => !isDefaultGradeName(g));
+
+  if (realGrades.length > 0) {
+    gradeSelect.innerHTML = realGrades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+  } else {
+    gradeSelect.innerHTML = '<option value="NONE">N/A</option>';
+  }
+}
+
 function onStageChange(stage) {
   const prodSelect = document.getElementById('sm-prod-id');
   const currentVal = prodSelect.value;
@@ -465,7 +497,7 @@ function onStageChange(stage) {
   allMasterProducts.forEach(p => {
     if (matchesStageFilter(p.type, stage)) {
       const dispType = getShortStageLabel(p.type);
-      const nonDefGrades = (p.grades || []).filter(g => !['', 'NONE', 'N/A', 'NA', 'N / A'].includes(String(g).trim().toUpperCase()));
+      const nonDefGrades = (p.grades || []).filter(g => !isDefaultGradeName(g));
       const avail = parseFloat(p.avail || 0);
       html += `<option value="${escapeHtml(p.id)}" data-name="${escapeHtml(p.name)}" data-type="${escapeHtml(p.type)}" data-stage="${escapeHtml(dispType)}" data-unit="${escapeHtml(p.unit || 'kg')}" data-avail="${avail}" data-grades="${escapeHtml(nonDefGrades.join(', '))}">${escapeHtml(p.name)} (${escapeHtml(dispType)})</option>`;
     }
@@ -477,7 +509,7 @@ function onStageChange(stage) {
     prodSelect.value = currentVal;
   } else {
     prodSelect.value = '';
-    document.getElementById('sm-grade').innerHTML = '<option value="ALL">ALL GRADES</option><option value="NONE">NONE</option>';
+    populateSmGradeSelect([]);
     window.selectedLocation = '';
     window.locationManuallySelected = false;
   }
@@ -488,16 +520,7 @@ function onStageChange(stage) {
 
 function onProductChange(prodId) {
   const p = allMasterProducts.find(item => item.id == prodId);
-  const gradeSelect = document.getElementById('sm-grade');
-  if (gradeSelect) {
-    if (p && p.grades && p.grades.length > 0) {
-      let opts = '<option value="ALL">ALL GRADES</option>';
-      opts += p.grades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
-      gradeSelect.innerHTML = opts;
-    } else {
-      gradeSelect.innerHTML = '<option value="ALL">ALL GRADES</option><option value="NONE">NONE</option>';
-    }
-  }
+  populateSmGradeSelect(p ? p.grades : []);
   loadSmLocations(true);
 }
 
@@ -509,7 +532,7 @@ function loadSmLocations(resetInputs = false) {
   const prodId = document.getElementById('sm-prod-id').value;
   const stageSelect = document.getElementById('sm-stage').value;
   const stage = stageSelect || 'ALL';
-  const grade = document.getElementById('sm-grade') ? document.getElementById('sm-grade').value : 'ALL';
+  const grade = document.getElementById('sm-grade') ? document.getElementById('sm-grade').value : 'NONE';
 
   if (!prodId) {
     window.currentLocBreakdown = [];

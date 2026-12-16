@@ -17,6 +17,22 @@ class StockManagerController extends Controller
         return session('auth_user') ?? ['id' => null, 'name' => 'Stock Manager', 'role' => 'STOCK_MANAGER'];
     }
 
+    private function normalizeGradeInput(?string $grade, bool $treatAllAsNull = false): ?string
+    {
+        $trimmed = trim((string) ($grade ?? ''));
+        $upper = strtoupper($trimmed);
+
+        if ($upper === 'ALL' || $upper === 'ALL GRADES') {
+            return $treatAllAsNull ? null : 'NONE';
+        }
+
+        if (in_array($upper, ['', 'NONE', 'N/A', 'NA', 'N / A', 'DEFAULT', 'NULL', '-'], true)) {
+            return 'NONE';
+        }
+
+        return $trimmed;
+    }
+
     // ── HOME: Dashboard summary ────────────────────────────────────────────
     public function home()
     {
@@ -214,7 +230,7 @@ class StockManagerController extends Controller
                     'product_id'       => $product->id,
                     'user_id'          => $user['id'],
                     'stage'            => $stage,
-                    'grade'            => (!empty($request->grade) && strtoupper($request->grade) !== 'ALL') ? $request->grade : 'NONE',
+                    'grade'            => $this->normalizeGradeInput($request->grade),
                     'location_id'      => $locationId,
                     'quantity'         => $qty,
                     'transaction_type' => 'IN',
@@ -270,7 +286,7 @@ class StockManagerController extends Controller
         $user = $this->authUser();
         $product = Product::findOrFail($request->product_id);
         $stage = ($request->stage && in_array($request->stage, ['RAW', 'SEMI', 'FINISHED', 'PACKAGING'])) ? $request->stage : ($product->type ?: 'RAW');
-        $grade = (!empty($request->grade) && strtoupper($request->grade) !== 'ALL') ? $request->grade : null;
+        $grade = $this->normalizeGradeInput($request->grade, true);
 
         $locationSplits = $request->location_splits;
         if (empty($locationSplits) && $request->quantity) {

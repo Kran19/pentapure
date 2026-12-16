@@ -445,6 +445,95 @@ class StockManagerActionTest extends TestCase
 
         $this->assertEquals(20.0, $this->product->totalAvailableStock());
     }
+
+    public function test_stock_manager_action_shows_only_created_product_grades_or_na_and_never_all_grades(): void
+    {
+        $gradeDefault = \App\Models\Grade::firstOrCreate(['name' => 'N/A']);
+        $grade80 = \App\Models\Grade::firstOrCreate(['name' => '80 MESH']);
+        $grade60 = \App\Models\Grade::firstOrCreate(['name' => '60 MESH']);
+        $gradeOther = \App\Models\Grade::firstOrCreate(['name' => 'EXTRA UNASSIGNED']);
+
+        // 1. Product with created grades (plus default N/A attached)
+        $withGrades = Product::create([
+            'name' => 'TOMATO POWDER WITH GRADES',
+            'type' => 'FINISHED',
+            'unit' => 'KG',
+            'is_active' => true,
+        ]);
+        $withGrades->grades()->attach([$gradeDefault->id, $grade80->id, $grade60->id]);
+
+        // 2. Product without any created grade
+        $withoutGrades = Product::create([
+            'name' => 'TOMATO POWDER PLAIN',
+            'type' => 'FINISHED',
+            'unit' => 'KG',
+            'is_active' => true,
+        ]);
+
+        // 3. Product with only N/A attached
+        $onlyNa = Product::create([
+            'name' => 'GINGER POWDER ONLY NA',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'is_active' => true,
+        ]);
+        $onlyNa->grades()->attach([$gradeDefault->id]);
+
+        $response = $this->withSession(['auth_user' => $this->stockManager->toArray()])
+            ->get('/stock_manager/action')
+            ->assertStatus(200);
+
+        $html = $response->getContent();
+        $this->assertStringNotContainsString('ALL GRADES', $html);
+        $this->assertStringContainsString('<option value="NONE">N/A</option>', $html);
+        $this->assertStringContainsString("gradeSelect.innerHTML = '<option value=\"NONE\">N/A</option>'", $html);
+
+        // Extract allMasterProducts JSON embedded in the page
+        $this->assertSame(1, preg_match('/const allMasterProducts = (\[.*?\]);/s', $html, $matches));
+        $masterProducts = collect(json_decode($matches[1], true));
+
+        $prodWithGrades = $masterProducts->firstWhere('id', $withGrades->id);
+        $prodWithoutGrades = $masterProducts->firstWhere('id', $withoutGrades->id);
+        $prodOnlyNa = $masterProducts->firstWhere('id', $onlyNa->id);
+
+        $this->assertNotNull($prodWithGrades);
+        $this->assertSame(['80 MESH', '60 MESH'], $prodWithGrades['grades']);
+        $this->assertNotContains($gradeOther->name, $prodWithGrades['grades']);
+
+        $this->assertNotNull($prodWithoutGrades);
+        $this->assertSame([], $prodWithoutGrades['grades']);
+
+        $this->assertNotNull($prodOnlyNa);
+        $this->assertSame([], $prodOnlyNa['grades']);
+
+        // Submitting inward & outward with N/A normalizes cleanly to NONE in stocks
+        $this->withSession(['auth_user' => $this->stockManager->toArray()])
+            ->postJson('/stock_manager/action', [
+                'product_id' => $withoutGrades->id,
+                'stage' => 'FINISHED',
+                'grade' => 'N/A',
+                'location_splits' => [['location' => $this->location->name, 'quantity' => 12.0]],
+                'notes' => 'N/A inward check',
+            ])->assertStatus(200);
+
+        $this->assertDatabaseHas('stocks', [
+            'product_id' => $withoutGrades->id,
+            'grade' => 'NONE',
+            'quantity' => 12.0,
+            'transaction_type' => 'IN',
+        ]);
+
+        $this->withSession(['auth_user' => $this->stockManager->toArray()])
+            ->postJson('/stock_manager/outward', [
+                'product_id' => $withoutGrades->id,
+                'stage' => 'FINISHED',
+                'grade' => 'N/A',
+                'location_splits' => [['location' => $this->location->name, 'quantity' => 4.0]],
+                'notes' => 'N/A outward check',
+            ])->assertStatus(200);
+
+        $this->assertEquals(8.0, $withoutGrades->totalAvailableStock());
+    }
 }
 
 
