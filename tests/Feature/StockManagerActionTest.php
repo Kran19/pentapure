@@ -487,6 +487,8 @@ class StockManagerActionTest extends TestCase
         $this->assertStringNotContainsString('ALL GRADES', $html);
         $this->assertStringContainsString('<option value="NONE">N/A</option>', $html);
         $this->assertStringContainsString("gradeSelect.innerHTML = '<option value=\"NONE\">N/A</option>'", $html);
+        $this->assertStringContainsString("select2:select.smProd select2:clear.smProd", $html);
+        $this->assertStringContainsString("onProductChange(\$(this).val() || '');", $html);
 
         // Extract allMasterProducts JSON embedded in the page
         $this->assertSame(1, preg_match('/const allMasterProducts = (\[.*?\]);/s', $html, $matches));

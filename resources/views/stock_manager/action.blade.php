@@ -507,6 +507,8 @@ function onStageChange(stage) {
   const exists = allMasterProducts.some(p => String(p.id) === String(currentVal) && matchesStageFilter(p.type, stage));
   if (exists) {
     prodSelect.value = currentVal;
+    const matchedProd = allMasterProducts.find(p => String(p.id) === String(currentVal));
+    populateSmGradeSelect(matchedProd ? matchedProd.grades : []);
   } else {
     prodSelect.value = '';
     populateSmGradeSelect([]);
@@ -518,9 +520,31 @@ function onStageChange(stage) {
   loadSmLocations(true);
 }
 
+function getSelectedOptionGrades(prodId) {
+  const prodSelect = document.getElementById('sm-prod-id');
+  if (!prodSelect || !prodId) return [];
+  const opt = Array.from(prodSelect.options || []).find(o => String(o.value) === String(prodId));
+  const raw = opt ? (opt.getAttribute('data-grades') || '') : '';
+  return raw.split(',').map(s => s.trim()).filter(Boolean);
+}
+
+let lastSmProdSyncToken = '';
 function onProductChange(prodId) {
-  const p = allMasterProducts.find(item => item.id == prodId);
-  populateSmGradeSelect(p ? p.grades : []);
+  const cleanId = String(prodId ?? '').trim();
+  const p = cleanId ? allMasterProducts.find(item => String(item.id) === cleanId) : null;
+  const grades = (p && Array.isArray(p.grades) && p.grades.length > 0)
+    ? p.grades
+    : getSelectedOptionGrades(cleanId);
+
+  const nextToken = `${cleanId}|${grades.join(',')}`;
+  if (lastSmProdSyncToken === nextToken && window._smProdSyncBurstLock) {
+    return;
+  }
+  lastSmProdSyncToken = nextToken;
+  window._smProdSyncBurstLock = true;
+  setTimeout(() => { window._smProdSyncBurstLock = false; }, 0);
+
+  populateSmGradeSelect(grades);
   loadSmLocations(true);
 }
 
@@ -1306,6 +1330,11 @@ function initSmProductSelect2() {
       return `${name} (${stage})`;
     }
   });
+
+  $select.off('change.smProd select2:select.smProd select2:clear.smProd')
+    .on('change.smProd select2:select.smProd select2:clear.smProd', function() {
+      onProductChange($(this).val() || '');
+    });
 
   $select.off('select2:open.smFocus').on('select2:open.smFocus', function() {
     const focusSearch = () => {
