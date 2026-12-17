@@ -124,9 +124,11 @@ table, th, td, div, span, p, a, strong, small {
 </head>
 <body>
 @php
+    $hasPassedRows = isset($rows);
     $rowsList = $rows ?? [];
-    if (empty($rowsList) && isset($pageData['transactions'])) {
-        $runningBal = $openingBalance ?? 0.00;
+    $openingBalance = (float) ($openingBalance ?? 0.00);
+    if (!$hasPassedRows && isset($pageData['transactions'])) {
+        $runningBal = $openingBalance;
         $rowsList = [];
         foreach ($pageData['transactions'] as $tx) {
             $openBal = $runningBal;
@@ -149,18 +151,41 @@ table, th, td, div, span, p, a, strong, small {
                 'closing_bal'  => $runningBal,
             ];
         }
-        $closingBalance = $runningBal;
+        $closingBalance = $closingBalance ?? $runningBal;
     }
     $reportId = $reportId ?? rand(1000, 9999);
-    $generatedOn = strtoupper($generatedOn ?? now()->format('d-M-Y H:i:s'));
+    $generatedOn = strtoupper($generatedOn ?? now()->timezone('Asia/Kolkata')->format('d-M-Y H:i:s'));
     $cashierName = strtoupper($cashierName ?? 'ALL CASHIERS');
     $site = strtoupper($site ?? 'ALL');
-    $openingBalance = $openingBalance ?? 0.00;
-    $closingBalance = $closingBalance ?? 0.00;
-    $sumIn = $sumIn ?? ($pageData['summary']['totalIn'] ?? 0.00);
-    $sumOut = $sumOut ?? ($pageData['summary']['totalOut'] ?? 0.00);
-    $fromDate = $fromDate ?? now()->format('Y-m-d');
-    $toDate = $toDate ?? now()->format('Y-m-d');
+    $sumIn = (float) ($sumIn ?? ($pageData['summary']['totalIn'] ?? 0.00));
+    $sumOut = (float) ($sumOut ?? ($pageData['summary']['totalOut'] ?? 0.00));
+    $periodNet = (float) ($periodNet ?? ($sumIn - $sumOut));
+    $closingBalance = (float) ($closingBalance ?? ($openingBalance + $periodNet));
+    $fromDate = $fromDate ?? now()->timezone('Asia/Kolkata')->format('Y-m-d');
+    $toDate = $toDate ?? now()->timezone('Asia/Kolkata')->format('Y-m-d');
+    $statusFilter = strtoupper(trim((string) ($statusFilter ?? '')));
+    $searchTerm = trim((string) ($searchTerm ?? ''));
+    $hasOpeningBalance = $hasOpeningBalance ?? (abs($openingBalance) > 0.004 || !empty($dateRange) && $dateRange !== 'all');
+    $hasDisplayFilter = $hasDisplayFilter ?? ($statusFilter !== '' || $searchTerm !== '');
+    $filteredIn = (float) ($filteredIn ?? collect($rowsList)->where('type', 'IN')->sum('amount'));
+    $filteredOut = (float) ($filteredOut ?? collect($rowsList)->where('type', 'OUT')->sum('amount'));
+    $byCashier = $byCashier ?? ($pageData['summary']['byCashier'] ?? []);
+    $showCashierCol = ($cashierName === 'ALL CASHIERS');
+
+    $fmtPdf = function ($amount) {
+        $val = (float) $amount;
+        if (abs($val) < 0.005) {
+            $val = 0.0;
+        }
+        return ($val < 0 ? '-₹' : '₹') . number_format(abs($val), 2);
+    };
+    $fmtSigned = function ($amount) {
+        $val = (float) $amount;
+        if (abs($val) < 0.005) {
+            $val = 0.0;
+        }
+        return ($val < 0 ? '-₹' : '+₹') . number_format(abs($val), 2);
+    };
 @endphp
 
 <div class="pdf-container">
@@ -195,16 +220,35 @@ table, th, td, div, span, p, a, strong, small {
         <td colspan="2" style="border-bottom: 1px solid #cbd5e1; background: #f1f5f9; padding: 8px 10px;">
             <span class="meta-title">
                 DURATION: {{ \Carbon\Carbon::parse($fromDate)->format('d-m-Y') }} - {{ \Carbon\Carbon::parse($toDate)->format('d-m-Y') }}
+                @if(!empty($dateRange) && $dateRange !== 'all')
+                    ({{ strtoupper(str_replace('_', ' ', $dateRange)) }})
+                @endif
             </span>
         </td>
     </tr>
     <tr>
         <td>SITE: {{ $site }}</td>
-        <td>CASHIER: {{ $cashierName }}</td>
+        <td>
+            CASHIER: {{ $cashierName }}
+            @if($statusFilter !== '')
+                &nbsp;|&nbsp; FILTER: {{ $statusFilter === 'IN' ? 'CASH IN ONLY' : 'CASH OUT ONLY' }}
+            @endif
+            @if($searchTerm !== '')
+                &nbsp;|&nbsp; SEARCH: {{ strtoupper($searchTerm) }}
+            @endif
+        </td>
     </tr>
     <tr>
-        <td style="color: #15803d; font-weight: bold;">OPENING BALANCE: {{ number_format($openingBalance, 2) }}</td>
-        <td style="color: #b91c1c; font-weight: bold;">CLOSING BALANCE: {{ number_format($closingBalance, 2) }}</td>
+        <td style="color: {{ $openingBalance >= 0 ? '#0369a1' : '#b91c1c' }}; font-weight: bold;">OPENING BALANCE: {{ $fmtPdf($openingBalance) }}</td>
+        <td style="color: {{ $closingBalance >= 0 ? '#15803d' : '#b91c1c' }}; font-weight: bold;">CLOSING BALANCE: {{ $fmtPdf($closingBalance) }}</td>
+    </tr>
+    <tr>
+        <td style="color: #15803d; font-weight: bold;">PERIOD INCOME: {{ $fmtPdf($sumIn) }}</td>
+        <td style="color: #b91c1c; font-weight: bold;">
+            PERIOD EXPENSES: {{ $fmtPdf($sumOut) }}
+            &nbsp;|&nbsp;
+            <span style="color: {{ $periodNet >= 0 ? '#15803d' : '#b91c1c' }};">NET: {{ $fmtSigned($periodNet) }}</span>
+        </td>
     </tr>
 </table>
 
@@ -213,10 +257,13 @@ table, th, td, div, span, p, a, strong, small {
     <table class="data-table">
         <thead>
             <tr>
-                <th style="width: 85px;">DATE</th>
+                <th style="width: 78px;">DATE</th>
+                @if($showCashierCol)
+                <th style="width: 82px;">CASHIER</th>
+                @endif
                 <th>DESCRIPTION</th>
-                <th style="width: 95px; text-align: right;">AMT</th>
-                <th style="width: 105px; text-align: right;">BALANCE</th>
+                <th style="width: 92px; text-align: right;">AMT</th>
+                <th style="width: 98px; text-align: right;">BALANCE</th>
             </tr>
         </thead>
         <tbody>
@@ -226,6 +273,11 @@ table, th, td, div, span, p, a, strong, small {
                     {{ \Carbon\Carbon::parse($row['date'])->timezone('Asia/Kolkata')->format('d-m-Y') }}
                     <br><span style="font-size: 7.5px; color: #64748b;">{{ \Carbon\Carbon::parse($row['date'])->timezone('Asia/Kolkata')->format('h:i A') }}</span>
                 </td>
+                @if($showCashierCol)
+                <td style="font-weight: bold; color: #0f172a;">
+                    {{ strtoupper($row['cashier_name'] ?? 'UNKNOWN') }}
+                </td>
+                @endif
                 <td>
                     <div style="font-weight: bold; color: #0f172a;">{{ strtoupper($row['note'] ?: ($row['description'] ?: '—')) }}</div>
                     @if(!empty($row['description']) && !empty($row['note']) && strtoupper($row['description']) !== strtoupper($row['note']))
@@ -238,15 +290,15 @@ table, th, td, div, span, p, a, strong, small {
                     @endif
                 </td>
                 <td style="text-align: right;" class="{{ $row['type'] === 'IN' ? 'amt-in' : 'amt-out' }}">
-                    {{ $row['type'] === 'IN' ? '+' : '-' }}{{ number_format($row['amount'], 2) }}
+                    {{ $row['type'] === 'IN' ? '+₹' : '-₹' }}{{ number_format($row['amount'], 2) }}
                 </td>
-                <td style="text-align: right;">
-                    <strong>{{ number_format($row['closing_bal'], 2) }}</strong>
+                <td style="text-align: right; color: {{ ($row['closing_bal'] ?? 0) >= 0 ? '#0f172a' : '#dc2626' }};">
+                    <strong>{{ $fmtPdf($row['closing_bal'] ?? 0) }}</strong>
                 </td>
             </tr>
             @empty
             <tr>
-                <td colspan="4" style="padding:15px; text-align:center; color:#888;">
+                <td colspan="{{ $showCashierCol ? 5 : 4 }}" style="padding:15px; text-align:center; color:#888;">
                     NO TRANSACTIONS FOUND FOR THIS PERIOD.
                 </td>
             </tr>
@@ -254,17 +306,82 @@ table, th, td, div, span, p, a, strong, small {
         </tbody>
     </table>
 
+    @if($hasDisplayFilter && !empty($rowsList))
+    <table class="meta-table" style="margin-bottom: 10px;">
+        <tr>
+            <td style="background:#f8fafc; font-weight:bold; color:#0f172a;">
+                FILTERED SUBTOTAL ({{ count($rowsList) }} ENTRIES):
+                @if($filteredIn > 0)
+                    &nbsp; INCOME: <span style="color:#15803d;">+₹{{ number_format($filteredIn, 2) }}</span>
+                @endif
+                @if($filteredOut > 0)
+                    &nbsp; EXPENSE: <span style="color:#b91c1c;">-₹{{ number_format($filteredOut, 2) }}</span>
+                @endif
+            </td>
+        </tr>
+    </table>
+    @endif
+
+    @if($showCashierCol && !empty($byCashier))
+    <table class="data-table" style="margin-bottom: 12px;">
+        <thead>
+            <tr>
+                <th>CASHIER BREAKDOWN</th>
+                @if($hasOpeningBalance)
+                <th style="width: 14%; text-align: right;">OPENING BAL</th>
+                @endif
+                <th style="width: 15%; text-align: right;">INCOME (IN)</th>
+                <th style="width: 15%; text-align: right;">EXPENSE (OUT)</th>
+                <th style="width: 15%; text-align: right;">PERIOD NET</th>
+                <th style="width: 16%; text-align: right;">CLOSING BAL</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($byCashier as $cRow)
+            @php
+                $cOpen = (float) ($cRow['openingBalance'] ?? 0);
+                $cIn   = (float) ($cRow['in'] ?? 0);
+                $cOut  = (float) ($cRow['out'] ?? 0);
+                $cNet  = (float) ($cRow['net'] ?? ($cIn - $cOut));
+                $cBal  = (float) ($cRow['balance'] ?? ($cOpen + $cNet));
+            @endphp
+            <tr>
+                <td style="font-weight: bold;">{{ strtoupper($cRow['name'] ?? 'UNKNOWN') }}</td>
+                @if($hasOpeningBalance)
+                <td style="text-align: right;">{{ $fmtPdf($cOpen) }}</td>
+                @endif
+                <td style="text-align: right;" class="amt-in">{{ $fmtPdf($cIn) }}</td>
+                <td style="text-align: right;" class="amt-out">{{ $fmtPdf($cOut) }}</td>
+                <td style="text-align: right; font-weight: bold; color: {{ $cNet >= 0 ? '#16a34a' : '#dc2626' }};">{{ $fmtSigned($cNet) }}</td>
+                <td style="text-align: right; font-weight: bold; color: {{ $cBal >= 0 ? '#16a34a' : '#dc2626' }};">{{ $fmtPdf($cBal) }}</td>
+            </tr>
+            @endforeach
+            <tr style="background: #f1f5f9; font-weight: bold;">
+                <td>TOTAL (ALL CASHIERS)</td>
+                @if($hasOpeningBalance)
+                <td style="text-align: right;">{{ $fmtPdf($openingBalance) }}</td>
+                @endif
+                <td style="text-align: right;" class="amt-in">{{ $fmtPdf($sumIn) }}</td>
+                <td style="text-align: right;" class="amt-out">{{ $fmtPdf($sumOut) }}</td>
+                <td style="text-align: right; color: {{ $periodNet >= 0 ? '#16a34a' : '#dc2626' }};">{{ $fmtSigned($periodNet) }}</td>
+                <td style="text-align: right; color: {{ $closingBalance >= 0 ? '#16a34a' : '#dc2626' }};">{{ $fmtPdf($closingBalance) }}</td>
+            </tr>
+        </tbody>
+    </table>
+    @endif
+
     <table class="balance-table">
         <tr>
-            <td style="width: 55%; font-size: 8.5px; color: #555;">
-                OPENING BALANCE: <strong>{{ number_format($openingBalance, 2) }}</strong>
-                &nbsp;+&nbsp; INCOME: <strong style="color:#15803d;">{{ number_format($sumIn, 2) }}</strong>
-                &nbsp;−&nbsp; EXPENSE: <strong style="color:#b91c1c;">{{ number_format($sumOut, 2) }}</strong>
+            <td style="width: 58%; font-size: 8.5px; color: #555;">
+                OPENING: <strong>{{ $fmtPdf($openingBalance) }}</strong>
+                &nbsp;+&nbsp; INCOME: <strong style="color:#15803d;">{{ $fmtPdf($sumIn) }}</strong>
+                &nbsp;&minus;&nbsp; EXPENSE: <strong style="color:#b91c1c;">{{ $fmtPdf($sumOut) }}</strong>
+                &nbsp;|&nbsp; NET: <strong style="color:{{ $periodNet >= 0 ? '#15803d' : '#b91c1c' }};">{{ $fmtSigned($periodNet) }}</strong>
             </td>
-            <td style="width: 45%;" class="bal-right {{ $closingBalance >= 0 ? 'positive' : 'negative' }}">
+            <td style="width: 42%;" class="bal-right {{ $closingBalance >= 0 ? 'positive' : 'negative' }}">
                 <div class="bal-label">CLOSING BALANCE</div>
                 <div class="bal-amount {{ $closingBalance >= 0 ? 'color-green' : 'color-red' }}">
-                    {{ number_format(abs($closingBalance), 2) }}
+                    {{ $fmtPdf($closingBalance) }}
                 </div>
             </td>
         </tr>

@@ -439,7 +439,7 @@ foreach ($roleSlugs['STOCK_MANAGER'] ?? [] as $slug) {
         Route::get('/dispatch-activity',     [AdminController::class, 'dispatchActivity'])->name($slug.'.dispatch.activity');
         Route::match(['get', 'post'], '/dispatch-activity/pdf', [AdminController::class, 'dispatchActivityPdf'])->name($slug.'.dispatch.pdf');
         Route::get('/cashier-overview',       [AdminController::class, 'cashierOverview'])->name($slug.'.cashier_overview');
-        Route::match(['get', 'post'], '/cashier-overview/pdf',   [AdminController::class, 'overviewPdf'])->name($slug.'.cashier.pdf');
+        Route::match(['get', 'post'], '/cashier-overview/pdf',   [AdminController::class, 'overviewPdf'])->name($slug.'.cashier_overview.pdf');
     });
 }
 

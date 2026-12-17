@@ -236,4 +236,184 @@ class CashierOverviewTableTest extends TestCase
         $viewResponse->assertStatus(200);
         $this->assertEquals('image/png', $viewResponse->headers->get('Content-Type'));
     }
+
+    public function test_cashier_overview_this_week_carries_forward_opening_balance_and_closing_balance(): void
+    {
+        $admin = User::factory()->create(['role' => 'ADMIN', 'status' => 'ACTIVE']);
+        $alice = User::factory()->create(['role' => 'CASHIER', 'status' => 'ACTIVE', 'name' => 'Alice Cashier']);
+        $bob   = User::factory()->create(['role' => 'CASHIER', 'status' => 'ACTIVE', 'name' => 'Bob Cashier']);
+
+        $nowIst    = \Carbon\Carbon::now('Asia/Kolkata');
+        $weekStart = $nowIst->copy()->startOfWeek();
+
+        // Prior week transactions (strictly before this_week start -> Opening Balance)
+        // Alice prior: +25,000 - 5,000 = +20,000
+        Transaction::create([
+            'user_id'    => $alice->id,
+            'type'       => 'IN',
+            'amount'     => 25000.00,
+            'category'   => 'sales',
+            'note'       => 'Prior Alice In',
+            'date'       => $weekStart->copy()->subDays(5)->format('Y-m-d 10:00:00'),
+            'created_at' => $weekStart->copy()->subDays(5)->format('Y-m-d 10:00:00'),
+        ]);
+        Transaction::create([
+            'user_id'    => $alice->id,
+            'type'       => 'OUT',
+            'amount'     => 5000.00,
+            'category'   => 'expense',
+            'note'       => 'Prior Alice Out',
+            'date'       => $weekStart->copy()->subDays(3)->format('Y-m-d 15:00:00'),
+            'created_at' => $weekStart->copy()->subDays(3)->format('Y-m-d 15:00:00'),
+        ]);
+        // Bob prior: -3,000 (and Bob has NO transactions in this_week)
+        Transaction::create([
+            'user_id'    => $bob->id,
+            'type'       => 'OUT',
+            'amount'     => 3000.00,
+            'category'   => 'expense',
+            'note'       => 'Prior Bob Out',
+            'date'       => $weekStart->copy()->subDays(2)->format('Y-m-d 12:00:00'),
+            'created_at' => $weekStart->copy()->subDays(2)->format('Y-m-d 12:00:00'),
+        ]);
+
+        // This week transactions (Monday 10:00 & 14:00)
+        // Opening Balance = 20,000 - 3,000 = 17,000.00
+        $txWeek1 = Transaction::create([
+            'user_id'    => $alice->id,
+            'type'       => 'IN',
+            'amount'     => 10000.00,
+            'category'   => 'sales',
+            'note'       => 'Week Alice In',
+            'date'       => $weekStart->copy()->addHours(10)->format('Y-m-d H:i:s'),
+            'created_at' => $weekStart->copy()->addHours(10)->format('Y-m-d H:i:s'),
+        ]);
+        $txWeek2 = Transaction::create([
+            'user_id'    => $alice->id,
+            'type'       => 'OUT',
+            'amount'     => 2500.00,
+            'category'   => 'expense',
+            'note'       => 'Week Alice Out',
+            'date'       => $weekStart->copy()->addHours(14)->format('Y-m-d H:i:s'),
+            'created_at' => $weekStart->copy()->addHours(14)->format('Y-m-d H:i:s'),
+        ]);
+
+        $session = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
+
+        $weekPageData = null;
+        \Illuminate\Support\Facades\View::composer('admin.cashier_overview', function ($v) use (&$weekPageData) {
+            $weekPageData = $v->getData()['pageData'] ?? null;
+        });
+
+        $response = $this->withSession($session)->get('/admin/cashier-overview?range=this_week&cashier_id=&type=');
+        $response->assertStatus(200);
+
+        // Verify summary cards and period vs closing reconciliation
+        $response->assertSee('Opening Balance');
+        $response->assertSee('₹17,000.00');
+        $response->assertSee('₹10,000.00');
+        $response->assertSee('₹2,500.00');
+        $response->assertSee('Period Net Balance');
+        $response->assertSee('₹7,500.00');
+        $response->assertSee('Closing Balance');
+        $response->assertSee('₹24,500.00');
+
+        // Verify both Alice (+27,500) and Bob (-3,000 from opening carryover) appear so cashier sum == closing balance
+        $response->assertSee('ALICE CASHIER');
+        $response->assertSee('BOB CASHIER');
+        $response->assertSee('₹27,500.00');
+        $response->assertSee('-₹3,000.00');
+
+        // Verify true running balances in ledger carry forward from Opening Balance (17,000 + 10,000 = 27,000; 27,000 - 2,500 = 24,500)
+        $this->assertNotNull($weekPageData);
+        $this->assertEquals(17000.00, $weekPageData['summary']['openingBalance']);
+        $this->assertEquals(10000.00, $weekPageData['summary']['totalIn']);
+        $this->assertEquals(2500.00, $weekPageData['summary']['totalOut']);
+        $this->assertEquals(7500.00, $weekPageData['summary']['balance']);
+        $this->assertEquals(24500.00, $weekPageData['summary']['closingBalance']);
+        $this->assertEquals(27000.00, $weekPageData['balMap'][$txWeek1->id]);
+        $this->assertEquals(24500.00, $weekPageData['balMap'][$txWeek2->id]);
+
+        // Cross-check: Switching to UP TO DATE (range=all) gives identical running balances on the exact same weekly rows
+        $allPageData = null;
+        \Illuminate\Support\Facades\View::composer('admin.cashier_overview', function ($v) use (&$allPageData) {
+            $allPageData = $v->getData()['pageData'] ?? null;
+        });
+        $this->withSession($session)->get('/admin/cashier-overview?range=all')->assertStatus(200);
+        $this->assertEquals($allPageData['balMap'][$txWeek1->id], $weekPageData['balMap'][$txWeek1->id]);
+        $this->assertEquals($allPageData['balMap'][$txWeek2->id], $weekPageData['balMap'][$txWeek2->id]);
+    }
+
+    public function test_cashier_overview_tie_breaker_null_param_and_status_filter_accuracy(): void
+    {
+        $admin   = User::factory()->create(['role' => 'ADMIN', 'status' => 'ACTIVE']);
+        $cashier = User::factory()->create(['role' => 'CASHIER', 'status' => 'ACTIVE', 'name' => 'Tie Cashier']);
+
+        $weekStart = \Carbon\Carbon::now('Asia/Kolkata')->startOfWeek();
+
+        // Pre-week opening balance: +1,000.55
+        Transaction::create([
+            'user_id'    => $cashier->id,
+            'type'       => 'IN',
+            'amount'     => 1000.55,
+            'category'   => 'sales',
+            'note'       => 'Opening Float',
+            'date'       => $weekStart->copy()->subDays(4)->format('Y-m-d 10:00:00'),
+            'created_at' => $weekStart->copy()->subDays(4)->format('Y-m-d 10:00:00'),
+        ]);
+
+        // Identical timestamps within this_week (must tie-break by id asc)
+        $sameTs = $weekStart->copy()->addHours(12)->format('Y-m-d H:i:s');
+        $txA = Transaction::create([
+            'user_id'    => $cashier->id,
+            'type'       => 'IN',
+            'amount'     => 200.45,
+            'category'   => 'sales',
+            'note'       => 'SameTS In A',
+            'date'       => $sameTs,
+            'created_at' => $sameTs,
+        ]);
+        $txB = Transaction::create([
+            'user_id'    => $cashier->id,
+            'type'       => 'OUT',
+            'amount'     => 500.00,
+            'category'   => 'expense',
+            'note'       => 'SameTS Out B',
+            'date'       => $sameTs,
+            'created_at' => $sameTs,
+        ]);
+
+        $captured = null;
+        \Illuminate\Support\Facades\View::composer('admin.cashier_overview', function ($v) use (&$captured) {
+            $captured = $v->getData()['pageData'] ?? null;
+        });
+
+        $session  = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
+        $response = $this->withSession($session)->get('/admin/cashier-overview?range=this_week&cashier_id=null&type=OUT');
+        $response->assertStatus(200);
+        $response->assertSee('SameTS Out B');
+        $response->assertDontSee('SameTS In A');
+
+        // Running balances: 1000.55 + 200.45 = 1201.00 (txA), 1201.00 - 500.00 = 701.00 (txB)
+        $this->assertEquals(1000.55, $captured['summary']['openingBalance']);
+        $this->assertEquals(200.45, $captured['summary']['totalIn']);
+        $this->assertEquals(500.00, $captured['summary']['totalOut']);
+        $this->assertEquals(701.00, $captured['summary']['closingBalance']);
+        $this->assertEquals(1201.00, $captured['balMap'][$txA->id]);
+        $this->assertEquals(701.00, $captured['balMap'][$txB->id]);
+    }
+
+    public function test_stock_manager_and_sub_admin_cashier_overview_pdf_routes_resolve(): void
+    {
+        $admin = User::factory()->create(['role' => 'ADMIN', 'status' => 'ACTIVE']);
+        $session = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
+
+        $this->assertStringContainsString('/stock_manager/cashier-overview/pdf', route('stock_manager.cashier_overview.pdf'));
+        $this->assertStringContainsString('/sub_admin/cashier-overview/pdf', route('sub_admin.cashier_overview.pdf'));
+        $this->assertStringContainsString('/admin/cashier-overview/pdf', route('admin.cashier_overview.pdf'));
+
+        $res = $this->withSession($session)->get(route('stock_manager.cashier_overview.pdf'));
+        $res->assertStatus(200);
+        $res->assertHeader('Content-Type', 'application/pdf');
+    }
 }

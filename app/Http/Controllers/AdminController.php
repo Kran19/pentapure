@@ -3356,117 +3356,340 @@ class AdminController extends Controller
         }
     }
 
-    public function cashierOverview(Request $request)
+    private function toPaise(float|string|int|null $amount): int
     {
-        $baseQuery = \App\Models\Transaction::with(['user', 'bills'])->orderByDesc('created_at');
+        return (int) round(((float) ($amount ?? 0)) * 100);
+    }
 
-        $dateRange = $request->range ?? ($request->filled('date_from') || $request->filled('date_to') || $request->filled('start') || $request->filled('end') ? 'custom' : 'all');
-        $dateFrom = $request->start ?? $request->date_from;
-        $dateTo = $request->end ?? $request->date_to;
-        $dateCol = DB::raw('COALESCE(transactions.date, transactions.created_at)');
+    private function fromPaise(int $paise): float
+    {
+        return $paise === 0 ? 0.0 : round($paise / 100, 2);
+    }
 
-        if ($request->filled('cashier_id')) {
-            $baseQuery->where('user_id', $request->cashier_id);
+    private function cleanFilterParam(mixed $val): string
+    {
+        $str = trim((string) ($val ?? ''));
+        return strtolower($str) === 'null' ? '' : $str;
+    }
+
+    private function resolveCashierOverviewWindow(Request $request): array
+    {
+        $tz = 'Asia/Kolkata';
+        $nowIst = Carbon::now($tz);
+
+        $startInput = $this->cleanFilterParam($request->input('start') ?: ($request->input('date_from') ?: $request->input('from')));
+        $endInput   = $this->cleanFilterParam($request->input('end') ?: ($request->input('date_to') ?: $request->input('to')));
+
+        $dateRange = strtolower($this->cleanFilterParam($request->input('range')));
+        if ($dateRange === '') {
+            $dateRange = ($startInput !== '' || $endInput !== '') ? 'custom' : 'all';
+        }
+        if (!in_array($dateRange, ['all', 'today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month', 'custom'], true)) {
+            $dateRange = 'all';
         }
 
-        if ($dateRange && $dateRange !== 'all') {
-            if ($dateRange === 'today') {
-                $baseQuery->whereDate($dateCol, Carbon::today());
-            } elseif ($dateRange === 'yesterday') {
-                $baseQuery->whereDate($dateCol, Carbon::yesterday());
-            } elseif ($dateRange === 'this_week') {
-                $baseQuery->whereBetween($dateCol, [Carbon::now()->startOfWeek(), Carbon::now()->endOfWeek()]);
-            } elseif ($dateRange === 'last_week') {
-                $baseQuery->whereBetween($dateCol, [Carbon::now()->subWeek()->startOfWeek(), Carbon::now()->subWeek()->endOfWeek()]);
-            } elseif ($dateRange === 'this_month') {
-                $baseQuery->whereBetween($dateCol, [Carbon::now()->startOfMonth(), Carbon::now()->endOfMonth()]);
-            } elseif ($dateRange === 'last_month') {
-                $baseQuery->whereBetween($dateCol, [Carbon::now()->subMonth()->startOfMonth(), Carbon::now()->subMonth()->endOfMonth()]);
-            } elseif ($dateRange === 'custom') {
-                if ($dateFrom) {
-                    $baseQuery->whereDate($dateCol, '>=', $dateFrom);
+        $periodStart = null;
+        $periodEnd   = null;
+
+        if ($dateRange === 'today') {
+            $periodStart = $nowIst->copy()->startOfDay();
+            $periodEnd   = $nowIst->copy()->endOfDay();
+        } elseif ($dateRange === 'yesterday') {
+            $periodStart = $nowIst->copy()->subDay()->startOfDay();
+            $periodEnd   = $nowIst->copy()->subDay()->endOfDay();
+        } elseif ($dateRange === 'this_week') {
+            $periodStart = $nowIst->copy()->startOfWeek();
+            $periodEnd   = $nowIst->copy()->endOfWeek();
+        } elseif ($dateRange === 'last_week') {
+            $periodStart = $nowIst->copy()->subWeek()->startOfWeek();
+            $periodEnd   = $nowIst->copy()->subWeek()->endOfWeek();
+        } elseif ($dateRange === 'this_month') {
+            $periodStart = $nowIst->copy()->startOfMonth();
+            $periodEnd   = $nowIst->copy()->endOfMonth();
+        } elseif ($dateRange === 'last_month') {
+            $periodStart = $nowIst->copy()->subMonth()->startOfMonth();
+            $periodEnd   = $nowIst->copy()->subMonth()->endOfMonth();
+        } elseif ($dateRange === 'custom') {
+            if ($startInput !== '') {
+                try {
+                    $periodStart = Carbon::parse($startInput, $tz)->startOfDay();
+                } catch (\Throwable $e) {
+                    $startInput = '';
                 }
-                if ($dateTo) {
-                    $baseQuery->whereDate($dateCol, '<=', $dateTo);
+            }
+            if ($endInput !== '') {
+                try {
+                    $periodEnd = Carbon::parse($endInput, $tz)->endOfDay();
+                } catch (\Throwable $e) {
+                    $endInput = '';
                 }
+            }
+            if ($periodStart && $periodEnd && $periodStart->gt($periodEnd)) {
+                [$periodStart, $periodEnd] = [$periodEnd->copy()->startOfDay(), $periodStart->copy()->endOfDay()];
+                [$startInput, $endInput]   = [$periodStart->format('Y-m-d'), $periodEnd->format('Y-m-d')];
             }
         }
 
-        $allTxs = $baseQuery->get();
+        return [
+            'dateRange'   => $dateRange,
+            'startInput'  => $startInput,
+            'endInput'    => $endInput,
+            'periodStart' => $periodStart,
+            'periodEnd'   => $periodEnd,
+            'fromDateStr' => $periodStart ? $periodStart->format('Y-m-d') : null,
+            'toDateStr'   => $periodEnd ? $periodEnd->format('Y-m-d') : null,
+        ];
+    }
+
+    private function buildCashierOverviewData(Request $request, bool $forPdf = false): array
+    {
+        $tz = 'Asia/Kolkata';
+        $window = $this->resolveCashierOverviewWindow($request);
+        $fromDateStr = $window['fromDateStr'];
+        $toDateStr   = $window['toDateStr'];
+
+        $rawCashier = $this->cleanFilterParam($request->input('cashier_id'));
+        $cashierId  = (is_numeric($rawCashier) && (int) $rawCashier > 0) ? (int) $rawCashier : null;
+
+        $statusFilter = strtoupper($this->cleanFilterParam($request->input('type') ?: $request->input('status')));
+        if (!in_array($statusFilter, ['IN', 'OUT'], true)) {
+            $statusFilter = '';
+        }
+
+        $searchTerm = $this->cleanFilterParam($request->input('q') ?: $request->input('search'));
 
         $cashiers = User::where('role', 'CASHIER')
             ->orWhereIn('id', \App\Models\Transaction::select('user_id')->distinct())
             ->orderBy('name')
             ->get();
-        
-        $summary = [
-            'totalIn'  => $allTxs->where('type', 'IN')->sum('amount'),
-            'totalOut' => $allTxs->where('type', 'OUT')->sum('amount'),
-            'balance'  => $allTxs->where('type', 'IN')->sum('amount') - $allTxs->where('type', 'OUT')->sum('amount'),
-            'byCategory' => $allTxs->groupBy('category')->map(fn($group) => [
-                'in' => $group->where('type', 'IN')->sum('amount'),
-                'out' => $group->where('type', 'OUT')->sum('amount'),
-            ]),
-            'byCashier' => $allTxs->groupBy('user_id')->map(function($group) {
-                $user = $group->first()->user;
-                return [
-                    'name' => $user ? $user->name : 'Unknown',
-                    'username' => $user ? $user->username : null,
-                    'in' => $group->where('type', 'IN')->sum('amount'),
-                    'out' => $group->where('type', 'OUT')->sum('amount'),
-                    'balance' => $group->where('type', 'IN')->sum('amount') - $group->where('type', 'OUT')->sum('amount'),
+        $userById = $cashiers->keyBy('id');
+        if ($cashierId !== null && !$userById->has($cashierId)) {
+            $foundCashier = User::find($cashierId);
+            if ($foundCashier) {
+                $userById->put($foundCashier->id, $foundCashier);
+            }
+        }
+
+        $dateCol = DB::raw('COALESCE(transactions.date, transactions.created_at)');
+
+        // Opening Balance (all transactions strictly before the period start, ignoring type/search filters)
+        $rawOpeningOverride = $this->cleanFilterParam($request->input('opening_balance'));
+        $hasOpeningOverride = ($forPdf && $rawOpeningOverride !== '' && is_numeric($rawOpeningOverride));
+
+        $openingPaise = 0;
+        $openingByCashier = [];
+        if ($fromDateStr !== null) {
+            $prevQuery = \App\Models\Transaction::whereDate($dateCol, '<', $fromDateStr);
+            if ($cashierId !== null) {
+                $prevQuery->where('user_id', $cashierId);
+            }
+            $prevRows = $prevQuery->select(['user_id', 'type', 'amount'])->get();
+            foreach ($prevRows as $pt) {
+                $uid = (int) ($pt->user_id ?? 0);
+                $amtPaise = $this->toPaise($pt->amount);
+                $signed = (strtoupper((string) $pt->type) === 'IN') ? $amtPaise : -$amtPaise;
+                $openingByCashier[$uid] = ($openingByCashier[$uid] ?? 0) + $signed;
+                $openingPaise += $signed;
+            }
+        }
+        if ($hasOpeningOverride) {
+            $openingPaise = $this->toPaise($rawOpeningOverride);
+        }
+        $hasOpeningBalance = ($fromDateStr !== null) || $hasOpeningOverride;
+
+        // Period transactions (unfiltered by status/search so accounting totals and running balances are always accurate)
+        $periodQuery = \App\Models\Transaction::with($forPdf ? ['user'] : ['user', 'bills']);
+        if ($cashierId !== null) {
+            $periodQuery->where('user_id', $cashierId);
+        }
+        if ($fromDateStr !== null) {
+            $periodQuery->whereDate($dateCol, '>=', $fromDateStr);
+        }
+        if ($toDateStr !== null) {
+            $periodQuery->whereDate($dateCol, '<=', $toDateStr);
+        }
+
+        $chronoTxs = $periodQuery
+            ->orderByRaw('COALESCE(transactions.date, transactions.created_at) ASC')
+            ->orderBy('transactions.id', 'asc')
+            ->get()
+            ->sort(function ($a, $b) use ($tz) {
+                $tA = Carbon::parse($a->date ?: $a->created_at, $tz)->getTimestamp();
+                $tB = Carbon::parse($b->date ?: $b->created_at, $tz)->getTimestamp();
+                if ($tA === $tB) {
+                    return $a->id <=> $b->id;
+                }
+                return $tA <=> $tB;
+            })
+            ->values();
+
+        // Accumulate integer paise totals, per-cashier breakdown, and chronological running balance
+        $totalInPaise  = 0;
+        $totalOutPaise = 0;
+        $runningPaise  = $openingPaise;
+        $balMap        = [];
+        $cashierStats  = [];
+
+        foreach ($openingByCashier as $uid => $cOpenPaise) {
+            $cashierStats[$uid] = [
+                'openingPaise' => $cOpenPaise,
+                'inPaise'      => 0,
+                'outPaise'     => 0,
+                'txCount'      => 0,
+            ];
+        }
+
+        foreach ($chronoTxs as $t) {
+            $uid      = (int) ($t->user_id ?? 0);
+            $amtPaise = $this->toPaise($t->amount);
+            $isIn     = (strtoupper((string) $t->type) === 'IN');
+
+            if (!isset($cashierStats[$uid])) {
+                $cashierStats[$uid] = [
+                    'openingPaise' => 0,
+                    'inPaise'      => 0,
+                    'outPaise'     => 0,
+                    'txCount'      => 0,
                 ];
-            })->values(),
+            }
+
+            if ($isIn) {
+                $totalInPaise += $amtPaise;
+                $cashierStats[$uid]['inPaise'] += $amtPaise;
+                $runningPaise += $amtPaise;
+            } else {
+                $totalOutPaise += $amtPaise;
+                $cashierStats[$uid]['outPaise'] += $amtPaise;
+                $runningPaise -= $amtPaise;
+            }
+            $cashierStats[$uid]['txCount']++;
+            $balMap[$t->id] = $this->fromPaise($runningPaise);
+        }
+
+        $periodNetPaise = $totalInPaise - $totalOutPaise;
+        $closingPaise   = $openingPaise + $periodNetPaise;
+
+        $byCashier = collect($cashierStats)
+            ->filter(fn ($st) => $st['txCount'] > 0 || $st['openingPaise'] !== 0)
+            ->map(function ($st, $uid) use ($userById) {
+                $user    = $userById->get($uid) ?: ($uid > 0 ? User::find($uid) : null);
+                $netP    = $st['inPaise'] - $st['outPaise'];
+                $closeP  = $st['openingPaise'] + $netP;
+
+                return [
+                    'user_id'        => $uid,
+                    'name'           => $user ? $user->name : 'Unknown',
+                    'username'       => $user ? $user->username : null,
+                    'openingBalance' => $this->fromPaise($st['openingPaise']),
+                    'in'             => $this->fromPaise($st['inPaise']),
+                    'out'            => $this->fromPaise($st['outPaise']),
+                    'net'            => $this->fromPaise($netP),
+                    'balance'        => $this->fromPaise($closeP),
+                    'txCount'        => $st['txCount'],
+                ];
+            })
+            ->sortBy(fn ($item) => strtolower((string) $item['name']))
+            ->values();
+
+        // Filter displayed rows (status IN/OUT and optional text search) without corrupting accounting balances
+        $displayTxs = $chronoTxs;
+        if ($statusFilter !== '') {
+            $displayTxs = $displayTxs->filter(fn ($t) => strtoupper((string) $t->type) === $statusFilter)->values();
+        }
+        if ($searchTerm !== '') {
+            $needle = mb_strtolower($searchTerm);
+            $displayTxs = $displayTxs->filter(function ($t) use ($needle) {
+                $fields = [
+                    $t->note,
+                    $t->description,
+                    $t->reference,
+                    $t->site,
+                    $t->category,
+                    (string) $t->amount,
+                    $t->user?->name,
+                ];
+                foreach ($fields as $f) {
+                    if ($f !== null && str_contains(mb_strtolower((string) $f), $needle)) {
+                        return true;
+                    }
+                }
+                return false;
+            })->values();
+        }
+
+        $filteredInPaise  = 0;
+        $filteredOutPaise = 0;
+        foreach ($displayTxs as $ft) {
+            $amtPaise = $this->toPaise($ft->amount);
+            if (strtoupper((string) $ft->type) === 'IN') {
+                $filteredInPaise += $amtPaise;
+            } else {
+                $filteredOutPaise += $amtPaise;
+            }
+        }
+
+        $summary = [
+            'openingBalance'   => $this->fromPaise($openingPaise),
+            'totalIn'          => $this->fromPaise($totalInPaise),
+            'totalOut'         => $this->fromPaise($totalOutPaise),
+            'balance'          => $this->fromPaise($periodNetPaise),
+            'closingBalance'   => $this->fromPaise($closingPaise),
+            'hasOpeningBalance'=> $hasOpeningBalance,
+            'hasDisplayFilter' => ($statusFilter !== '' || $searchTerm !== ''),
+            'statusFilter'     => $statusFilter,
+            'searchTerm'       => $searchTerm,
+            'filteredIn'       => $this->fromPaise($filteredInPaise),
+            'filteredOut'      => $this->fromPaise($filteredOutPaise),
+            'filteredNet'      => $this->fromPaise($filteredInPaise - $filteredOutPaise),
+            'filteredCount'    => $displayTxs->count(),
+            'byCategory'       => $chronoTxs->groupBy('category')->map(function ($group) {
+                $inP  = $group->where('type', 'IN')->sum(fn ($t) => $this->toPaise($t->amount));
+                $outP = $group->where('type', 'OUT')->sum(fn ($t) => $this->toPaise($t->amount));
+                return [
+                    'in'  => $this->fromPaise((int) $inP),
+                    'out' => $this->fromPaise((int) $outP),
+                ];
+            }),
+            'byCashier'        => $byCashier,
         ];
 
-        // Running balance chronologically (oldest to newest)
-        $chronoTxs = $allTxs->sort(function($a, $b) {
-            $tA = strtotime($a->date ?: $a->created_at);
-            $tB = strtotime($b->date ?: $b->created_at);
-            if ($tA === $tB) {
-                return $a->id <=> $b->id;
-            }
-            return $tA <=> $tB;
-        });
+        $nowDateStr = Carbon::now($tz)->format('Y-m-d');
+        $firstChronoDate = $chronoTxs->first()
+            ? Carbon::parse($chronoTxs->first()->date ?: $chronoTxs->first()->created_at, $tz)->timezone($tz)->format('Y-m-d')
+            : $nowDateStr;
+        $lastChronoDate = $chronoTxs->last()
+            ? Carbon::parse($chronoTxs->last()->date ?: $chronoTxs->last()->created_at, $tz)->timezone($tz)->format('Y-m-d')
+            : $nowDateStr;
 
-        $runningBal = 0;
-        $balMap = [];
-        foreach ($chronoTxs as $t) {
-            if ($t->type === 'IN') {
-                $runningBal += (float)$t->amount;
-            } else {
-                $runningBal -= (float)$t->amount;
-            }
-            $balMap[$t->id] = $runningBal;
-        }
+        return [
+            'window'          => $window,
+            'cashierId'       => $cashierId,
+            'selectedCashier' => $cashierId,
+            'cashierModel'    => $cashierId ? ($userById->get($cashierId) ?: User::find($cashierId)) : null,
+            'cashiers'        => $cashiers,
+            'chronoTxs'       => $chronoTxs,
+            'displayTxs'      => $displayTxs,
+            'balMap'          => $balMap,
+            'summary'         => $summary,
+            'fromDateDisplay' => $fromDateStr ?: $firstChronoDate,
+            'toDateDisplay'   => $toDateStr ?: $lastChronoDate,
+        ];
+    }
 
-        // Apply type/status filter if specified
-        $statusFilter = strtoupper(trim((string)($request->type ?: $request->status)));
-        if ($statusFilter && in_array($statusFilter, ['IN', 'OUT'])) {
-            $txs = $allTxs->where('type', $statusFilter);
-        } else {
-            $txs = $allTxs;
-        }
-
-        // Sort descending (newest first) for ledger display
-        $txs = $txs->sort(function($a, $b) {
-            $tA = strtotime($a->date ?: $a->created_at);
-            $tB = strtotime($b->date ?: $b->created_at);
-            if ($tA === $tB) {
-                return $b->id <=> $a->id;
-            }
-            return $tB <=> $tA;
-        })->values();
+    public function cashierOverview(Request $request)
+    {
+        $computed = $this->buildCashierOverviewData($request, false);
+        $txsDesc  = $computed['displayTxs']->reverse()->values();
 
         $pageData = [
-            'transactions' => $txs,
-            'summary' => $summary,
-            'cashiers' => $cashiers,
-            'selectedCashier' => $request->cashier_id,
-            'balMap' => $balMap,
-            'dateRange' => $dateRange,
-            'startDate' => $dateFrom,
-            'endDate' => $dateTo,
+            'transactions'    => $txsDesc,
+            'summary'         => $computed['summary'],
+            'cashiers'        => $computed['cashiers'],
+            'selectedCashier' => $computed['selectedCashier'],
+            'balMap'          => $computed['balMap'],
+            'dateRange'       => $computed['window']['dateRange'],
+            'startDate'       => $computed['window']['fromDateStr'] ?: $computed['window']['startInput'],
+            'endDate'         => $computed['window']['toDateStr'] ?: $computed['window']['endInput'],
         ];
 
         return view('admin.cashier_overview', compact('pageData'));
@@ -3479,101 +3702,16 @@ class AdminController extends Controller
             @set_time_limit(300);
         }
 
-        $baseQuery = \App\Models\Transaction::with('user');
+        $computed = $this->buildCashierOverviewData($request, true);
+        $balMap   = $computed['balMap'];
+        $rows     = [];
 
-        if ($request->filled('cashier_id')) {
-            $baseQuery->where('user_id', $request->cashier_id);
-        }
+        foreach ($computed['displayTxs'] as $tx) {
+            $amt      = $this->fromPaise($this->toPaise($tx->amount));
+            $closeBal = $balMap[$tx->id] ?? 0.0;
+            $deltaP   = (strtoupper((string) $tx->type) === 'IN') ? $this->toPaise($tx->amount) : -$this->toPaise($tx->amount);
+            $openBal  = $this->fromPaise($this->toPaise($closeBal) - $deltaP);
 
-        $dateRange = $request->range ?? ($request->filled('date_from') || $request->filled('date_to') || $request->filled('start') || $request->filled('end') ? 'custom' : 'all');
-        $fromDateInput = $request->start ?: ($request->input('date_from') ?: $request->input('from'));
-        $toDateInput   = $request->end ?: ($request->input('date_to') ?: $request->input('to'));
-        $dateCol = DB::raw('COALESCE(transactions.date, transactions.created_at)');
-
-        if ($dateRange && $dateRange !== 'all') {
-            if ($dateRange === 'today') {
-                $baseQuery->whereDate($dateCol, Carbon::today());
-                $fromDateInput = Carbon::today()->format('Y-m-d');
-                $toDateInput = Carbon::today()->format('Y-m-d');
-            } elseif ($dateRange === 'yesterday') {
-                $baseQuery->whereDate($dateCol, Carbon::yesterday());
-                $fromDateInput = Carbon::yesterday()->format('Y-m-d');
-                $toDateInput = Carbon::yesterday()->format('Y-m-d');
-            } elseif ($dateRange === 'this_week') {
-                $baseQuery->whereBetween($dateCol, [Carbon::now()->startOfWeek(), Carbon::now()->endOfWeek()]);
-                $fromDateInput = Carbon::now()->startOfWeek()->format('Y-m-d');
-                $toDateInput = Carbon::now()->endOfWeek()->format('Y-m-d');
-            } elseif ($dateRange === 'last_week') {
-                $baseQuery->whereBetween($dateCol, [Carbon::now()->subWeek()->startOfWeek(), Carbon::now()->subWeek()->endOfWeek()]);
-                $fromDateInput = Carbon::now()->subWeek()->startOfWeek()->format('Y-m-d');
-                $toDateInput = Carbon::now()->subWeek()->endOfWeek()->format('Y-m-d');
-            } elseif ($dateRange === 'this_month') {
-                $baseQuery->whereBetween($dateCol, [Carbon::now()->startOfMonth(), Carbon::now()->endOfMonth()]);
-                $fromDateInput = Carbon::now()->startOfMonth()->format('Y-m-d');
-                $toDateInput = Carbon::now()->endOfMonth()->format('Y-m-d');
-            } elseif ($dateRange === 'last_month') {
-                $baseQuery->whereBetween($dateCol, [Carbon::now()->subMonth()->startOfMonth(), Carbon::now()->subMonth()->endOfMonth()]);
-                $fromDateInput = Carbon::now()->subMonth()->startOfMonth()->format('Y-m-d');
-                $toDateInput = Carbon::now()->subMonth()->endOfMonth()->format('Y-m-d');
-            } elseif ($dateRange === 'custom') {
-                if ($fromDateInput) {
-                    $baseQuery->whereDate($dateCol, '>=', $fromDateInput);
-                }
-                if ($toDateInput) {
-                    $baseQuery->whereDate($dateCol, '<=', $toDateInput);
-                }
-            }
-        }
-
-        $statusFilter = strtoupper(trim((string)($request->type ?: $request->status)));
-        if ($statusFilter && in_array($statusFilter, ['IN', 'OUT'])) {
-            $baseQuery->where('type', $statusFilter);
-        }
-
-        // Search Filter (Note, Description, Reference, Site, Category, Amount, User name)
-        if ($request->filled('q') || $request->filled('search')) {
-            $searchTerm = trim((string)($request->q ?: $request->search));
-            $baseQuery->where(function($sq) use ($searchTerm) {
-                $sq->where('note', 'LIKE', "%{$searchTerm}%")
-                   ->orWhere('description', 'LIKE', "%{$searchTerm}%")
-                   ->orWhere('reference', 'LIKE', "%{$searchTerm}%")
-                   ->orWhere('site', 'LIKE', "%{$searchTerm}%")
-                   ->orWhere('category', 'LIKE', "%{$searchTerm}%")
-                   ->orWhere('amount', 'LIKE', "%{$searchTerm}%")
-                   ->orWhereHas('user', function($uq) use ($searchTerm) {
-                       $uq->where('name', 'LIKE', "%{$searchTerm}%");
-                   });
-            });
-        }
-
-        // Chronological order for accurate running statement balance
-        $txs = $baseQuery->orderBy('date')->orderBy('created_at')->get();
-
-        // Calculate opening balance
-        $openingBalance = 0.00;
-        if ($request->filled('opening_balance')) {
-            $openingBalance = (float) $request->opening_balance;
-        } elseif ($fromDateInput) {
-            $prevQuery = \App\Models\Transaction::whereDate($dateCol, '<', $fromDateInput);
-            if ($request->filled('cashier_id')) {
-                $prevQuery->where('user_id', $request->cashier_id);
-            }
-            if ($statusFilter && in_array($statusFilter, ['IN', 'OUT'])) {
-                $prevQuery->where('type', $statusFilter);
-            }
-            $prevTxs = $prevQuery->get();
-            $openingBalance = (float) $prevTxs->sum(fn($t) => $t->type === 'IN' ? $t->amount : -$t->amount);
-        }
-
-        $runningBalance = $openingBalance;
-        $rows = [];
-        foreach ($txs as $tx) {
-            $openBal = $runningBalance;
-            if ($tx->type === 'IN') {
-                $runningBalance += (float) $tx->amount;
-            } else {
-                $runningBalance -= (float) $tx->amount;
-            }
             $rows[] = [
                 'id'           => $tx->id,
                 'date'         => $tx->date ?: $tx->created_at,
@@ -3582,47 +3720,49 @@ class AdminController extends Controller
                 'description'  => $tx->description,
                 'reference'    => $tx->reference,
                 'site'         => $tx->site ?? 'Pentapure',
-                'cashier_name' => $tx->user ? strtoupper($tx->user->name) : 'Unknown',
+                'cashier_name' => $tx->user ? strtoupper($tx->user->name) : 'UNKNOWN',
                 'type'         => $tx->type,
-                'amount'       => (float) $tx->amount,
+                'amount'       => $amt,
                 'opening_bal'  => $openBal,
-                'closing_bal'  => $runningBalance,
+                'closing_bal'  => $closeBal,
             ];
         }
 
-        $sumIn  = (float) $txs->where('type', 'IN')->sum('amount');
-        $sumOut = (float) $txs->where('type', 'OUT')->sum('amount');
-
-        $cashierModel = $request->filled('cashier_id') ? \App\Models\User::find($request->cashier_id) : null;
-        $cashierName = $cashierModel ? strtoupper($cashierModel->name) : 'ALL CASHIERS';
-
-        $fromDate = $fromDateInput ?: ($txs->first()?->created_at?->format('Y-m-d') ?? now()->format('Y-m-d'));
-        $toDate   = $toDateInput ?: now()->format('Y-m-d');
+        $cashierModel = $computed['cashierModel'];
+        $cashierName  = $cashierModel ? strtoupper($cashierModel->name) : 'ALL CASHIERS';
+        $summary      = $computed['summary'];
+        $siteInput    = $this->cleanFilterParam($request->input('site'));
+        $catInput     = $this->cleanFilterParam($request->input('category'));
 
         $data = [
-            'reportId'       => rand(1000, 9999),
-            'generatedOn'    => strtoupper(now()->format('d-M-Y H:i:s')),
-            'fromDate'       => $fromDate,
-            'toDate'         => $toDate,
-            'cashierName'    => $cashierName,
-            'cashierId'      => $cashierModel?->id ?? 'ALL',
-            'site'           => $request->site && $request->site !== 'all' ? strtoupper($request->site) : 'ALL',
-            'category'       => $request->category && $request->category !== 'all' ? strtoupper(str_replace('_',' ',$request->category)) : 'ALL',
-            'rows'           => $rows,
-            'openingBalance' => $openingBalance,
-            'closingBalance' => $runningBalance,
-            'sumIn'          => $sumIn,
-            'sumOut'         => $sumOut,
-            'totalRecords'   => count($rows),
-            'transactions'   => $txs,
-            'pageData'       => [
-                'transactions' => $txs,
-                'summary' => [
-                    'totalIn'  => $sumIn,
-                    'totalOut' => $sumOut,
-                    'balance'  => $sumIn - $sumOut,
-                    'byCashier' => [],
-                ]
+            'reportId'         => rand(1000, 9999),
+            'generatedOn'      => strtoupper(Carbon::now('Asia/Kolkata')->format('d-M-Y H:i:s')),
+            'fromDate'         => $computed['fromDateDisplay'],
+            'toDate'           => $computed['toDateDisplay'],
+            'dateRange'        => $computed['window']['dateRange'],
+            'cashierName'      => $cashierName,
+            'cashierId'        => $cashierModel?->id ?? 'ALL',
+            'site'             => ($siteInput !== '' && strtolower($siteInput) !== 'all') ? strtoupper($siteInput) : 'ALL',
+            'category'         => ($catInput !== '' && strtolower($catInput) !== 'all') ? strtoupper(str_replace('_', ' ', $catInput)) : 'ALL',
+            'statusFilter'     => $summary['statusFilter'],
+            'searchTerm'       => $summary['searchTerm'],
+            'hasOpeningBalance'=> $summary['hasOpeningBalance'],
+            'hasDisplayFilter' => $summary['hasDisplayFilter'],
+            'rows'             => $rows,
+            'openingBalance'   => $summary['openingBalance'],
+            'closingBalance'   => $summary['closingBalance'],
+            'sumIn'            => $summary['totalIn'],
+            'sumOut'           => $summary['totalOut'],
+            'periodNet'        => $summary['balance'],
+            'filteredIn'       => $summary['filteredIn'],
+            'filteredOut'      => $summary['filteredOut'],
+            'filteredNet'      => $summary['filteredNet'],
+            'byCashier'        => $summary['byCashier']->toArray(),
+            'totalRecords'     => count($rows),
+            'transactions'     => $computed['displayTxs'],
+            'pageData'         => [
+                'transactions' => $computed['displayTxs'],
+                'summary'      => $summary,
             ],
         ];
 

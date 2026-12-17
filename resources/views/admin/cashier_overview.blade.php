@@ -12,7 +12,7 @@
             <a href="{{ route(request()->segment(1) . '.cashier.logs') }}" class="btn" style="width:auto; padding:0.6rem 1rem; background-color:#eab308 !important; color:#000000 !important; font-weight:700; text-decoration:none; display:flex; align-items:center; gap:5px; border-radius:12px;" onmouseover="this.style.backgroundColor='#ca8a04'" onmouseout="this.style.backgroundColor='#eab308'">
                 📝 View Edit Logs
             </a>
-            <button type="button" class="btn" onclick="window.downloadPdfAsync('{{ route(request()->segment(1) . '.cashier_overview.pdf') }}', {{ json_encode(request()->all()) }}, this)" style="width:auto; padding:0.6rem 1rem; display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <button type="button" class="btn" onclick="exportCashierOverviewPdf('{{ route(request()->segment(1) . '.cashier_overview.pdf') }}', this)" style="width:auto; padding:0.6rem 1rem; display:flex; align-items:center; gap:5px; cursor:pointer;">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                 Export PDF
             </button>
@@ -94,27 +94,72 @@
         </form>
     </div>
 
+    @php
+        $summary = $pageData['summary'];
+        $hasOpening = !empty($summary['hasOpeningBalance']);
+        $openingBal = (float) ($summary['openingBalance'] ?? 0);
+        $periodNet  = (float) ($summary['balance'] ?? 0);
+        $closingBal = (float) ($summary['closingBalance'] ?? $periodNet);
+        $fmtInr = function ($amount) {
+            $val = (float) $amount;
+            if (abs($val) < 0.005) {
+                $val = 0.0;
+            }
+            return ($val < 0 ? '-₹' : '₹') . number_format(abs($val), 2);
+        };
+    @endphp
+
     <!-- Summary Cards -->
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:1rem; margin-bottom:2rem;">
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:1rem; margin-bottom:2rem;">
+        @if($hasOpening)
+        <div class="card" style="padding:1.2rem; border-left: 4px solid {{ $openingBal >= 0 ? '#0284c7' : 'var(--danger)' }};">
+            <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Opening Balance</div>
+            <div style="font-size:1.8rem; font-weight:bold; color:{{ $openingBal >= 0 ? '#0284c7' : 'var(--danger)' }}; margin-top:5px;">{{ $fmtInr($openingBal) }}</div>
+            @if(!empty($startDate))
+                <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Brought forward before {{ \Carbon\Carbon::parse($startDate)->format('d/m/Y') }}</div>
+            @endif
+        </div>
+        @endif
         <div class="card" style="padding:1.2rem; border-left: 4px solid #16a34a;">
             <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Total Income</div>
-            <div style="font-size:1.8rem; font-weight:bold; color:#16a34a; margin-top:5px;">₹{{ number_format($pageData['summary']['totalIn'], 2) }}</div>
+            <div style="font-size:1.8rem; font-weight:bold; color:#16a34a; margin-top:5px;">{{ $fmtInr($summary['totalIn']) }}</div>
+            @if($hasOpening)
+                <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Selected period cash in</div>
+            @endif
         </div>
         <div class="card" style="padding:1.2rem; border-left: 4px solid var(--danger);">
             <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Total Expenses</div>
-            <div style="font-size:1.8rem; font-weight:bold; color:var(--danger); margin-top:5px;">₹{{ number_format($pageData['summary']['totalOut'], 2) }}</div>
+            <div style="font-size:1.8rem; font-weight:bold; color:var(--danger); margin-top:5px;">{{ $fmtInr($summary['totalOut']) }}</div>
+            @if($hasOpening)
+                <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Selected period cash out</div>
+            @endif
         </div>
-        <div class="card" style="padding:1.2rem; border-left: 4px solid {{ $pageData['summary']['balance'] >= 0 ? '#16a34a' : 'var(--danger)' }};">
-            <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Net Balance</div>
-            <div style="font-size:1.8rem; font-weight:bold; color:{{ $pageData['summary']['balance'] >= 0 ? '#16a34a' : 'var(--danger)' }}; margin-top:5px;">₹{{ number_format($pageData['summary']['balance'], 2) }}</div>
+        <div class="card" style="padding:1.2rem; border-left: 4px solid {{ $periodNet >= 0 ? '#16a34a' : 'var(--danger)' }};">
+            <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">{{ $hasOpening ? 'Period Net Balance' : 'Net Balance' }}</div>
+            <div style="font-size:1.8rem; font-weight:bold; color:{{ $periodNet >= 0 ? '#16a34a' : 'var(--danger)' }}; margin-top:5px;">{{ $fmtInr($periodNet) }}</div>
+            @if($hasOpening)
+                <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Income &minus; Expenses (period only)</div>
+            @endif
         </div>
+        @if($hasOpening)
+        <div class="card" style="padding:1.2rem; border-left: 4px solid {{ $closingBal >= 0 ? '#16a34a' : 'var(--danger)' }};">
+            <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Closing Balance</div>
+            <div style="font-size:1.8rem; font-weight:bold; color:{{ $closingBal >= 0 ? '#16a34a' : 'var(--danger)' }}; margin-top:5px;">{{ $fmtInr($closingBal) }}</div>
+            <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Opening + Income &minus; Expenses</div>
+        </div>
+        @endif
     </div>
 
     <!-- Cashier Breakdown -->
     <div style="margin-top:0.5rem; margin-bottom:2rem;">
         <h3 class="mb-1">Cashier Breakdown</h3>
         <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap:1rem;">
-            @foreach($pageData['summary']['byCashier'] as $vals)
+            @foreach($summary['byCashier'] as $vals)
+            @php
+                $cOpen = (float) ($vals['openingBalance'] ?? 0);
+                $cNet  = (float) ($vals['net'] ?? ($vals['in'] - $vals['out']));
+                $cBal  = (float) ($vals['balance'] ?? ($cOpen + $cNet));
+            @endphp
             <div class="card" style="padding:1rem;">
                 <div style="font-weight:600; color:var(--primary-light); margin-bottom:8px; border-bottom:1px solid var(--glass-border); padding-bottom:5px;">
                     <div>{{ strtoupper($vals['name']) }}</div>
@@ -122,6 +167,12 @@
                         <div style="font-size:0.75rem; color:var(--text-muted); font-weight:600; text-transform:none; margin-top:2px;">User ID: {{ $vals['username'] }}</div>
                     @endif
                 </div>
+                @if($hasOpening)
+                <div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:2px;">
+                    <span style="color:var(--text-muted);">Opening:</span>
+                    <span style="color:{{ $cOpen >= 0 ? '#0284c7' : 'var(--danger)' }}; font-weight:600;">{{ $fmtInr($cOpen) }}</span>
+                </div>
+                @endif
                 <div style="display:flex; justify-content:space-between; font-size:0.9rem;">
                     <span style="color:var(--text-muted);">In:</span>
                     <span style="color:#16a34a; font-weight:600;">₹{{ number_format($vals['in'], 2) }}</span>
@@ -130,9 +181,15 @@
                     <span style="color:var(--text-muted);">Out:</span>
                     <span style="color:var(--danger); font-weight:600;">₹{{ number_format($vals['out'], 2) }}</span>
                 </div>
+                @if($hasOpening)
+                <div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-top:2px;">
+                    <span style="color:var(--text-muted);">Period Net:</span>
+                    <span style="font-weight:600; color:{{ $cNet >= 0 ? '#16a34a' : 'var(--danger)' }};">{{ $fmtInr($cNet) }}</span>
+                </div>
+                @endif
                 <div style="display:flex; justify-content:space-between; font-size:0.9rem; margin-top:5px; padding-top:5px; border-top:1px dashed var(--glass-border);">
-                    <span style="color:var(--text-muted);">Balance:</span>
-                    <span style="font-weight:bold; color:{{ $vals['balance'] >= 0 ? '#16a34a' : 'var(--danger)' }};">₹{{ number_format($vals['balance'], 2) }}</span>
+                    <span style="color:var(--text-muted);">{{ $hasOpening ? 'Closing Balance:' : 'Balance:' }}</span>
+                    <span style="font-weight:bold; color:{{ $cBal >= 0 ? '#16a34a' : 'var(--danger)' }};">{{ $fmtInr($cBal) }}</span>
                 </div>
             </div>
             @endforeach
@@ -142,10 +199,10 @@
     @php
         if (!isset($pageData['balMap'])) {
             $balMap = [];
-            $runningBal = 0;
+            $runningBal = $hasOpening ? $openingBal : 0.0;
             $chrono = collect($pageData['transactions'])->sort(function($a, $b) {
-                $tA = strtotime($a->date ?: $a->created_at);
-                $tB = strtotime($b->date ?: $b->created_at);
+                $tA = \Carbon\Carbon::parse($a->date ?: $a->created_at, 'Asia/Kolkata')->getTimestamp();
+                $tB = \Carbon\Carbon::parse($b->date ?: $b->created_at, 'Asia/Kolkata')->getTimestamp();
                 return $tA === $tB ? ($a->id <=> $b->id) : ($tA <=> $tB);
             });
             foreach ($chrono as $t) {
@@ -158,7 +215,20 @@
 
     <!-- Details Table -->
     <div class="card" style="padding:1.2rem; margin-bottom:2rem;">
-        <div class="card-title" style="margin-bottom:1rem;">Transaction Ledger</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
+            <div class="card-title" style="margin:0;">Transaction Ledger</div>
+            @if(!empty($summary['hasDisplayFilter']))
+                <div style="font-size:0.82rem; font-weight:600; padding:4px 10px; border-radius:6px; background:var(--bg-hover); border:1px solid var(--border-soft); color:var(--text-main);">
+                    Filtered ({{ $summary['filteredCount'] ?? 0 }} rows{{ !empty($summary['statusFilter']) ? ' — ' . ($summary['statusFilter'] === 'IN' ? 'Cash In' : 'Cash Out') : '' }}):
+                    @if(($summary['filteredIn'] ?? 0) > 0)
+                        <span style="color:#16a34a;">+{{ $fmtInr($summary['filteredIn']) }}</span>
+                    @endif
+                    @if(($summary['filteredOut'] ?? 0) > 0)
+                        <span style="color:var(--danger);">-{{ $fmtInr($summary['filteredOut']) }}</span>
+                    @endif
+                </div>
+            @endif
+        </div>
         <div class="table-container" style="overflow-x:auto;">
             <table id="admin-cashier-table" style="width:100%; border-collapse:collapse; font-size:0.85rem;">
                 <thead>
@@ -206,7 +276,7 @@
                         </td>
                         @php $cBal = $pageData['balMap'][$tx->id] ?? 0; @endphp
                         <td style="padding:12px; font-weight:bold; color:{{ $cBal >= 0 ? '#16a34a' : '#dc2626' }}; text-align:right; white-space:nowrap;">
-                            ₹{{ number_format($cBal, 2) }}
+                            {{ $fmtInr($cBal) }}
                         </td>
                         <td style="padding:12px; text-align:center; min-width:90px;">
                             @if($tx->bills && $tx->bills->count() > 0)
@@ -289,6 +359,34 @@
 </div>
 
 <script>
+function exportCashierOverviewPdf(pdfUrl, btn) {
+  const form = document.getElementById('cashierOverviewFilterForm');
+  const params = {};
+  if (form) {
+    const fd = new FormData(form);
+    for (const [k, v] of fd.entries()) {
+      const val = String(v ?? '').trim();
+      if (val !== '' && val.toLowerCase() !== 'null') {
+        params[k] = val;
+      }
+    }
+  }
+  const urlSearch = new URLSearchParams(window.location.search);
+  for (const [k, v] of urlSearch.entries()) {
+    const val = String(v ?? '').trim();
+    if (val !== '' && val.toLowerCase() !== 'null' && !(k in params)) {
+      params[k] = val;
+    }
+  }
+  if (typeof window.downloadPdfAsync === 'function') {
+    window.downloadPdfAsync(pdfUrl, params, btn);
+  } else {
+    const target = new URL(pdfUrl, window.location.origin);
+    Object.keys(params).forEach(k => target.searchParams.set(k, params[k]));
+    window.location.href = target.toString();
+  }
+}
+
 function recoverOldBillsPrompt() {
   Swal.fire({
     title: 'Scan & Recover Bill Images?',

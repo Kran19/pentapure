@@ -560,4 +560,117 @@ class PdfGenerationTest extends TestCase
             }
         }
     }
+
+    public function test_admin_cashier_overview_pdf_matches_ui_opening_closing_cashier_breakdown_and_negative_sign(): void
+    {
+        Transaction::query()->delete();
+
+        $cashierTwo = User::create([
+            'name' => 'Cashier Two',
+            'email' => 'cashier2@example.com',
+            'password' => 'password123',
+            'role' => 'CASHIER',
+            'status' => 'ACTIVE',
+        ]);
+
+        $weekStart = \Carbon\Carbon::now('Asia/Kolkata')->startOfWeek();
+
+        // Pre-week transactions -> Opening Balance = +5,000 - 20,000 = -15,000.00
+        Transaction::create([
+            'user_id'    => $this->cashierUser->id,
+            'type'       => 'IN',
+            'amount'     => 5000.00,
+            'category'   => 'sales',
+            'note'       => 'Prior Cash One In',
+            'date'       => $weekStart->copy()->subDays(6)->format('Y-m-d 10:00:00'),
+            'created_at' => $weekStart->copy()->subDays(6)->format('Y-m-d 10:00:00'),
+        ]);
+        Transaction::create([
+            'user_id'    => $cashierTwo->id,
+            'type'       => 'OUT',
+            'amount'     => 20000.00,
+            'category'   => 'expense',
+            'note'       => 'Prior Cash Two Out',
+            'date'       => $weekStart->copy()->subDays(2)->format('Y-m-d 18:00:00'),
+            'created_at' => $weekStart->copy()->subDays(2)->format('Y-m-d 18:00:00'),
+        ]);
+
+        // This week transactions sharing exact timestamp (tie-break strictly by id asc)
+        $sameTs = $weekStart->copy()->addHours(9)->format('Y-m-d H:i:s');
+        $txW1 = Transaction::create([
+            'user_id'    => $this->cashierUser->id,
+            'type'       => 'IN',
+            'amount'     => 2000.00,
+            'category'   => 'sales',
+            'note'       => 'Week Entry One',
+            'date'       => $sameTs,
+            'created_at' => $sameTs,
+        ]);
+        $txW2 = Transaction::create([
+            'user_id'    => $cashierTwo->id,
+            'type'       => 'OUT',
+            'amount'     => 1000.00,
+            'category'   => 'expense',
+            'note'       => 'Week Entry Two',
+            'date'       => $sameTs,
+            'created_at' => $sameTs,
+        ]);
+
+        $session = ['auth_user' => [
+            'id' => $this->adminUser->id,
+            'name' => $this->adminUser->name,
+            'role' => 'ADMIN',
+        ]];
+
+        // 1. Capture UI summary & PDF view data for range=this_week + type=OUT (with cashier_id="null" string)
+        $uiData = null;
+        \Illuminate\Support\Facades\View::composer('admin.cashier_overview', function ($v) use (&$uiData) {
+            $uiData = $v->getData()['pageData'] ?? null;
+        });
+        $this->withSession($session)
+            ->get('/admin/cashier-overview?range=this_week&cashier_id=null&type=OUT')
+            ->assertStatus(200);
+
+        $pdfData = null;
+        \Illuminate\Support\Facades\View::composer('admin.cashier_overview_pdf', function ($v) use (&$pdfData) {
+            $pdfData = $v->getData();
+        });
+        $pdfResp = $this->withSession($session)
+            ->postJson('/admin/cashier-overview/pdf', [
+                'range' => 'this_week',
+                'cashier_id' => null,
+                'type' => 'OUT',
+            ]);
+        $pdfResp->assertStatus(200);
+        $pdfResp->assertHeader('Content-Type', 'application/pdf');
+
+        // Exact UI <-> PDF parity assertions
+        $this->assertNotNull($uiData);
+        $this->assertNotNull($pdfData);
+        $this->assertEquals(-15000.00, $pdfData['openingBalance']);
+        $this->assertEquals($uiData['summary']['openingBalance'], $pdfData['openingBalance']);
+        $this->assertEquals($uiData['summary']['totalIn'], $pdfData['sumIn']);
+        $this->assertEquals($uiData['summary']['totalOut'], $pdfData['sumOut']);
+        $this->assertEquals($uiData['summary']['closingBalance'], $pdfData['closingBalance']);
+        $this->assertEquals(-14000.00, $pdfData['closingBalance']);
+
+        // Filtered OUT-only PDF still preserves true chronological running balance of Week Entry Two
+        $this->assertCount(1, $pdfData['rows']);
+        $this->assertEquals($txW2->id, $pdfData['rows'][0]['id']);
+        $this->assertEquals(-13000.00, $pdfData['rows'][0]['opening_bal']);
+        $this->assertEquals(-14000.00, $pdfData['rows'][0]['closing_bal']);
+        $this->assertEquals($uiData['balMap'][$txW2->id], $pdfData['rows'][0]['closing_bal']);
+
+        // Rendered PDF HTML includes Cashier column, Cashier Breakdown, filter label, and NEGATIVE sign (-₹14,000.00)
+        $rendered = view('admin.cashier_overview_pdf', $pdfData)->render();
+        $this->assertStringContainsString('CASHIER BREAKDOWN', $rendered);
+        $this->assertStringContainsString('CASHIER ONE', $rendered);
+        $this->assertStringContainsString('CASHIER TWO', $rendered);
+        $this->assertStringContainsString('CASH OUT ONLY', $rendered);
+        $this->assertStringContainsString('OPENING BALANCE: -₹15,000.00', $rendered);
+        $this->assertStringContainsString('CLOSING BALANCE: -₹14,000.00', $rendered);
+        $this->assertStringContainsString('-₹14,000.00', $rendered);
+        $this->assertStringContainsString('TOTAL (ALL CASHIERS)', $rendered);
+        $this->assertStringNotContainsString('WEEK ENTRY ONE', $rendered);
+    }
 }
