@@ -555,12 +555,18 @@ html.dark-mode .highlight-dispatch-date,
                 </div>
                 <div style="display:flex; flex-wrap:wrap; gap:8px;">
                   @foreach($sortedLogs as $dLog)
+                    @php
+                      $hasThisRoundLr = collect($orderLrCopies)->contains(fn($c) => (int) ($c['logId'] ?? 0) === (int) $dLog->id);
+                    @endphp
                     <div style="font-size:0.8rem; background:var(--card-bg, rgba(255,255,255,0.05)); padding:4px 10px; border-radius:6px; border:1px solid var(--border-soft, rgba(0,0,0,0.1)); display:inline-flex; align-items:center; gap:6px;">
                       <span style="font-weight:700; color:#0284c7;">DSP-{{ str_pad($dLog->id, 4, '0', STR_PAD_LEFT) }}</span>
                       <span style="color:var(--text-muted);">•</span>
                       <span style="font-weight:600; color:var(--text-main);">{{ $dLog->created_at ? $dLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') : ($dLog->date ? \Carbon\Carbon::parse($dLog->date)->format('d-m-Y') : 'N/A') }}</span>
                       @if($dLog->user)
                         <span style="color:var(--text-muted); font-size:0.75rem;">by {{ $dLog->user->name }}</span>
+                      @endif
+                      @if($hasThisRoundLr)
+                        <span style="background:rgba(22,163,74,0.12); color:#15803d; font-size:0.7rem; font-weight:700; padding:1px 6px; border-radius:4px;">📷 LR</span>
                       @endif
                     </div>
                   @endforeach
@@ -649,7 +655,7 @@ html.dark-mode .highlight-dispatch-date,
               </div>
             @endif
 
-            @if(!empty($orderMissingLogs))
+            @if($orderLrCount === 0 && !empty($orderMissingLogs))
               <div style="margin-bottom:1rem; padding:10px 14px; background:#fffbeb; border:1px dashed #f59e0b; border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                 <div style="font-size:0.8rem; color:#b45309;">
                   <strong>⚠️ LR File Missing on Disk:</strong>

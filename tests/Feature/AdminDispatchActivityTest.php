@@ -326,18 +326,38 @@ class AdminDispatchActivityTest extends TestCase
                 'created_at'     => '2026-10-23 12:21:00',
             ]);
 
+            // Round 5 (query-string dirty path + superseded missing legacy path): ?v=999 stripped safely & valid LRs suppress false missing alert
+            $lrPathQueryDirty = 'lr_images/test_act_query_dirty.jpg?v=999';
+            $cleanupPaths[] = $lrPathQueryDirty;
+            \App\Http\Controllers\DispatchController::writeBinaryToLrDirectories('test_act_query_dirty.jpg', $pngBytes);
+            DispatchLog::create([
+                'order_id'       => $order->id,
+                'user_id'        => $admin->id,
+                'transporter_id' => $transporter->id,
+                'lr_image_path'  => $lrPathQueryDirty,
+                'lr_no'          => 'LR-R5',
+                'created_at'     => '2026-10-23 13:00:00',
+            ]);
+            DispatchLog::create([
+                'order_id'       => $order->id,
+                'user_id'        => $admin->id,
+                'transporter_id' => $transporter->id,
+                'lr_image_path'  => 'lr_images/LR_superseded_missing.jpg',
+                'created_at'     => '2026-10-21 09:00:00',
+            ]);
+
             $response = $this->withSession($session)->get('/admin/dispatch-activity');
             $response->assertStatus(200);
             $html = $response->getContent();
 
-            // Must show ALL 4 LR images (never LR File Missing just because latest round is null or backup was DB/vault only)
-            $this->assertStringContainsString('4 LRs', $html);
-            $this->assertStringContainsString('4 Copies', $html);
+            // Must show ALL 5 valid LR images (never LR File Missing when order has valid LR images)
+            $this->assertStringContainsString('5 LRs', $html);
+            $this->assertStringContainsString('5 Copies', $html);
             $this->assertStringContainsString('/admin/dispatch/view-lr/' . $log1->id . '?idx=0', $html);
             $this->assertStringContainsString('/admin/dispatch/view-lr/' . $log1->id . '?idx=1', $html);
             $this->assertStringContainsString('/admin/dispatch/view-lr/' . $log2->id . '?idx=0', $html);
             $this->assertStringContainsString('/admin/dispatch/view-lr/' . $log3->id . '?idx=0', $html);
-            $this->assertStringContainsString('Download All (4) LRs (ZIP)', $html);
+            $this->assertStringContainsString('Download All (5) LRs (ZIP)', $html);
             $this->assertStringNotContainsString('LR File Missing on Disk', $html);
 
             // Auto-recover endpoint works cleanly
