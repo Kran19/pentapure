@@ -223,4 +223,51 @@ class DispatchLrImageHandlingTest extends TestCase
         $clearResp->assertStatus(200)->assertJson(['success' => true]);
         $this->assertNull($log2->fresh()->lr_image_path);
     }
+
+    public function test_auto_recover_and_dispatch_log_id_backup_restore_even_when_path_was_cleared(): void
+    {
+        $targetFilename = 'LR_log_id_heal_' . uniqid() . '.jpg';
+        $targetRelPath = 'lr_images/' . $targetFilename;
+        $this->createdLrPaths[] = $targetRelPath;
+
+        $log = DispatchLog::create([
+            'order_id'      => $this->order->id,
+            'user_id'       => $this->subAdmin->id,
+            'lr_image_path' => null,
+        ]);
+
+        DispatchLrBackup::create([
+            'dispatch_log_id' => $log->id,
+            'file_name'       => $targetFilename,
+            'file_path'       => $targetRelPath,
+            'mime_type'       => 'image/png',
+            'image_base64'    => base64_encode($this->samplePngBytes()),
+        ]);
+
+        // 1. Visiting dispatch history heals log->lr_image_path from dispatch_log_id backup automatically
+        $resp = $this->withSession($this->subAdminSession())->get('/sub_admin/dispatch/history');
+        $resp->assertStatus(200);
+        $resp->assertSee('LR UPLOADED');
+        $this->assertEquals($targetRelPath, $log->fresh()->lr_image_path);
+        $this->assertNotNull(DispatchController::findExistingDiskFileOnly($targetRelPath));
+
+        // 2. Streaming and downloading work
+        $this->withSession($this->subAdminSession())->get('/sub_admin/dispatch/view-lr/' . $log->id)->assertStatus(200);
+        $this->withSession($this->subAdminSession())->get('/sub_admin/dispatch/download-lr/' . $log->id)->assertStatus(200);
+
+        // 3. Inline data URI inside lr_image_path is never split on commas and resolves cleanly
+        $logInline = DispatchLog::create([
+            'order_id'      => $this->order->id,
+            'user_id'       => $this->subAdmin->id,
+            'lr_image_path' => $this->samplePngDataUrl(),
+        ]);
+        $paths = DispatchController::getLrImagePaths($logInline);
+        $this->assertCount(1, $paths);
+        $resolved = DispatchController::resolveLocalFilePath($paths[0], (int) $logInline->id);
+        $this->assertNotNull($resolved);
+        $logInline->refresh();
+        if ($logInline->lr_image_path) {
+            $this->createdLrPaths[] = $logInline->lr_image_path;
+        }
+    }
 }

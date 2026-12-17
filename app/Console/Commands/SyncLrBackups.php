@@ -22,7 +22,7 @@ class SyncLrBackups extends Command
             foreach (DispatchController::getLrImagePaths($log) as $rp) {
                 // resolveLocalFilePath automatically self-heals from DB if missing on disk!
                 $hadDiskDirect = DispatchController::findExistingDiskFileOnly($rp);
-                $resolved = DispatchController::resolveLocalFilePath($rp);
+                $resolved = DispatchController::resolveLocalFilePath($rp, (int) $log->id);
 
                 if ($resolved && file_exists($resolved)) {
                     if (!$hadDiskDirect) {

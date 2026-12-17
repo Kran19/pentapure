@@ -1158,14 +1158,25 @@ class DispatchController extends Controller
         }
 
         $relativeDir = 'lr_images';
-        $targetDirs = array_values(array_unique([
-            storage_path('app/public/' . $relativeDir),
-            storage_path('app/lr_vault'),
-            public_path($relativeDir),
-            base_path('../public_html/' . $relativeDir),
-            base_path('../public_html/penta-pure/' . $relativeDir),
-            base_path('public/' . $relativeDir),
-        ]));
+        $targetDirs = array_values(array_unique(array_filter(array_merge(
+            [
+                storage_path('app/public/' . $relativeDir),
+                storage_path('app/lr_vault'),
+                public_path($relativeDir),
+                base_path('public/' . $relativeDir),
+                base_path('../public_html/' . $relativeDir),
+                base_path('../public_html/penta-pure/' . $relativeDir),
+                base_path('../domains/pentapureadmin.in/public_html/' . $relativeDir),
+            ],
+            str_contains(str_replace('\\', '/', base_path()), '/home/')
+                ? [
+                    dirname(base_path()) . '/_fleet_vault/lr_images_backup',
+                    '/home/u192814865/_fleet_vault/lr_images_backup',
+                    '/home/u192814865/domains/pentapureadmin.in/public_html/' . $relativeDir,
+                    '/home/u192814865/public_html/' . $relativeDir,
+                ]
+                : []
+        ))));
 
         $savedCount = 0;
         foreach ($targetDirs as $dir) {
@@ -1278,13 +1289,20 @@ class DispatchController extends Controller
             public_path($relative),
             storage_path('app/public/' . $relative),
             base_path('../public_html/' . $relative),
+            base_path('../domains/pentapureadmin.in/public_html/' . $relative),
             base_path('public/' . $relative),
         ];
         if ($basename && $basename !== '.' && $basename !== '..') {
             $paths[] = public_path('lr_images/' . $basename);
             $paths[] = base_path('../public_html/lr_images/' . $basename);
+            $paths[] = base_path('../public_html/penta-pure/lr_images/' . $basename);
+            $paths[] = base_path('../domains/pentapureadmin.in/public_html/lr_images/' . $basename);
             $paths[] = storage_path('app/public/lr_images/' . $basename);
             $paths[] = storage_path('app/lr_vault/' . $basename);
+            if (str_contains(str_replace('\\', '/', base_path()), '/home/')) {
+                $paths[] = dirname(base_path()) . '/_fleet_vault/lr_images_backup/' . $basename;
+                $paths[] = '/home/u192814865/_fleet_vault/lr_images_backup/' . $basename;
+            }
         }
 
         foreach (array_unique($paths) as $p) {
@@ -1318,10 +1336,26 @@ class DispatchController extends Controller
         $rawPaths = self::getLrImagePaths($log);
         $validResolved = [];
         foreach ($rawPaths as $rp) {
-            $resolved = self::resolveLocalFilePath($rp);
+            $resolved = self::resolveLocalFilePath($rp, (int) $log->id);
             if ($resolved) {
                 $validResolved[] = $resolved;
             }
+        }
+
+        // Also check DB backup directly linked by dispatch_log_id even if lr_image_path was blank/stale
+        if (empty($validResolved)) {
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                    $directBackups = \App\Models\DispatchLrBackup::where('dispatch_log_id', $log->id)->get();
+                    foreach ($directBackups as $dbBkp) {
+                        $bPath = $dbBkp->file_path ?: ('lr_images/' . $dbBkp->file_name);
+                        $res = self::resolveLocalFilePath($bPath, (int) $log->id);
+                        if ($res) {
+                            $validResolved[] = $res;
+                        }
+                    }
+                }
+            } catch (\Throwable $ignored) {}
         }
 
         if (empty($validResolved) && $log->order && $log->order->dispatchLogs) {
@@ -1330,7 +1364,7 @@ class DispatchController extends Controller
                     continue;
                 }
                 foreach (self::getLrImagePaths($ol) as $orp) {
-                    $res = self::resolveLocalFilePath($orp);
+                    $res = self::resolveLocalFilePath($orp, (int) $ol->id);
                     if ($res) {
                         $validResolved[] = $res;
                     }
@@ -1370,11 +1404,17 @@ class DispatchController extends Controller
         if (!$log || empty($log->lr_image_path)) {
             return [];
         }
-        $raw = trim($log->lr_image_path);
+        $raw = trim((string) $log->lr_image_path);
+        if ($raw === '') {
+            return [];
+        }
+        if (str_starts_with($raw, 'data:image/')) {
+            return [$raw];
+        }
         if (str_starts_with($raw, '[') && str_ends_with($raw, ']')) {
             $decoded = json_decode($raw, true);
             if (is_array($decoded)) {
-                return array_values(array_filter($decoded));
+                return array_values(array_filter(array_map(fn($p) => is_string($p) ? trim($p) : '', $decoded)));
             }
         }
         if (str_contains($raw, ',')) {
@@ -1383,99 +1423,625 @@ class DispatchController extends Controller
         return [$raw];
     }
 
+    protected static ?array $diskBasenameIndex = null;
+    protected static array $syncedDiskCache = [];
+    protected static bool $dbBackupFilenameCacheLoaded = false;
+    protected static array $dbBackupFilenameSet = [];
+
+    /**
+     * Reset static per-request caches (useful in long-running commands/tests).
+     */
+    public static function resetLrResolutionCaches(): void
+    {
+        self::$diskBasenameIndex = null;
+        self::$syncedDiskCache = [];
+        self::$dbBackupFilenameCacheLoaded = false;
+        self::$dbBackupFilenameSet = [];
+    }
+
+    /**
+     * Build a fast case-insensitive basename -> file path index across existing LR & backup folders.
+     */
+    protected static function lookupBasenameInLrDirectories(string $basename): ?string
+    {
+        $key = strtolower($basename);
+        if ($key === '' || $key === '.' || $key === '..') {
+            return null;
+        }
+
+        if (self::$diskBasenameIndex === null) {
+            self::$diskBasenameIndex = [];
+            $scanDirs = array_values(array_unique(array_filter(array_merge(
+                [
+                    public_path('lr_images'),
+                    public_path('uploads/lr'),
+                    public_path('storage/lr_images'),
+                    storage_path('app/public/lr_images'),
+                    storage_path('app/public/uploads/lr'),
+                    storage_path('app/lr_vault'),
+                    base_path('public/lr_images'),
+                    base_path('../public_html/lr_images'),
+                    base_path('../public_html/uploads/lr'),
+                    base_path('../public_html/penta-pure/lr_images'),
+                    base_path('../domains/pentapureadmin.in/public_html/lr_images'),
+                    base_path('../domains/pentapureadmin.in/public_html/storage/lr_images'),
+                    base_path('../domains/pentapureadmin.in/public_html/uploads/lr'),
+                    dirname(base_path()) . '/_fleet_vault/lr_images_backup',
+                    dirname(base_path(), 2) . '/_fleet_vault/lr_images_backup',
+                    base_path('../../../_fleet_vault/lr_images_backup'),
+                ],
+                str_contains(str_replace('\\', '/', base_path()), '/home/')
+                    ? [
+                        '/home/u192814865/domains/pentapureadmin.in/public_html/lr_images',
+                        '/home/u192814865/domains/pentapureadmin.in/public_html/storage/lr_images',
+                        '/home/u192814865/public_html/lr_images',
+                        '/home/u192814865/public_html/storage/lr_images',
+                        '/home/u192814865/pentapure/public/lr_images',
+                        '/home/u192814865/pentapure/storage/app/public/lr_images',
+                        '/home/u192814865/pentapure/storage/app/lr_vault',
+                        '/home/u192814865/_fleet_vault/lr_images_backup',
+                        '/home/backup-works/pentapure/public/lr_images',
+                        '/home/backup-works/pentapure/storage/app/public/lr_images',
+                        '/home/backup-works/public_html/lr_images',
+                        '/home/backup-works/lr_images',
+                    ]
+                    : []
+            ))));
+
+            foreach ($scanDirs as $dir) {
+                if (!$dir || !is_dir($dir)) {
+                    continue;
+                }
+                $entries = @scandir($dir);
+                if (!is_array($entries)) {
+                    continue;
+                }
+                foreach ($entries as $entry) {
+                    if ($entry === '.' || $entry === '..') {
+                        continue;
+                    }
+                    $full = $dir . DIRECTORY_SEPARATOR . $entry;
+                    if (is_file($full) && @filesize($full) > 0) {
+                        $lower = strtolower($entry);
+                        if (!isset(self::$diskBasenameIndex[$lower])) {
+                            self::$diskBasenameIndex[$lower] = realpath($full) ?: $full;
+                        }
+                    }
+                }
+            }
+        }
+
+        return self::$diskBasenameIndex[$key] ?? null;
+    }
+
     /**
      * Locate an existing LR file strictly on disk (without triggering DB self-heal).
      */
     public static function findExistingDiskFileOnly(string $rp): ?string
     {
-        if (empty(trim($rp))) {
+        $cleanRp = trim($rp);
+        if ($cleanRp === '' || str_starts_with($cleanRp, 'data:image/')) {
             return null;
         }
-        $cleanRp = trim($rp);
-        if (str_starts_with($cleanRp, 'http://') || str_starts_with($cleanRp, 'https://')) {
-            $cleanRp = (string) parse_url($cleanRp, PHP_URL_PATH);
+
+        if (file_exists($cleanRp) && is_file($cleanRp) && @filesize($cleanRp) > 0) {
+            return realpath($cleanRp) ?: $cleanRp;
         }
+
+        if (str_starts_with($cleanRp, 'http://') || str_starts_with($cleanRp, 'https://')) {
+            $urlPath = (string) parse_url($cleanRp, PHP_URL_PATH);
+            if ($urlPath !== '') {
+                $cleanRp = $urlPath;
+            }
+        }
+
         $relative = ltrim(str_replace('\\', '/', $cleanRp), '/');
         if ($relative === '') {
             return null;
         }
 
+        $withoutPrefix = ltrim(preg_replace('/^(public\/|storage\/)+/i', '', $relative), '/');
+        $basename = basename($relative);
+
         $candidates = [
             public_path($relative),
-            base_path('../public_html/' . $relative),
+            public_path($withoutPrefix),
+            public_path('storage/' . $withoutPrefix),
             storage_path('app/public/' . $relative),
+            storage_path('app/public/' . $withoutPrefix),
+            storage_path('app/' . $relative),
+            storage_path('app/' . $withoutPrefix),
             storage_path($relative),
             base_path($relative),
-            base_path('../public_html/penta-pure/' . $relative),
             base_path('public/' . $relative),
+            base_path('../public_html/' . $relative),
+            base_path('../public_html/' . $withoutPrefix),
+            base_path('../public_html/storage/' . $withoutPrefix),
+            base_path('../public_html/penta-pure/' . $relative),
+            base_path('../domains/pentapureadmin.in/public_html/' . $relative),
+            base_path('../domains/pentapureadmin.in/public_html/' . $withoutPrefix),
+            base_path('../domains/pentapureadmin.in/public_html/storage/' . $withoutPrefix),
         ];
 
-        if (str_starts_with($relative, 'public/')) {
-            $sub = substr($relative, 7);
-            $candidates[] = public_path($sub);
-            $candidates[] = base_path('../public_html/' . $sub);
-            $candidates[] = storage_path('app/public/' . $sub);
-            $candidates[] = base_path('../public_html/penta-pure/' . $sub);
+        if (str_contains(str_replace('\\', '/', base_path()), '/home/')) {
+            $candidates[] = '/home/u192814865/domains/pentapureadmin.in/public_html/' . $relative;
+            $candidates[] = '/home/u192814865/domains/pentapureadmin.in/public_html/' . $withoutPrefix;
+            $candidates[] = '/home/u192814865/public_html/' . $relative;
+            $candidates[] = '/home/u192814865/public_html/' . $withoutPrefix;
+            $candidates[] = '/home/u192814865/pentapure/public/' . $relative;
+            $candidates[] = '/home/u192814865/pentapure/storage/app/public/' . $withoutPrefix;
+            $candidates[] = '/home/backup-works/pentapure/public/' . $relative;
+            $candidates[] = '/home/backup-works/public_html/' . $relative;
         }
 
-        if (str_starts_with($relative, 'storage/')) {
-            $sub = substr($relative, 8);
-            $candidates[] = storage_path('app/public/' . $sub);
-            $candidates[] = public_path($sub);
-            $candidates[] = base_path('../public_html/storage/' . $sub);
-        }
+        try {
+            $candidates[] = \Illuminate\Support\Facades\Storage::disk('public')->path($relative);
+            $candidates[] = \Illuminate\Support\Facades\Storage::disk('public')->path($withoutPrefix);
+        } catch (\Throwable $ignored) {}
 
-        $basename = basename($relative);
         if ($basename && $basename !== '.' && $basename !== '..') {
-            $candidates[] = public_path('lr_images/' . $basename);
-            $candidates[] = base_path('../public_html/lr_images/' . $basename);
-            $candidates[] = storage_path('app/public/lr_images/' . $basename);
+            $subDirs = ['lr_images/', 'uploads/lr/', 'lr_vault/'];
+            foreach ($subDirs as $sd) {
+                $candidates[] = public_path($sd . $basename);
+                $candidates[] = storage_path('app/public/' . $sd . $basename);
+                $candidates[] = base_path('../public_html/' . $sd . $basename);
+                $candidates[] = base_path('../domains/pentapureadmin.in/public_html/' . $sd . $basename);
+            }
             $candidates[] = storage_path('app/lr_vault/' . $basename);
+            $candidates[] = base_path('../public_html/penta-pure/lr_images/' . $basename);
+            $candidates[] = dirname(base_path()) . '/_fleet_vault/lr_images_backup/' . $basename;
+            $candidates[] = dirname(base_path(), 2) . '/_fleet_vault/lr_images_backup/' . $basename;
             $candidates[] = base_path('../../../_fleet_vault/lr_images_backup/' . $basename);
+
+            if (str_contains(str_replace('\\', '/', base_path()), '/home/')) {
+                $candidates[] = '/home/u192814865/_fleet_vault/lr_images_backup/' . $basename;
+                $candidates[] = '/home/u192814865/domains/pentapureadmin.in/public_html/storage/lr_images/' . $basename;
+                $candidates[] = '/home/u192814865/public_html/storage/lr_images/' . $basename;
+                $candidates[] = '/home/backup-works/pentapure/public/lr_images/' . $basename;
+                $candidates[] = '/home/backup-works/pentapure/storage/app/public/lr_images/' . $basename;
+                $candidates[] = '/home/backup-works/public_html/lr_images/' . $basename;
+                $candidates[] = '/home/backup-works/lr_images/' . $basename;
+            }
         }
 
-        foreach ($candidates as $cand) {
-            if ($cand && file_exists($cand) && is_file($cand)) {
-                return $cand;
+        foreach (array_unique($candidates) as $cand) {
+            if ($cand && file_exists($cand) && is_file($cand) && @filesize($cand) > 0) {
+                return realpath($cand) ?: $cand;
             }
+        }
+
+        if ($basename && $basename !== '.' && $basename !== '..') {
+            return self::lookupBasenameInLrDirectories($basename);
         }
 
         return null;
     }
 
     /**
-     * Helper to resolve physical local file path for an image URL/relative path.
-     * Automatically self-heals missing disk files from MySQL dispatch_lr_backups when available.
+     * Automatically sync an existing disk LR file into mirror directories and MySQL backup if not yet protected.
      */
-    public static function resolveLocalFilePath(string $rp): ?string
+    protected static function ensureLrProtected(string $diskPath, string $rp, ?int $logId = null): void
     {
-        $existing = self::findExistingDiskFileOnly($rp);
-        if ($existing) {
-            return $existing;
+        $cacheKey = $diskPath . '|' . ($logId ?? 0);
+        if (isset(self::$syncedDiskCache[$cacheKey])) {
+            return;
         }
+        self::$syncedDiskCache[$cacheKey] = true;
 
-        $cleanRp = trim($rp);
-        if (str_starts_with($cleanRp, 'http://') || str_starts_with($cleanRp, 'https://')) {
-            $cleanRp = (string) parse_url($cleanRp, PHP_URL_PATH);
-        }
-        $basename = basename(ltrim(str_replace('\\', '/', $cleanRp), '/'));
-        if (!$basename || $basename === '.' || $basename === '..') {
-            return null;
+        $basename = basename(str_replace('\\', '/', $diskPath));
+        if ($basename === '' || $basename === '.' || $basename === '..') {
+            return;
         }
 
         try {
-            $backup = \App\Models\DispatchLrBackup::where('file_name', $basename)->first();
+            $size = @filesize($diskPath);
+            if ($size === false || $size < 20 || $size > 20 * 1024 * 1024) {
+                return;
+            }
+
+            if (!self::$dbBackupFilenameCacheLoaded && \Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                self::$dbBackupFilenameCacheLoaded = true;
+                foreach (\App\Models\DispatchLrBackup::select(['file_name', 'dispatch_log_id'])->get() as $row) {
+                    $ln = strtolower((string) $row->file_name);
+                    if ($ln !== '') {
+                        self::$dbBackupFilenameSet[$ln] = $row->dispatch_log_id;
+                    }
+                }
+            }
+
+            $lowerBase = strtolower($basename);
+            $needsDbSync = !array_key_exists($lowerBase, self::$dbBackupFilenameSet)
+                || ($logId && empty(self::$dbBackupFilenameSet[$lowerBase]));
+            $primaryCopy = storage_path('app/public/lr_images/' . $basename);
+            $needsDiskMirror = !file_exists($primaryCopy) || @filesize($primaryCopy) === 0;
+
+            if ($needsDbSync || $needsDiskMirror) {
+                $rawBytes = @file_get_contents($diskPath);
+                if ($rawBytes !== false && strlen($rawBytes) >= 20) {
+                    if ($needsDiskMirror) {
+                        self::writeBinaryToLrDirectories($basename, $rawBytes);
+                    }
+                    if ($needsDbSync && self::storeLrDbBackup($rp, $rawBytes, $logId)) {
+                        self::$dbBackupFilenameSet[$lowerBase] = $logId;
+                    }
+                }
+            }
+        } catch (\Throwable $ignored) {}
+    }
+
+    /**
+     * Locate physical local file path for an LR image URL/relative path.
+     * Automatically self-heals missing disk files from MySQL dispatch_lr_backups when available.
+     */
+    public static function resolveLocalFilePath(string $rp, ?int $logId = null): ?string
+    {
+        $trimmed = trim($rp);
+        if ($trimmed === '') {
+            $trimmed = '';
+        }
+
+        // Recover inline base64 data URIs cleanly onto disk & DB backup
+        if ($trimmed !== '' && str_starts_with($trimmed, 'data:image/')) {
+            $savedPath = self::saveLrImagePayload($trimmed, $logId);
+            if ($savedPath) {
+                if ($logId && $logId > 0) {
+                    try {
+                        $log = DispatchLog::find($logId);
+                        if ($log && $log->lr_image_path === $trimmed) {
+                            $log->lr_image_path = $savedPath;
+                            $log->save();
+                        }
+                    } catch (\Throwable $ignored) {}
+                }
+                return self::findExistingDiskFileOnly($savedPath);
+            }
+            return null;
+        }
+
+        if ($trimmed !== '') {
+            $existing = self::findExistingDiskFileOnly($trimmed);
+            if ($existing) {
+                self::ensureLrProtected($existing, $trimmed, $logId);
+                return $existing;
+            }
+        }
+
+        $cleanRp = $trimmed;
+        if (str_starts_with($cleanRp, 'http://') || str_starts_with($cleanRp, 'https://')) {
+            $cleanRp = (string) parse_url($cleanRp, PHP_URL_PATH);
+        }
+        $relative = ltrim(str_replace('\\', '/', $cleanRp), '/');
+        $basename = basename($relative);
+
+        try {
+            if (!\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                return null;
+            }
+
+            $backup = null;
+            if ($basename && $basename !== '.' && $basename !== '..') {
+                $backup = \App\Models\DispatchLrBackup::where('file_name', $basename)->first();
+                if (!$backup) {
+                    $backup = \App\Models\DispatchLrBackup::whereRaw('LOWER(file_name) = ?', [strtolower($basename)])->first();
+                }
+                if (!$backup) {
+                    $backup = \App\Models\DispatchLrBackup::where('file_path', 'lr_images/' . $basename)
+                        ->orWhere('file_path', $relative)
+                        ->first();
+                }
+            }
+            if (!$backup && $logId && $logId > 0) {
+                $backup = \App\Models\DispatchLrBackup::where('dispatch_log_id', $logId)->first();
+            }
+
             if ($backup && !empty($backup->image_base64)) {
                 $bytes = base64_decode($backup->image_base64, true);
                 if ($bytes && strlen($bytes) >= 20) {
-                    if (self::writeBinaryToLrDirectories($basename, $bytes) > 0) {
-                        return self::findExistingDiskFileOnly($rp);
+                    $writeName = ($basename && $basename !== '.' && $basename !== '..')
+                        ? $basename
+                        : ($backup->file_name ?: ('LR_recovered_' . $backup->id . '.jpg'));
+                    $written = self::writeBinaryToLrDirectories($writeName, $bytes);
+                    if ($written > 0) {
+                        if ($logId && $logId > 0 && empty($backup->dispatch_log_id)) {
+                            try {
+                                $backup->dispatch_log_id = $logId;
+                                $backup->save();
+                            } catch (\Throwable $ignored) {}
+                        }
+                        self::$diskBasenameIndex = null;
+                        return self::findExistingDiskFileOnly($trimmed !== '' ? $trimmed : ('lr_images/' . $writeName));
                     }
                 }
             }
         } catch (\Throwable $ignored) {}
 
         return null;
+    }
+
+    /**
+     * Collect all resolved LR copies and unresolved legacy pointers across every dispatch round of an order.
+     */
+    public static function collectOrderLrCopies(Order $order, string $slug = 'admin', ?\Illuminate\Support\Collection $backupsByLogId = null): array
+    {
+        $logs = collect();
+        if ($order->relationLoaded('dispatchLogs') ? $order->dispatchLogs : $order->dispatchLogs()->with('user')->get()) {
+            foreach ($order->dispatchLogs as $dl) {
+                $logs->put($dl->id, $dl);
+            }
+        }
+        if ($order->dispatchLog && !$logs->has($order->dispatchLog->id)) {
+            $logs->put($order->dispatchLog->id, $order->dispatchLog);
+        }
+
+        $orderedLogs = $logs->sort(function ($a, $b) {
+            $tA = $a->created_at ? $a->created_at->getTimestamp() : 0;
+            $tB = $b->created_at ? $b->created_at->getTimestamp() : 0;
+            return $tA === $tB ? ($a->id <=> $b->id) : ($tA <=> $tB);
+        })->values();
+
+        if ($backupsByLogId === null && $orderedLogs->isNotEmpty()) {
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                    $backupsByLogId = \App\Models\DispatchLrBackup::whereIn('dispatch_log_id', $orderedLogs->pluck('id')->all())
+                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path'])
+                        ->groupBy('dispatch_log_id');
+                }
+            } catch (\Throwable $ignored) {
+                $backupsByLogId = collect();
+            }
+        }
+
+        $lrCopies = [];
+        $missingLogs = [];
+        $hasRecordLr = false;
+        $seenDiskKeys = [];
+
+        foreach ($orderedLogs as $ol) {
+            $rawPaths = self::getLrImagePaths($ol);
+            $logBackups = $backupsByLogId ? ($backupsByLogId->get($ol->id) ?? collect()) : collect();
+
+            // Self-heal empty lr_image_path if MySQL backup exists for this dispatch log
+            if (empty($rawPaths) && $logBackups->isNotEmpty()) {
+                $firstBackup = $logBackups->first();
+                $recoveredRel = $firstBackup->file_path ?: ('lr_images/' . $firstBackup->file_name);
+                $rawPaths = [$recoveredRel];
+                try {
+                    if (empty($ol->lr_image_path)) {
+                        $ol->lr_image_path = $recoveredRel;
+                        $ol->saveQuietly();
+                    }
+                } catch (\Throwable $ignored) {}
+            }
+
+            if (empty($rawPaths)) {
+                continue;
+            }
+
+            $hasRecordLr = true;
+            $ver = $ol->updated_at?->timestamp ?? ($ol->created_at?->timestamp ?? 1);
+            $dispatchCode = 'DSP-' . str_pad((string) $ol->id, 4, '0', STR_PAD_LEFT);
+            $dateStr = $ol->created_at
+                ? $ol->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A')
+                : ($ol->date ? \Carbon\Carbon::parse($ol->date)->timezone('Asia/Kolkata')->format('d-m-Y') : '');
+            $salesDateStr = $ol->created_at
+                ? $ol->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A')
+                : ($ol->date ? \Carbon\Carbon::parse($ol->date)->timezone('Asia/Kolkata')->format('d M Y') : '');
+
+            $validCountForLog = 0;
+            foreach ($rawPaths as $idx => $rp) {
+                $resolved = self::resolveLocalFilePath($rp, (int) $ol->id);
+                if ($resolved) {
+                    $validCountForLog++;
+                    $dedupeKey = $ol->id . '|' . strtolower(basename(str_replace('\\', '/', $resolved)));
+                    if (isset($seenDiskKeys[$dedupeKey])) {
+                        continue;
+                    }
+                    $seenDiskKeys[$dedupeKey] = true;
+
+                    $cleanAssetRel = ltrim(str_replace('\\', '/', $rp), '/');
+                    if (str_starts_with($rp, 'http://') || str_starts_with($rp, 'https://')) {
+                        $assetUrl = $rp . (str_contains($rp, '?') ? '&' : '?') . 'v=' . $ver;
+                    } else {
+                        $assetUrl = asset($cleanAssetRel) . '?v=' . $ver;
+                    }
+
+                    $suffix = count($rawPaths) > 1 ? ' (' . ($idx + 1) . ')' : '';
+                    $dlQuery = count($rawPaths) > 1 ? ('?idx=' . $idx) : '';
+
+                    $lrCopies[] = [
+                        'id'          => $ol->id,
+                        'logId'       => $ol->id,
+                        'idx'         => $idx,
+                        'dispatchId'  => $dispatchCode . $suffix,
+                        'path'        => $rp,
+                        'url'         => $assetUrl,
+                        'viewUrl'     => url($slug . '/dispatch/view-lr/' . $ol->id) . '?idx=' . $idx . '&v=' . $ver,
+                        'downloadUrl' => url($slug . '/dispatch/download-lr/' . $ol->id) . $dlQuery,
+                        'date'        => $dateStr,
+                        'salesDate'   => $salesDateStr,
+                        'lrNo'        => $ol->lr_no,
+                        'driverNo'    => $ol->driver_no,
+                        'dispatchedBy'=> $ol->user?->name ?? 'Dispatch',
+                    ];
+                }
+            }
+
+            if ($validCountForLog === 0) {
+                $missingLogs[] = [
+                    'logId'      => $ol->id,
+                    'dispatchId' => $dispatchCode,
+                    'path'       => $rawPaths[0],
+                    'fileName'   => basename(str_replace('\\', '/', $rawPaths[0])),
+                    'date'       => $dateStr,
+                    'lrNo'       => $ol->lr_no,
+                ];
+            }
+        }
+
+        return [
+            'lrCopies'    => $lrCopies,
+            'missingLogs' => $missingLogs,
+            'hasRecordLr' => $hasRecordLr,
+        ];
+    }
+
+    /**
+     * Auto-recover missing LR files across Hostinger/server backup directories and sync into storage + MySQL.
+     */
+    public function autoRecoverLrs()
+    {
+        $user = $this->authUser();
+        if (!empty($user['is_view_only'])) {
+            return response()->json(['success' => false, 'message' => 'View-only users cannot modify or recover LR files.'], 403);
+        }
+
+        self::resetLrResolutionCaches();
+
+        $searchRoots = array_values(array_unique(array_filter(array_merge(
+            [
+                public_path('lr_images'),
+                public_path('uploads/lr'),
+                storage_path('app/public/lr_images'),
+                storage_path('app/lr_vault'),
+                base_path('../public_html/lr_images'),
+                base_path('../public_html/penta-pure/lr_images'),
+                base_path('../domains/pentapureadmin.in/public_html/lr_images'),
+                dirname(base_path()) . '/_fleet_vault/lr_images_backup',
+            ],
+            str_contains(str_replace('\\', '/', base_path()), '/home/')
+                ? [
+                    '/home/backup-works',
+                    '/home/backup-works/pentapure/public/lr_images',
+                    '/home/backup-works/pentapure/storage/app/public/lr_images',
+                    '/home/backup-works/public_html/lr_images',
+                    '/home/backup-works/lr_images',
+                    '/home/u192814865/domains/pentapureadmin.in/public_html/lr_images',
+                    '/home/u192814865/domains/pentapureadmin.in/public_html',
+                    '/home/u192814865/public_html/lr_images',
+                    '/home/u192814865/pentapure/public/lr_images',
+                    '/home/u192814865/pentapure/storage/app/public/lr_images',
+                    '/home/u192814865/pentapure/storage/app/lr_vault',
+                    '/home/u192814865/_fleet_vault/lr_images_backup',
+                    '/home/u192814865/.snapshot',
+                    '/home/u192814865/backup',
+                    '/home/u192814865/backups',
+                ]
+                : []
+        ))));
+
+        $deepBasenameMap = [];
+        foreach ($searchRoots as $root) {
+            if (!$root || !is_dir($root)) {
+                continue;
+            }
+            $dirsToScan = [$root];
+            $subDirs = @glob($root . '/*', GLOB_ONLYDIR) ?: [];
+            foreach ($subDirs as $sd) {
+                $dirsToScan[] = $sd;
+                foreach (@glob($sd . '/*', GLOB_ONLYDIR) ?: [] as $sub2) {
+                    $dirsToScan[] = $sub2;
+                }
+            }
+            foreach (array_unique($dirsToScan) as $scanDir) {
+                $files = @scandir($scanDir);
+                if (!is_array($files)) {
+                    continue;
+                }
+                foreach ($files as $entry) {
+                    if ($entry === '.' || $entry === '..') {
+                        continue;
+                    }
+                    $full = $scanDir . DIRECTORY_SEPARATOR . $entry;
+                    if (is_file($full) && @filesize($full) >= 20) {
+                        $lower = strtolower($entry);
+                        if (!isset($deepBasenameMap[$lower])) {
+                            $deepBasenameMap[$lower] = realpath($full) ?: $full;
+                        }
+                    }
+                }
+            }
+        }
+
+        $logQuery = DispatchLog::orderBy('id');
+        if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+            $backedLogIds = \App\Models\DispatchLrBackup::whereNotNull('dispatch_log_id')
+                ->pluck('dispatch_log_id')
+                ->filter()
+                ->unique()
+                ->all();
+            $logQuery->where(function ($q) use ($backedLogIds) {
+                $q->whereNotNull('lr_image_path');
+                if (!empty($backedLogIds)) {
+                    $q->orWhereIn('id', $backedLogIds);
+                }
+            });
+        } else {
+            $logQuery->whereNotNull('lr_image_path');
+        }
+
+        $logs = $logQuery->get();
+        $recovered = 0;
+        $alreadyOk = 0;
+        $stillMissing = 0;
+        $total = 0;
+
+        foreach ($logs as $log) {
+            $paths = self::getLrImagePaths($log);
+            if (empty($paths) && \Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                $dbBkp = \App\Models\DispatchLrBackup::where('dispatch_log_id', $log->id)->first();
+                if ($dbBkp) {
+                    $rel = $dbBkp->file_path ?: ('lr_images/' . $dbBkp->file_name);
+                    $paths = [$rel];
+                    $log->lr_image_path = $rel;
+                    $log->saveQuietly();
+                }
+            }
+            foreach ($paths as $rp) {
+                $total++;
+                $hadDirect = self::findExistingDiskFileOnly($rp);
+                $resolved = self::resolveLocalFilePath($rp, (int) $log->id);
+
+                if (!$resolved) {
+                    $basename = basename(ltrim(str_replace('\\', '/', $rp), '/'));
+                    $foundDeep = $deepBasenameMap[strtolower($basename)] ?? null;
+                    if ($foundDeep && is_file($foundDeep)) {
+                        $rawBytes = @file_get_contents($foundDeep);
+                        if ($rawBytes !== false && strlen($rawBytes) >= 20) {
+                            if (self::writeBinaryToLrDirectories($basename, $rawBytes) > 0) {
+                                self::storeLrDbBackup($rp, $rawBytes, (int) $log->id);
+                                self::resetLrResolutionCaches();
+                                $resolved = self::findExistingDiskFileOnly($rp);
+                            }
+                        }
+                    }
+                }
+
+                if ($resolved && file_exists($resolved)) {
+                    if (!$hadDirect) {
+                        $recovered++;
+                    } else {
+                        $alreadyOk++;
+                    }
+                } else {
+                    $stillMissing++;
+                }
+            }
+        }
+
+        $msg = $recovered > 0
+            ? "Recovered & synced {$recovered} LR image(s) permanently to disk and database!"
+            : ($stillMissing > 0
+                ? "Scan complete: {$alreadyOk} LR(s) verified, {$stillMissing} file(s) still missing on server disk. Use Restore Backup ZIP / Re-upload on those orders."
+                : "All {$alreadyOk} LR image(s) are present and synced.");
+
+        return response()->json([
+            'success'      => true,
+            'recovered'    => $recovered,
+            'alreadyOk'    => $alreadyOk,
+            'stillMissing' => $stillMissing,
+            'total'        => $total,
+            'message'      => $msg,
+        ]);
     }
 
     /**
@@ -1493,7 +2059,7 @@ class DispatchController extends Controller
 
         $validFiles = [];
         foreach ($rawPaths as $idx => $rp) {
-            $fullPath = self::resolveLocalFilePath($rp);
+            $fullPath = self::resolveLocalFilePath($rp, (int) $log->id);
             if ($fullPath) {
                 $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
                 $lrNo = $log->lr_no ? '_' . preg_replace('/[^A-Za-z0-9_-]/', '', $log->lr_no) : '';
@@ -1513,7 +2079,7 @@ class DispatchController extends Controller
                 }
                 $otherPaths = self::getLrImagePaths($otherLog);
                 foreach ($otherPaths as $idx => $orp) {
-                    $fullPath = self::resolveLocalFilePath($orp);
+                    $fullPath = self::resolveLocalFilePath($orp, (int) $otherLog->id);
                     if ($fullPath) {
                         $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
                         $lrNo = $otherLog->lr_no ? '_' . preg_replace('/[^A-Za-z0-9_-]/', '', $otherLog->lr_no) : '';
@@ -1533,6 +2099,12 @@ class DispatchController extends Controller
 
         if (empty($validFiles)) {
             return back()->with('error', 'LR image file not found on server. Please re-upload the LR copy.');
+        }
+
+        if (request()->filled('idx')) {
+            $reqIdx = max(0, (int) request()->query('idx', 0));
+            $chosen = $validFiles[$reqIdx] ?? $validFiles[0];
+            return response()->download($chosen['path'], $chosen['name']);
         }
 
         if (count($validFiles) === 1) {
@@ -1572,7 +2144,6 @@ class DispatchController extends Controller
             $ids = is_array($rawIds) ? $rawIds : explode(',', (string) $rawIds);
         } elseif ($request->filled('order_id')) {
             $ids = DispatchLog::where('order_id', $request->order_id)
-                ->whereNotNull('lr_image_path')
                 ->pluck('id')
                 ->toArray();
         }
@@ -1583,15 +2154,13 @@ class DispatchController extends Controller
             return back()->with('error', 'No dispatch records selected for download.');
         }
 
-        $logs = DispatchLog::whereIn('id', $ids)
-            ->whereNotNull('lr_image_path')
-            ->get();
+        $logs = DispatchLog::whereIn('id', $ids)->get();
 
         $validFiles = [];
         foreach ($logs as $log) {
             $rawPaths = self::getLrImagePaths($log);
             foreach ($rawPaths as $idx => $rp) {
-                $fullPath = self::resolveLocalFilePath($rp);
+                $fullPath = self::resolveLocalFilePath($rp, (int) $log->id);
                 if ($fullPath) {
                     $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
                     $lrNo = $log->lr_no ? '_' . preg_replace('/[^A-Za-z0-9_-]/', '', $log->lr_no) : '';
@@ -1676,50 +2245,41 @@ class DispatchController extends Controller
             }
         }
 
+        $allOrderLogIds = $logs->flatMap(fn($d) => $d->order && $d->order->dispatchLogs ? $d->order->dispatchLogs->pluck('id') : collect([$d->id]))
+            ->unique()
+            ->values()
+            ->all();
+        $backupsByLogId = collect();
+        if (!empty($allOrderLogIds)) {
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                    $backupsByLogId = \App\Models\DispatchLrBackup::whereIn('dispatch_log_id', $allOrderLogIds)
+                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path'])
+                        ->groupBy('dispatch_log_id');
+                }
+            } catch (\Throwable $ignored) {
+                $backupsByLogId = collect();
+            }
+        }
+
         $userSlug = request()->segment(1) ?: 'dispatch';
-        $logsData = $logs->map(function($d) use ($userSlug) {
-            $rawPaths = self::getLrImagePaths($d);
+        $logsData = $logs->map(function($d) use ($userSlug, $backupsByLogId) {
             $ver = $d->updated_at?->timestamp ?? ($d->created_at?->timestamp ?? 1);
 
-            $ownValidImages = [];
-            foreach ($rawPaths as $idx => $rp) {
-                if (self::resolveLocalFilePath($rp)) {
-                    $ownValidImages[] = [
-                        'path'    => $rp,
-                        'url'     => asset($rp) . '?v=' . $ver,
-                        'viewUrl' => url($userSlug . '/dispatch/view-lr/' . $d->id) . '?idx=' . $idx . '&v=' . $ver,
-                    ];
-                }
-            }
+            // Collect all physically existing LR copies for this entire order (across all dispatch rounds & DB backups)
+            $collected = $d->order
+                ? self::collectOrderLrCopies($d->order, $userSlug, $backupsByLogId)
+                : ['lrCopies' => [], 'missingLogs' => [], 'hasRecordLr' => false];
+
+            $orderLrCopies = collect($collected['lrCopies'])->map(function ($item) use ($d) {
+                $item['isCurrent'] = ((int) ($item['logId'] ?? 0) === (int) $d->id);
+                return $item;
+            })->all();
+            $ownValidImages = array_values(array_filter($orderLrCopies, fn($item) => (int) ($item['logId'] ?? 0) === (int) $d->id));
             $ownLr = !empty($ownValidImages) ? $ownValidImages[0]['url'] : null;
             $ownViewUrl = !empty($ownValidImages) ? $ownValidImages[0]['viewUrl'] : null;
-
-            // Collect all physically existing LR copies for this entire order (across all dispatch rounds)
-            $orderLrCopies = [];
-            $orderHasAnyRecordLr = false;
-            if ($d->order && $d->order->dispatchLogs) {
-                foreach ($d->order->dispatchLogs as $ol) {
-                    if ($ol->lr_image_path) {
-                        $orderHasAnyRecordLr = true;
-                        $olVer = $ol->updated_at?->timestamp ?? ($ol->created_at?->timestamp ?? 1);
-                        $olPaths = self::getLrImagePaths($ol);
-                        foreach ($olPaths as $idx => $olp) {
-                            if (self::resolveLocalFilePath($olp)) {
-                                $orderLrCopies[] = [
-                                    'logId'      => $ol->id,
-                                    'url'        => asset($olp) . '?v=' . $olVer,
-                                    'viewUrl'    => url($userSlug . '/dispatch/view-lr/' . $ol->id) . '?idx=' . $idx . '&v=' . $olVer,
-                                    'path'       => $olp,
-                                    'lrNo'       => $ol->lr_no,
-                                    'date'       => $ol->created_at ? $ol->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') : '',
-                                    'isCurrent'  => $ol->id === $d->id,
-                                    'roundIndex' => $idx + 1,
-                                ];
-                            }
-                        }
-                    }
-                }
-            }
+            $rawPaths = self::getLrImagePaths($d);
+            $orderHasAnyRecordLr = $collected['hasRecordLr'];
 
             // Fallback: if this specific round has no physical LR image, but the order has a valid LR on another round, use that order's LR
             $orderLatestLr = (!$ownLr && !empty($orderLrCopies)) ? ($orderLrCopies[0]['url'] ?? null) : null;

@@ -222,9 +222,21 @@ html.dark-mode .highlight-dispatch-date,
   <!-- Title and PDF Export Bar -->
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.2rem; flex-wrap:wrap; gap:1rem;">
     <h2 style="margin:0;">🚚 Dispatch Order Activity</h2>
-    <button type="button" class="btn" onclick="window.downloadPdfAsync('{{ $pdfRoute }}', {{ json_encode(request()->all()) }}, this)" style="width:auto; padding:0.6rem 1.2rem; background:var(--secondary); cursor:pointer;">
-      📥 Download PDF Report
-    </button>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      @if(empty($isReadOnly))
+        <input type="file" id="act-bulk-restore-lr-input" accept=".zip,.jpg,.jpeg,.png,.webp,image/*" multiple style="display:none;" onchange="restoreActivityLrArchiveUpload(event)">
+        <input type="file" id="act-single-lr-upload-input" accept=".jpg,.jpeg,.png,.webp,image/*" style="display:none;" onchange="handleActivitySingleLrUpload(event)">
+        <button type="button" class="btn btn-sm" onclick="autoRecoverActivityLrs(this)" style="width:auto; padding:0.6rem 1rem; background:#2563eb; color:#ffffff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Scan server disk folders and database backups to recover all LR images">
+          🔄 Auto-Recover LRs
+        </button>
+        <button type="button" class="btn btn-sm" onclick="document.getElementById('act-bulk-restore-lr-input').click()" style="width:auto; padding:0.6rem 1rem; background:#0284c7; color:#ffffff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Upload Hostinger backup .zip or LR_*.jpg files to restore missing historical LRs">
+          📦 Restore LR Backup
+        </button>
+      @endif
+      <button type="button" class="btn" onclick="window.downloadPdfAsync('{{ $pdfRoute }}', {{ json_encode(request()->all()) }}, this)" style="width:auto; padding:0.6rem 1.2rem; background:var(--secondary); cursor:pointer;">
+        📥 Download PDF Report
+      </button>
+    </div>
   </div>
 
   <!-- Filter Card with Date Range, Company, Search & Status Tabs -->
@@ -401,6 +413,13 @@ html.dark-mode .highlight-dispatch-date,
                   $dispatchDateTime = $fallbackDate->timezone('Asia/Kolkata')->format('d-m-Y, h:i A');
               }
           }
+
+          $actSlug = request()->segment(1) ?: 'admin';
+          $orderLrInfo = $pageData['orderLrData'][$order->id]
+              ?? \App\Http\Controllers\DispatchController::collectOrderLrCopies($order, $actSlug);
+          $orderLrCopies = $orderLrInfo['lrCopies'] ?? [];
+          $orderMissingLogs = $orderLrInfo['missingLogs'] ?? [];
+          $orderLrCount = count($orderLrCopies);
         @endphp
 
         <div class="card dispatch-history-card" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1px solid {{ $isCancelled ? '#fca5a5' : 'var(--border-soft, #e5e7eb)' }}; background:{{ $isCancelled ? '#fffafb' : 'var(--bg-card, #ffffff)' }}; {{ $isCancelled ? 'border-left: 4px solid #dc2626;' : '' }} box-shadow:0 1px 3px rgba(0,0,0,0.04); transition:all 0.2s ease;">
@@ -412,6 +431,15 @@ html.dark-mode .highlight-dispatch-date,
                 @if($isCancelled)
                   <span class="badge" style="font-size:0.72rem; background:#dc2626; color:#ffffff !important; padding:2px 8px; border-radius:4px; font-weight:700; letter-spacing:0.3px; display:inline-flex; align-items:center; gap:4px;">
                     CANCELLED
+                  </span>
+                @endif
+                @if($orderLrCount > 0)
+                  <span class="badge" style="font-size:0.68rem; background:#0284c7; color:#ffffff !important; padding:2px 8px; border-radius:4px; font-weight:700; letter-spacing:0.3px;">
+                    📷 {{ $orderLrCount }} {{ $orderLrCount === 1 ? 'LR' : 'LRs' }}
+                  </span>
+                @elseif(!empty($orderMissingLogs))
+                  <span class="badge" style="font-size:0.68rem; background:#d97706; color:#ffffff !important; padding:2px 8px; border-radius:4px; font-weight:700; letter-spacing:0.3px;">
+                    ⚠️ LR MISSING
                   </span>
                 @endif
               </div>
@@ -540,7 +568,7 @@ html.dark-mode .highlight-dispatch-date,
               </div>
             @endif
 
-            <!-- Dispatch User Info & LR Copy (if available) -->
+            <!-- Dispatch User Info & LR Copies (across ALL rounds) -->
             @php
               $lastLog = $latestDispatchLog ?? ($order->dispatchLog ?? $order->dispatchLogs?->last());
             @endphp
@@ -561,29 +589,85 @@ html.dark-mode .highlight-dispatch-date,
                 @if(!empty($actDispVehicle) && !in_array(strtoupper(trim($actDispVehicle)), ['N/A', 'NA', '—', '-'], true))
                   <span style="color:var(--text-muted);">Vehicle: <strong style="color:var(--text-main);">{{ $actDispVehicle }}</strong></span>
                 @endif
-                @if($lastLog->lr_image_path)
-                  @php
-                    $actLrPaths = \App\Http\Controllers\DispatchController::getLrImagePaths($lastLog);
-                    $actHasLrFile = false;
-                    foreach ($actLrPaths as $arp) {
-                      if (\App\Http\Controllers\DispatchController::resolveLocalFilePath($arp)) {
-                        $actHasLrFile = true;
-                        break;
-                      }
-                    }
-                    $actSlug = request()->segment(1) ?: 'admin';
-                    $actLrVer = $lastLog->updated_at?->timestamp ?? ($lastLog->created_at?->timestamp ?? 1);
-                    $actLrStream = url($actSlug . '/dispatch/view-lr/' . $lastLog->id) . '?v=' . $actLrVer;
-                    $actLrDownload = url($actSlug . '/dispatch/download-lr/' . $lastLog->id);
-                  @endphp
-                  @if($actHasLrFile)
-                    <a href="javascript:void(0)" onclick="app.viewImage('{{ $actLrStream }}', '{{ $actLrDownload }}')" style="color:var(--primary, #D88A00); font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                      View LR Copy
+                @if($orderLrCount > 0)
+                  <a href="javascript:void(0)" onclick="app.viewImage('{{ $orderLrCopies[0]['viewUrl'] }}', '{{ $orderLrCopies[0]['downloadUrl'] }}')" style="color:var(--primary, #D88A00); font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    {{ $orderLrCount === 1 ? 'View LR Copy' : 'View LR Copy (' . $orderLrCount . ' Available)' }}
+                  </a>
+                @elseif(!empty($orderMissingLogs))
+                  <span style="color:#d97706; font-weight:600; font-size:0.78rem;">⚠️ LR File Missing ({{ collect($orderMissingLogs)->pluck('dispatchId')->implode(', ') }})</span>
+                @endif
+              </div>
+            @endif
+
+            @if($orderLrCount > 0)
+              <div style="margin-bottom:1rem; padding:1rem; background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                  <div style="font-size:0.82rem; font-weight:700; color:#0369a1; display:flex; align-items:center; gap:8px;">
+                    <span>📷 Dispatched LR Copies for Order #{{ $order->id }}</span>
+                    <span class="badge" style="background:#0284c7; color:#ffffff !important; font-size:0.7rem; padding:2px 8px; border-radius:10px;">{{ $orderLrCount }} {{ $orderLrCount === 1 ? 'Copy' : 'Copies' }}</span>
+                  </div>
+                  @if($orderLrCount > 1)
+                    <a href="{{ url($actSlug . '/dispatch/download-multiple-lr?order_id=' . $order->id) }}" download onclick="event.stopPropagation()" class="btn btn-sm" style="padding:0.35rem 0.85rem; font-size:0.75rem; background:#0284c7; color:#ffffff !important; text-decoration:none; display:inline-flex; align-items:center; gap:5px; font-weight:700; border-radius:6px;">
+                      📥 Download All ({{ $orderLrCount }}) LRs (ZIP)
                     </a>
-                  @else
-                    <span style="color:#d97706; font-weight:600; font-size:0.78rem;">⚠️ LR File Missing (Re-upload in Dispatch History)</span>
                   @endif
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(185px, 1fr)); gap:10px;">
+                  @foreach($orderLrCopies as $lr)
+                    <div style="background:#ffffff; border:1px solid #dbeafe; border-radius:8px; padding:8px; display:flex; flex-direction:column; gap:6px; box-shadow:0 1px 2px rgba(0,0,0,0.04);">
+                      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.72rem; gap:4px;">
+                        <span style="font-weight:700; color:#0284c7;">{{ $lr['dispatchId'] }}</span>
+                        @if(!empty($lr['lrNo']))
+                          <span style="font-weight:600; color:#334155;">LR: {{ $lr['lrNo'] }}</span>
+                        @endif
+                      </div>
+                      <div style="position:relative; width:100%; height:105px; border-radius:6px; overflow:hidden; background:#f8fafc; border:1px solid #e2e8f0; cursor:pointer;" onclick="app.viewImage('{{ $lr['viewUrl'] }}', '{{ $lr['downloadUrl'] }}')">
+                        <img src="{{ $lr['viewUrl'] }}"
+                             data-fallback="{{ $lr['url'] }}"
+                             alt="{{ $lr['dispatchId'] }} LR Copy"
+                             loading="lazy"
+                             onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; } else { this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex'; }"
+                             style="width:100%; height:100%; object-fit:contain; display:block;">
+                        <div style="display:none; width:100%; height:100%; align-items:center; justify-content:center; font-size:0.75rem; color:#dc2626; padding:6px; text-align:center;">Image failed to load</div>
+                      </div>
+                      <div style="font-size:0.7rem; color:#64748b; display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px;">
+                        <span>{{ $lr['date'] }}</span>
+                        <span>{{ $lr['dispatchedBy'] }}</span>
+                      </div>
+                      <div style="display:flex; gap:6px; margin-top:2px;">
+                        <button type="button" onclick="app.viewImage('{{ $lr['viewUrl'] }}', '{{ $lr['downloadUrl'] }}')" class="btn btn-sm" style="flex:1; padding:0.28rem 0.5rem; font-size:0.72rem; background:#f59e0b; color:#0f172a !important; font-weight:700; border:none; border-radius:4px; cursor:pointer;">
+                          🔍 View
+                        </button>
+                        <a href="{{ $lr['downloadUrl'] }}" download onclick="event.stopPropagation()" class="btn btn-sm" style="flex:1; padding:0.28rem 0.5rem; font-size:0.72rem; background:#059669; color:#ffffff !important; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:3px; font-weight:600; border-radius:4px;">
+                          📥 Download
+                        </a>
+                      </div>
+                    </div>
+                  @endforeach
+                </div>
+              </div>
+            @endif
+
+            @if(!empty($orderMissingLogs))
+              <div style="margin-bottom:1rem; padding:10px 14px; background:#fffbeb; border:1px dashed #f59e0b; border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div style="font-size:0.8rem; color:#b45309;">
+                  <strong>⚠️ LR File Missing on Disk:</strong>
+                  @foreach($orderMissingLogs as $mIdx => $mLog)
+                    <span>{{ $mIdx > 0 ? ', ' : '' }}{{ $mLog['dispatchId'] }}@if(!empty($mLog['fileName'])) ({{ $mLog['fileName'] }})@endif</span>
+                  @endforeach
+                </div>
+                @if(empty($isReadOnly))
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    @foreach($orderMissingLogs as $mLog)
+                      <button type="button" class="btn btn-sm" onclick="triggerActivityLrUpload({{ $mLog['logId'] }}, {{ $order->id }})" style="width:auto; padding:0.32rem 0.7rem; font-size:0.74rem; background:#d97706; color:#ffffff !important; border:none; border-radius:5px; font-weight:700; cursor:pointer;">
+                        📁 Re-upload {{ $mLog['dispatchId'] }} LR
+                      </button>
+                    @endforeach
+                    <button type="button" class="btn btn-sm" onclick="document.getElementById('act-bulk-restore-lr-input').click()" style="width:auto; padding:0.32rem 0.7rem; font-size:0.74rem; background:#0284c7; color:#ffffff !important; border:none; border-radius:5px; font-weight:700; cursor:pointer;">
+                      📦 Restore Backup ZIP
+                    </button>
+                  </div>
                 @endif
               </div>
             @endif
@@ -663,6 +747,141 @@ html.dark-mode .highlight-dispatch-date,
 </div>
 
 <script>
+  let actTargetUploadLogId = null;
+  let actTargetUploadOrderId = null;
+
+  function triggerActivityLrUpload(logId, orderId) {
+    actTargetUploadLogId = logId;
+    actTargetUploadOrderId = orderId;
+    const inp = document.getElementById('act-single-lr-upload-input');
+    if (inp) {
+      inp.value = '';
+      inp.click();
+    }
+  }
+
+  function handleActivitySingleLrUpload(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file || !actTargetUploadLogId) return;
+
+    const sendPayload = (dataUrl) => {
+      if (window.app && app.toast) app.toast('Uploading LR image...', 'info');
+      fetch('{{ url((request()->segment(1) ?: "admin") . "/dispatch/update-lr") }}', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': '{{ csrf_token() }}',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({
+          log_id: actTargetUploadLogId,
+          order_id: actTargetUploadOrderId,
+          lr_image: dataUrl
+        })
+      })
+      .then(r => r.json())
+      .then(res => {
+        if (res && res.success) {
+          if (window.app && app.toast) app.toast(res.message || 'LR uploaded!');
+          setTimeout(() => location.reload(), 600);
+        } else {
+          if (window.app && app.toast) app.toast((res && res.message) || 'Failed to upload LR.', 'error');
+        }
+      })
+      .catch(err => {
+        if (window.app && app.toast) app.toast('Error uploading LR: ' + err.message, 'error');
+      });
+    };
+
+    if (window.ImageCropper) {
+      window.ImageCropper.open({
+        file: file,
+        title: '✂️ Crop LR Copy (Order #' + actTargetUploadOrderId + ')',
+        originalName: file.name,
+        onDone: function(result) {
+          sendPayload(result.dataUrl);
+        }
+      });
+    } else {
+      const reader = new FileReader();
+      reader.onload = (e) => sendPayload(e.target.result);
+      reader.readAsDataURL(file);
+    }
+  }
+
+  async function autoRecoverActivityLrs(btn) {
+    const orig = btn ? btn.innerHTML : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '⏳ Scanning...';
+    }
+    try {
+      const resp = await fetch('{{ url((request()->segment(1) ?: "admin") . "/dispatch/auto-recover-lr") }}', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': '{{ csrf_token() }}',
+          'Accept': 'application/json'
+        }
+      });
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        if (window.Swal) {
+          Swal.fire({
+            icon: data.recovered > 0 ? 'success' : 'info',
+            title: data.recovered > 0 ? 'LR Images Recovered!' : 'LR Scan Complete',
+            text: data.message
+          }).then(() => {
+            if (data.recovered > 0) location.reload();
+          });
+        } else {
+          alert(data.message);
+          if (data.recovered > 0) location.reload();
+        }
+      } else {
+        alert((data && data.message) || 'Auto-recovery failed.');
+      }
+    } catch (e) {
+      alert('Failed to scan server LR files: ' + e.message);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+      }
+    }
+  }
+
+  async function restoreActivityLrArchiveUpload(event) {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+    const formData = new FormData();
+    for (let i = 0; i < files.length; i++) {
+      formData.append('files[]', files[i]);
+    }
+    try {
+      if (window.app && app.toast) app.toast('Restoring LR files to server & database...', 'info');
+      const resp = await fetch('{{ url((request()->segment(1) ?: "admin") . "/dispatch/restore-lr-archive") }}', {
+        method: 'POST',
+        headers: {
+          'X-CSRF-TOKEN': '{{ csrf_token() }}',
+          'Accept': 'application/json'
+        },
+        body: formData
+      });
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        if (window.app && app.toast) app.toast(data.message || 'LR files restored!');
+        setTimeout(() => location.reload(), 900);
+      } else {
+        if (window.app && app.toast) app.toast((data && data.message) || 'Failed to restore LR files.', 'error');
+      }
+    } catch (e) {
+      if (window.app && app.toast) app.toast('Error restoring LR files: ' + e.message, 'error');
+    } finally {
+      event.target.value = '';
+    }
+  }
+
   function toggleReportAccordion(contentId, headerEl) {
     const content = document.getElementById(contentId);
     if (!content) return;

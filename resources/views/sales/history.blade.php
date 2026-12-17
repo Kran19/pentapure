@@ -511,7 +511,8 @@ html.dark-mode .highlight-dispatch-date,
             <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px;">
               @foreach($item['lrCopies'] as $lr)
                 @php
-                  $lrDlUrl = url(request()->segment(1) . '/dispatch/download-lr/' . $lr['id']);
+                  $lrDlUrl = $lr['downloadUrl'] ?? url(request()->segment(1) . '/dispatch/download-lr/' . $lr['id']);
+                  $lrFallback = $lr['fallbackUrl'] ?? $lr['url'];
                 @endphp
                 <div style="background:rgba(0,0,0,0.22); border:1px solid rgba(46,204,113,0.25); border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:6px; box-sizing:border-box;">
                   <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem;">
@@ -521,7 +522,7 @@ html.dark-mode .highlight-dispatch-date,
                     @endif
                   </div>
                   <div style="position:relative; width:100%; height:110px; border-radius:6px; overflow:hidden; background:rgba(0,0,0,0.3); cursor:pointer;" onclick="app.viewImage('{{ $lr['url'] }}', '{{ $lrDlUrl }}')">
-                    <img src="{{ $lr['url'] }}" alt="{{ $lr['dispatchId'] }}" style="width:100%; height:100%; object-fit:contain; border-radius:6px; transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.04)'" onmouseout="this.style.transform='scale(1)'">
+                    <img src="{{ $lr['url'] }}" data-fallback="{{ $lrFallback }}" onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; }" alt="{{ $lr['dispatchId'] }}" style="width:100%; height:100%; object-fit:contain; border-radius:6px; transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.04)'" onmouseout="this.style.transform='scale(1)'">
                     <span style="position:absolute; bottom:4px; right:4px; background:rgba(0,0,0,0.7); color:#fff; font-size:0.65rem; padding:2px 6px; border-radius:4px; pointer-events:none;">🔍 View</span>
                   </div>
                   <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">

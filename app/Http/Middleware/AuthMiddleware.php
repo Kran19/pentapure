@@ -50,7 +50,9 @@ class AuthMiddleware
             $isExport = str_ends_with($pathLower, '/pdf')
                 || str_ends_with($pathLower, '/csv')
                 || str_contains($pathLower, '/pdf/')
-                || str_contains($pathLower, '/csv/');
+                || str_contains($pathLower, '/csv/')
+                || str_contains($pathLower, 'download-lr')
+                || str_contains($pathLower, 'download-multiple-lr');
             $isWrite = in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE']) && !$isExport;
             $moduleKey = $this->resolveModuleKey($request);
 
@@ -114,6 +116,8 @@ class AuthMiddleware
                 'cashier_bill_manage' => ['cashier_history', 'cashier_action'],
                 'dispatch_history' => ['dispatch_history', 'dispatch_report'],
                 'dispatch_report' => ['dispatch_report', 'dispatch_history'],
+                'dispatch_lr_read' => ['dispatch_history', 'dispatch_report', 'dispatch_action', 'sales_history', 'sales_action', 'admin_dispatch_activity', 'admin_dashboard', 'stock_manager_home'],
+                'dispatch_lr_recover' => ['dispatch_history', 'dispatch_action', 'admin_dispatch_activity'],
                 'dispatch_update_lr' => ['dispatch_history', 'dispatch_action', 'dispatch_report', 'admin_dispatch_activity'],
                 'dispatch_revert' => ['dispatch_history', 'dispatch_action', 'admin_dispatch_activity'],
                 'dispatch_update' => ['dispatch_history', 'dispatch_action', 'admin_dispatch_activity'],
@@ -343,7 +347,8 @@ class AuthMiddleware
                 return 'sales_order_mutate';
             }
             if (in_array($salesSub, ['action', 'order', 'company', 'transport'])) return 'sales_action';
-            if (in_array($salesSub, ['history', 'download-lr', 'download-multiple-lr', 'view-lr'])) return 'sales_history';
+            if (in_array($salesSub, ['download-lr', 'download-multiple-lr', 'view-lr'])) return 'dispatch_lr_read';
+            if (in_array($salesSub, ['history'])) return 'sales_history';
             return 'sales_action';
         }
         if (in_array($section, ['order', 'company', 'transport'])) {
@@ -366,14 +371,17 @@ class AuthMiddleware
             if ($dispSub === 'revert') return 'dispatch_revert';
             if (in_array($dispSub, ['update', 'dispatch-update'])) return 'dispatch_update';
             if (in_array($dispSub, ['action'])) return 'dispatch_action';
-            if (in_array($dispSub, ['history', 'pdf', 'download-lr', 'download-multiple-lr', 'view-lr', 'restore-lr-archive', 'clear-missing-lr'])) return 'dispatch_history';
+            if (in_array($dispSub, ['download-lr', 'download-multiple-lr', 'view-lr'])) return 'dispatch_lr_read';
+            if (in_array($dispSub, ['restore-lr-archive', 'clear-missing-lr', 'auto-recover-lr'])) return 'dispatch_lr_recover';
+            if (in_array($dispSub, ['history', 'pdf'])) return 'dispatch_history';
             if (in_array($dispSub, ['report'])) return 'dispatch_report';
             return 'dispatch_action';
         }
 
         if ($section === 'update-lr') return 'dispatch_update_lr';
         if ($section === 'revert') return 'dispatch_revert';
-        if (in_array($section, ['download-lr', 'download-multiple-lr', 'view-lr', 'restore-lr-archive', 'clear-missing-lr'])) return 'dispatch_history';
+        if (in_array($section, ['download-lr', 'download-multiple-lr', 'view-lr'])) return 'dispatch_lr_read';
+        if (in_array($section, ['restore-lr-archive', 'clear-missing-lr', 'auto-recover-lr'])) return 'dispatch_lr_recover';
 
         // API stock transfer endpoints (must enforce edit_stock_manager_stock / edit_admin_stock)
         if ($section === 'api' && $action === 'stock' && $subaction === 'locations' && $extra === 'transfer') {

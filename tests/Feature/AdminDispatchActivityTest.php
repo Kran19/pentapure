@@ -232,5 +232,147 @@ class AdminDispatchActivityTest extends TestCase
         $resPending->assertSee('ORDER #' . $activeOrder->id . ' - DELTA EXPORTS');
         $resPending->assertDontSee('ORDER #' . $cancelledOrder->id . ' - DELTA EXPORTS');
     }
+
+    public function test_admin_dispatch_activity_shows_all_lr_images_across_rounds_and_recovers_backups(): void
+    {
+        $admin = $this->createAdmin();
+        $session = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
+        $company = Company::create(['name' => 'Jalaram Gruh Udyog']);
+        $transporter = Transporter::create(['name' => 'Bhavna Roadways']);
+        $product = Product::create(['name' => 'Tomato Powder SD', 'type' => 'FINISHED', 'unit' => 'kg', 'is_active' => true]);
+
+        $order = Order::create([
+            'created_by'      => $admin->id,
+            'company_id'      => $company->id,
+            'transporter_id'  => $transporter->id,
+            'total'           => 23500.00,
+            'status'          => 'CLOSED',
+            'dispatch_status' => 'DONE',
+            'date'            => '2026-10-21 10:05:30',
+        ]);
+
+        OrderItem::create([
+            'order_id'       => $order->id,
+            'product_id'     => $product->id,
+            'grade'          => 'GOLD',
+            'quantity'       => 200,
+            'dispatched_qty' => 200,
+            'price'          => 117.50,
+        ]);
+
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+
+        $lrPath1 = 'lr_images/test_act_round1_a.jpg';
+        $lrPath2 = 'lr_images/test_act_round1_b.jpg';
+        $lrPathVault = 'lr_images/LR_CaseVault_ActTest.jpg';
+        $lrPathDb = 'lr_images/LR_ActDbRecoverTest.jpg';
+        $cleanupPaths = [$lrPath1, $lrPath2, $lrPathVault, $lrPathDb];
+
+        try {
+            \App\Http\Controllers\DispatchController::writeBinaryToLrDirectories(basename($lrPath1), $pngBytes);
+            \App\Http\Controllers\DispatchController::writeBinaryToLrDirectories(basename($lrPath2), $pngBytes);
+
+            // Put vault file strictly inside storage/app/lr_vault with lowercase filename on Linux/case-insensitive match
+            $vaultDir = storage_path('app/lr_vault');
+            if (!file_exists($vaultDir)) {
+                @mkdir($vaultDir, 0775, true);
+            }
+            file_put_contents($vaultDir . DIRECTORY_SEPARATOR . strtolower(basename($lrPathVault)), $pngBytes);
+
+            // Put DB-only backup (no physical file on disk)
+            \App\Models\DispatchLrBackup::create([
+                'file_name'    => basename($lrPathDb),
+                'file_path'    => $lrPathDb,
+                'mime_type'    => 'image/png',
+                'image_base64' => base64_encode($pngBytes),
+            ]);
+
+            // Round 1: JSON array of 2 LR images
+            $log1 = DispatchLog::create([
+                'order_id'       => $order->id,
+                'user_id'        => $admin->id,
+                'transporter_id' => $transporter->id,
+                'lr_image_path'  => json_encode([$lrPath1, $lrPath2]),
+                'lr_no'          => 'LR-R1',
+                'created_at'     => '2026-10-22 10:00:00',
+            ]);
+
+            // Round 2: vault/case-mismatched LR image
+            $log2 = DispatchLog::create([
+                'order_id'       => $order->id,
+                'user_id'        => $admin->id,
+                'transporter_id' => $transporter->id,
+                'lr_image_path'  => $lrPathVault,
+                'lr_no'          => 'LR-R2',
+                'created_at'     => '2026-10-22 15:00:00',
+            ]);
+
+            // Round 3: DB-backed LR image
+            $log3 = DispatchLog::create([
+                'order_id'       => $order->id,
+                'user_id'        => $admin->id,
+                'transporter_id' => $transporter->id,
+                'lr_image_path'  => $lrPathDb,
+                'lr_no'          => 'LR-R3',
+                'created_at'     => '2026-10-23 11:00:00',
+            ]);
+
+            // Round 4 (LATEST): dispatched without uploading a new LR (lr_image_path = null)
+            DispatchLog::create([
+                'order_id'       => $order->id,
+                'user_id'        => $admin->id,
+                'transporter_id' => $transporter->id,
+                'lr_image_path'  => null,
+                'created_at'     => '2026-10-23 12:21:00',
+            ]);
+
+            $response = $this->withSession($session)->get('/admin/dispatch-activity');
+            $response->assertStatus(200);
+            $html = $response->getContent();
+
+            // Must show ALL 4 LR images (never LR File Missing just because latest round is null or backup was DB/vault only)
+            $this->assertStringContainsString('4 LRs', $html);
+            $this->assertStringContainsString('4 Copies', $html);
+            $this->assertStringContainsString('/admin/dispatch/view-lr/' . $log1->id . '?idx=0', $html);
+            $this->assertStringContainsString('/admin/dispatch/view-lr/' . $log1->id . '?idx=1', $html);
+            $this->assertStringContainsString('/admin/dispatch/view-lr/' . $log2->id . '?idx=0', $html);
+            $this->assertStringContainsString('/admin/dispatch/view-lr/' . $log3->id . '?idx=0', $html);
+            $this->assertStringContainsString('Download All (4) LRs (ZIP)', $html);
+            $this->assertStringNotContainsString('LR File Missing on Disk', $html);
+
+            // Auto-recover endpoint works cleanly
+            $recoverResp = $this->withSession($session)->postJson('/admin/dispatch/auto-recover-lr');
+            $recoverResp->assertStatus(200)->assertJson(['success' => true]);
+
+            // Streaming second image of Round 1 & downloading single idx=1 both return 200 OK
+            $this->withSession($session)->get('/admin/dispatch/view-lr/' . $log1->id . '?idx=1')->assertStatus(200);
+            $this->withSession($session)->get('/admin/dispatch/download-lr/' . $log1->id . '?idx=1')->assertStatus(200);
+            $this->withSession($session)->get('/admin/dispatch/download-multiple-lr?order_id=' . $order->id)->assertStatus(200);
+
+            // View-only Sub-Admin with view_admin_dispatch_activity can view/download LRs, but cannot run auto-recover
+            $subViewer = User::create([
+                'name'        => 'Activity Viewer',
+                'email'       => 'act_viewer@example.com',
+                'password'    => 'password123',
+                'role'        => 'SUB_ADMIN',
+                'status'      => 'ACTIVE',
+                'permissions' => ['view_admin_dispatch_activity'],
+            ]);
+            $subSession = ['auth_user' => $subViewer->toArray()];
+            $this->withSession($subSession)->get('/sub_admin/dispatch-activity')->assertStatus(200);
+            $this->withSession($subSession)->get('/sub_admin/dispatch/view-lr/' . $log1->id . '?idx=1')->assertStatus(200);
+            $this->withSession($subSession)->get('/sub_admin/dispatch/download-lr/' . $log3->id)->assertStatus(200);
+            $this->withSession($subSession)->postJson('/sub_admin/dispatch/auto-recover-lr')->assertStatus(403);
+        } finally {
+            foreach ($cleanupPaths as $cp) {
+                \App\Http\Controllers\DispatchController::deletePhysicalLrCopies($cp, true);
+            }
+            $lowerVault = storage_path('app/lr_vault/' . strtolower(basename($lrPathVault)));
+            if (file_exists($lowerVault)) {
+                @unlink($lowerVault);
+            }
+            \App\Http\Controllers\DispatchController::resetLrResolutionCaches();
+        }
+    }
 }
 

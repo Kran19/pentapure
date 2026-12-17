@@ -599,6 +599,8 @@ foreach ($adminSlugs as $slug) {
     Route::post('/dispatch/revert/{id}', [DispatchController::class, 'revertDispatch']);
     Route::post('/dispatch/update-lr',   [DispatchController::class, 'updateLR']);
     Route::post('/update-lr',            [DispatchController::class, 'updateLR']);
+    Route::post('/dispatch/auto-recover-lr', [DispatchController::class, 'autoRecoverLrs']);
+    Route::post('/auto-recover-lr',      [DispatchController::class, 'autoRecoverLrs']);
     Route::get('/dispatch/view-lr/{id}',     [DispatchController::class, 'viewLR'])->name($slug.'.dispatch.view_lr');
     Route::get('/view-lr/{id}',              [DispatchController::class, 'viewLR']);
     Route::get('/dispatch/download-lr/{id}', [DispatchController::class, 'downloadLR'])->name($slug.'.dispatch.download_lr');
@@ -790,6 +792,10 @@ Route::middleware('auth.role:ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTE
     Route::post('/dispatch/clear-missing-lr/{id}', [DispatchController::class, 'clearMissingLR']);
     Route::post('/{user_slug}/clear-missing-lr/{id}', [DispatchController::class, 'clearMissingLR']);
     Route::post('/{user_slug}/dispatch/clear-missing-lr/{id}', [DispatchController::class, 'clearMissingLR']);
+    Route::post('/auto-recover-lr', [DispatchController::class, 'autoRecoverLrs']);
+    Route::post('/dispatch/auto-recover-lr', [DispatchController::class, 'autoRecoverLrs']);
+    Route::post('/{user_slug}/auto-recover-lr', [DispatchController::class, 'autoRecoverLrs']);
+    Route::post('/{user_slug}/dispatch/auto-recover-lr', [DispatchController::class, 'autoRecoverLrs']);
     Route::get('/download-lr/{id}', [DispatchController::class, 'downloadLR']);
     Route::get('/sales/download-lr/{id}', [DispatchController::class, 'downloadLR']);
     Route::get('/dispatch/download-lr/{id}', [DispatchController::class, 'downloadLR']);

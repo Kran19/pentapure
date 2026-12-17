@@ -3315,10 +3315,34 @@ class AdminController extends Controller
 
         $orders = $query->paginate(20)->withQueryString();
 
+        $allOrderLogs = $orders->getCollection()
+            ->flatMap(fn($o) => collect($o->dispatchLogs ?? [])->when($o->dispatchLog, fn($c) => $c->push($o->dispatchLog)))
+            ->unique('id')
+            ->filter();
+        $backupsByLogId = collect();
+        if ($allOrderLogs->isNotEmpty()) {
+            try {
+                if (Schema::hasTable('dispatch_lr_backups')) {
+                    $backupsByLogId = \App\Models\DispatchLrBackup::whereIn('dispatch_log_id', $allOrderLogs->pluck('id')->all())
+                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path'])
+                        ->groupBy('dispatch_log_id');
+                }
+            } catch (\Throwable $ignored) {
+                $backupsByLogId = collect();
+            }
+        }
+
+        $actSlug = request()->segment(1) ?: 'admin';
+        $orderLrData = [];
+        foreach ($orders->getCollection() as $o) {
+            $orderLrData[$o->id] = DispatchController::collectOrderLrCopies($o, $actSlug, $backupsByLogId);
+        }
+
         $pageData = [
             'orders' => $orders,
             'companies' => $companies,
             'statusCounts' => $statusCounts,
+            'orderLrData' => $orderLrData,
             'filters' => [
                 'status' => $request->status ?: 'ALL',
                 'range' => $dateRange,

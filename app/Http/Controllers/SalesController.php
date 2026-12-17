@@ -709,8 +709,22 @@ class SalesController extends Controller
             }
         }
 
+        $allOrderLogIds = $orders->flatMap(fn($o) => $o->dispatchLogs ? $o->dispatchLogs->pluck('id') : collect())->unique()->values()->all();
+        $backupsByLogId = collect();
+        if (!empty($allOrderLogIds)) {
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                    $backupsByLogId = \App\Models\DispatchLrBackup::whereIn('dispatch_log_id', $allOrderLogIds)
+                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path'])
+                        ->groupBy('dispatch_log_id');
+                }
+            } catch (\Throwable $ignored) {
+                $backupsByLogId = collect();
+            }
+        }
+
         $pageData = [
-            'orders'             => $orders->map(function($o) {
+            'orders'             => $orders->map(function($o) use ($backupsByLogId) {
                 $totalQty = (float) $o->items->sum('quantity');
                 $dispatchedQty = (float) $o->items->sum('dispatched_qty');
                 $remainingQty = (float) $o->items->sum(fn($i) => $i->remainingQty());
@@ -808,27 +822,17 @@ class SalesController extends Controller
                     'rawDispatchDate'    => $rawDispatchDate,
                     'dispatchLogs'       => $dispatchLogsData,
                     'notes'              => $o->notes,
-                    'lrCopies'       => $o->dispatchLogs ? $o->dispatchLogs->filter(fn($l) => !empty($l->lr_image_path))->flatMap(function($l) {
-                        $rawPaths = \App\Http\Controllers\DispatchController::getLrImagePaths($l);
-                        if (empty($rawPaths)) return [];
-                        $slug = request()->segment(1) ?: 'sales';
-                        $ver = $l->updated_at?->timestamp ?? ($l->created_at?->timestamp ?? 1);
-                        $validEntries = [];
-                        foreach ($rawPaths as $idx => $path) {
-                            if (\App\Http\Controllers\DispatchController::resolveLocalFilePath($path)) {
-                                $suffix = count($rawPaths) > 1 ? ' (' . ($idx + 1) . ')' : '';
-                                $validEntries[] = [
-                                    'id'         => $l->id,
-                                    'dispatchId' => 'DSP-' . str_pad($l->id, 4, '0', STR_PAD_LEFT) . $suffix,
-                                    'url'        => url($slug . '/dispatch/view-lr/' . $l->id) . '?idx=' . $idx . '&v=' . $ver,
-                                    'date'       => $l->created_at ? $l->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') : '',
-                                    'driverNo'   => $l->driver_no,
-                                    'lrNo'       => $l->lr_no,
-                                ];
-                            }
-                        }
-                        return $validEntries;
-                    })->values()->toArray() : [],
+                    'lrCopies'       => collect(\App\Http\Controllers\DispatchController::collectOrderLrCopies($o, request()->segment(1) ?: 'sales', $backupsByLogId)['lrCopies'])
+                        ->map(fn($c) => [
+                            'id'          => $c['id'],
+                            'dispatchId'  => $c['dispatchId'],
+                            'url'         => $c['viewUrl'],
+                            'fallbackUrl' => $c['url'],
+                            'downloadUrl' => $c['downloadUrl'],
+                            'date'        => $c['salesDate'],
+                            'driverNo'    => $c['driverNo'],
+                            'lrNo'        => $c['lrNo'],
+                        ])->values()->toArray(),
                     'items'          => $o->items->map(fn($i)=>[
                         'id'            => $i->id,
                         'productId'     => $i->product_id,
