@@ -394,8 +394,8 @@
   <h2 style="margin:0;">📦 Dispatch History</h2>
   <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
     @if($missingLrCount > 0 && empty($isReadOnly))
-      <input type="file" id="bulk-restore-lr-input" accept=".zip,.jpg,.jpeg,.png,.webp,image/*" multiple style="display:none;" onchange="restoreLrArchiveUpload(event)">
-      <button type="button" class="btn btn-sm" style="width:auto; padding:0.5rem 1rem; background:#0284c7; color:#fff; font-weight:700; border:none; border-radius:6px; cursor:pointer;" onclick="document.getElementById('bulk-restore-lr-input').click()" title="Upload lr_images .zip or multiple LR_*.jpg files from backup to restore missing historical LRs automatically">
+      <input type="file" id="bulk-restore-lr-input" accept=".zip,.jpg,.jpeg,.png,.webp,.pdf,image/*,application/pdf" multiple style="display:none;" onchange="restoreLrArchiveUpload(event)">
+      <button type="button" class="btn btn-sm" style="width:auto; padding:0.5rem 1rem; background:#0284c7; color:#fff; font-weight:700; border:none; border-radius:6px; cursor:pointer;" onclick="document.getElementById('bulk-restore-lr-input').click()" title="Upload lr_images .zip or LR photo/PDF files from backup to restore missing historical LRs automatically">
         🔄 Restore Old LRs ({{ $missingLrCount }})
       </button>
     @endif
@@ -697,11 +697,13 @@
             $lrVer = $d['lrVersion'] ?? 1;
             $lrStreamUrl = $d['lrViewUrl'] ?? (url($dispSlug . '/dispatch/view-lr/' . $effLogId) . '?v=' . $lrVer);
             $lrDownloadUrl = url($dispSlug . '/dispatch/download-lr/' . $effLogId);
+            $lrIsPdf = !empty($d['lrIsPdf']);
+            $lrFileName = $d['lrFileName'] ?? ($lrIsPdf ? 'LR_Copy.pdf' : 'LR_Copy.jpg');
           @endphp
           <div style="margin-bottom:1rem;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem; flex-wrap:wrap; gap:6px;">
               <span style="color:var(--text-muted, #6b7280); font-size:0.75rem; text-transform:uppercase; font-weight:700;">
-                📷 Particular LR Copy for Order #{{ strtoupper((string)$d['orderId']) }}
+                {{ $lrIsPdf ? '📄' : '📷' }} Particular LR Copy for Order #{{ strtoupper((string)$d['orderId']) }}
                 @if(!empty($d['isOrderLrCopy']))
                   <span style="color:#0284c7; font-weight:600; font-size:0.7rem;">(From Order's Dispatch #{{ $effLogId }})</span>
                 @else
@@ -713,24 +715,38 @@
               </a>
             </div>
             <div style="background:#ffffff; border:1px solid #e5e7eb; border-radius:10px; padding:12px; text-align:center; box-shadow:0 1px 3px rgba(0,0,0,0.03);">
-              <img src="{{ $lrStreamUrl }}" 
-                   data-fallback="{{ $d['lrImage'] }}" 
-                   onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; } else { this.style.display='none'; const fb = this.nextElementSibling; if(fb) fb.style.display='block'; }" 
-                   style="max-width:100%; width:auto; border-radius:6px; max-height:300px; object-fit:contain; cursor:pointer; background:#ffffff; display:inline-block;" 
-                   onclick="app.viewImage(this.src, '{{ $lrDownloadUrl }}')" 
-                   title="Click to view full image for Order #{{ $d['orderId'] }}">
-              <div style="display:none; padding:1.2rem; background:#fff1f2; border:1px dashed #f43f5e; border-radius:8px; margin:4px 0;">
-                <div style="color:#e11d48; font-weight:700; font-size:0.85rem; margin-bottom:4px;">⚠️ LR Copy Image Not Found on Server Disk</div>
-                <div style="color:#64748b; font-size:0.78rem;">The database has an LR record, but the image file is missing. Please click &quot;Change/Update This Order's LR&quot; below to re-upload.</div>
-              </div>
+              @if($lrIsPdf)
+                <div onclick="app.viewLrCopy('{{ $lrStreamUrl }}', '{{ $lrDownloadUrl }}', true, '{{ addslashes($lrFileName) }}')"
+                     style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:1.35rem 1rem; border-radius:8px; background:#fef2f2; border:1.5px solid #fecaca; cursor:pointer;"
+                     title="Click to view PDF LR Copy for Order #{{ $d['orderId'] }}">
+                  <span style="font-size:2.3rem; line-height:1;">📄</span>
+                  <span style="font-weight:800; color:#b91c1c; font-size:0.95rem;">PDF LR Document Attached</span>
+                  <span style="font-size:0.78rem; color:#64748b; word-break:break-all;">{{ $lrFileName }}</span>
+                  <span style="display:inline-flex; align-items:center; gap:4px; background:#f59e0b; color:#0f172a; font-weight:700; font-size:0.75rem; padding:4px 12px; border-radius:6px; margin-top:2px;">👁️ Preview PDF</span>
+                </div>
+              @else
+                <img src="{{ $lrStreamUrl }}"
+                     data-fallback="{{ $d['lrImage'] }}"
+                     onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; } else { this.style.display='none'; const fb = this.nextElementSibling; if(fb) fb.style.display='block'; }"
+                     style="max-width:100%; width:auto; border-radius:6px; max-height:300px; object-fit:contain; cursor:pointer; background:#ffffff; display:inline-block;"
+                     onclick="app.viewLrCopy(this.src, '{{ $lrDownloadUrl }}', false)"
+                     title="Click to view full image for Order #{{ $d['orderId'] }}">
+                <div style="display:none; padding:1.2rem; background:#fff1f2; border:1px dashed #f43f5e; border-radius:8px; margin:4px 0;">
+                  <div style="color:#e11d48; font-weight:700; font-size:0.85rem; margin-bottom:4px;">⚠️ LR Copy File Not Found on Server Disk</div>
+                  <div style="color:#64748b; font-size:0.78rem;">The database has an LR record, but the file is missing. Please click &quot;Change/Update This Order's LR&quot; below to re-upload.</div>
+                </div>
+              @endif
             </div>
             <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" onclick="app.viewLrCopy('{{ $lrStreamUrl }}', '{{ $lrDownloadUrl }}', {{ $lrIsPdf ? 'true' : 'false' }}, '{{ addslashes($lrFileName) }}')" class="btn btn-sm" style="font-size:0.78rem; padding:0.45rem 0.8rem; background:#f59e0b; color:#0f172a !important; font-weight:700; border:none; border-radius:6px; cursor:pointer;">
+                {{ $lrIsPdf ? '👁️ View PDF' : '🔍 View LR' }}
+              </button>
               <a href="{{ $lrDownloadUrl }}" download class="btn btn-sm" style="font-size:0.78rem; padding:0.45rem 0.8rem; background:#059669; color:#fff !important; text-decoration:none; display:inline-flex; align-items:center; gap:4px; font-weight:600; border-radius:6px;">
                 📥 Download LR
               </a>
               @if(empty($isReadOnly))
               <button type="button" class="btn btn-sm btn-media-camera" style="font-size:0.78rem; padding:0.45rem 0.8rem;" onclick="document.getElementById('late-lr-cam-{{ $d['id'] }}').click()">📷 Camera</button>
-              <button type="button" class="btn btn-sm btn-media-gallery" style="font-size:0.78rem; padding:0.45rem 0.8rem;" onclick="document.getElementById('late-lr-input-{{ $d['id'] }}').click()">📁 Change/Update This Order's LR</button>
+              <button type="button" class="btn btn-sm btn-media-gallery" style="font-size:0.78rem; padding:0.45rem 0.8rem;" onclick="document.getElementById('late-lr-input-{{ $d['id'] }}').click()">📁 Change/Update Photo / PDF</button>
               @endif
             </div>
           </div>
@@ -772,7 +788,10 @@
             <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:10px;">
               @foreach($d['orderLrCopies'] as $olr)
                 @php
-                  $olrDlUrl = url((request()->segment(1) ?: 'dispatch') . '/dispatch/download-lr/' . $olr['logId']);
+                  $olrDlUrl = $olr['downloadUrl'] ?? url((request()->segment(1) ?: 'dispatch') . '/dispatch/download-lr/' . $olr['logId']);
+                  $olrViewUrl = $olr['viewUrl'] ?? $olr['url'];
+                  $olrIsPdf = !empty($olr['isPdf']);
+                  $olrFileName = $olr['fileName'] ?? ($olrIsPdf ? 'LR_Copy.pdf' : 'LR_Copy.jpg');
                 @endphp
                 <div style="background:#ffffff; border:1px solid {{ $olr['isCurrent'] ? '#0284c7' : '#e5e7eb' }}; border-radius:8px; padding:8px; display:flex; flex-direction:column; gap:6px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
                   <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.72rem;">
@@ -781,16 +800,28 @@
                       <span style="color:#0284c7; font-weight:700; font-size:0.65rem;">(CURRENT)</span>
                     @endif
                   </div>
-                  <img src="{{ $olr['viewUrl'] ?? $olr['url'] }}" data-fallback="{{ $olr['url'] }}" onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; }" style="width:100%; height:90px; object-fit:contain; border-radius:6px; cursor:pointer; background:#ffffff; border:1px solid #f3f4f6;" onclick="app.viewImage(this.src, '{{ $olrDlUrl }}')">
+                  @if($olrIsPdf)
+                    <div onclick="app.viewLrCopy('{{ $olrViewUrl }}', '{{ $olrDlUrl }}', true, '{{ addslashes($olrFileName) }}')" style="width:100%; height:90px; border-radius:6px; cursor:pointer; background:#fef2f2; border:1px solid #fecaca; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:#b91c1c;">
+                      <span style="font-size:1.7rem; line-height:1;">📄</span>
+                      <span style="font-size:0.7rem; font-weight:800;">PDF LR</span>
+                    </div>
+                  @else
+                    <img src="{{ $olrViewUrl }}" data-fallback="{{ $olr['url'] }}" onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; }" style="width:100%; height:90px; object-fit:contain; border-radius:6px; cursor:pointer; background:#ffffff; border:1px solid #f3f4f6;" onclick="app.viewLrCopy(this.src, '{{ $olrDlUrl }}', false)">
+                  @endif
                   <div style="font-size:0.7rem; color:#6b7280; display:flex; justify-content:space-between; flex-wrap:wrap;">
                     <span>{{ $olr['date'] }}</span>
                     @if(!empty($olr['lrNo']))
                       <span style="font-weight:600; color:#111827;">LR: {{ $olr['lrNo'] }}</span>
                     @endif
                   </div>
-                  <a href="{{ $olrDlUrl }}" download class="btn btn-sm" style="padding:0.25rem; font-size:0.72rem; background:#059669; color:#fff !important; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:4px; font-weight:600; border-radius:4px; margin-top:2px;">
-                    📥 Download
-                  </a>
+                  <div style="display:flex; gap:4px; margin-top:2px;">
+                    <button type="button" onclick="app.viewLrCopy('{{ $olrViewUrl }}', '{{ $olrDlUrl }}', {{ $olrIsPdf ? 'true' : 'false' }}, '{{ addslashes($olrFileName) }}')" class="btn btn-sm" style="flex:1; padding:0.25rem; font-size:0.72rem; background:#f59e0b; color:#0f172a !important; font-weight:700; border:none; border-radius:4px; cursor:pointer;">
+                      {{ $olrIsPdf ? '👁️ PDF' : '🔍 View' }}
+                    </button>
+                    <a href="{{ $olrDlUrl }}" download class="btn btn-sm" style="flex:1; padding:0.25rem; font-size:0.72rem; background:#059669; color:#fff !important; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:3px; font-weight:600; border-radius:4px;">
+                      📥 Download
+                    </a>
+                  </div>
                 </div>
               @endforeach
             </div>
@@ -798,7 +829,7 @@
         @endif
         @if(empty($d['isOrderOnly']))
           <input type="file" id="late-lr-cam-{{ $d['id'] }}" accept="image/*" capture="environment" style="display:none;" onchange="app.handleLateLRUpload(event, {{ $d['id'] }}, {{ $idx }})">
-          <input type="file" id="late-lr-input-{{ $d['id'] }}" accept=".jpg,.jpeg,.png,.webp,image/*" style="display:none;" onchange="app.handleLateLRUpload(event, {{ $d['id'] }}, {{ $idx }})">
+          <input type="file" id="late-lr-input-{{ $d['id'] }}" accept="image/jpeg,image/jpg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style="display:none;" onchange="app.handleLateLRUpload(event, {{ $d['id'] }}, {{ $idx }})">
         @endif
       </div>
     </div>

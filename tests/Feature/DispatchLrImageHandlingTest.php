@@ -270,4 +270,230 @@ class DispatchLrImageHandlingTest extends TestCase
             $this->createdLrPaths[] = $logInline->lr_image_path;
         }
     }
+
+    protected function samplePdfBytes(): string
+    {
+        return "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n";
+    }
+
+    protected function samplePdfDataUrl(): string
+    {
+        return 'data:application/pdf;base64,' . base64_encode($this->samplePdfBytes());
+    }
+
+    public function test_dispatch_action_supports_pdf_lr_upload_preview_and_all_downloads(): void
+    {
+        $dispatchUser = User::create([
+            'name' => 'Dispatch PDF Tester',
+            'email' => 'dispatchpdf@example.com',
+            'password' => 'password123',
+            'role' => 'DISPATCH',
+            'status' => 'ACTIVE',
+        ]);
+        $admin = User::create([
+            'name' => 'Admin PDF Tester',
+            'email' => 'adminpdf@example.com',
+            'password' => 'password123',
+            'role' => 'ADMIN',
+            'status' => 'ACTIVE',
+        ]);
+        $salesUser = User::create([
+            'name' => 'Sales PDF Tester',
+            'email' => 'salespdf@example.com',
+            'password' => 'password123',
+            'role' => 'SALES',
+            'status' => 'ACTIVE',
+        ]);
+
+        $company = Company::create(['name' => 'PDF Foods Pvt Ltd']);
+        $transporter = Transporter::create(['name' => 'PDF Express']);
+        $product = Product::create([
+            'name' => 'Garlick Powder Fine',
+            'type' => 'FINISHED',
+            'unit' => 'KG',
+            'is_active' => true,
+        ]);
+        $loc = Location::create(['name' => 'PDF BAY']);
+        \App\Models\Stock::create([
+            'product_id' => $product->id,
+            'user_id' => $dispatchUser->id,
+            'stage' => 'FINISHED',
+            'grade' => 'NONE',
+            'location_id' => $loc->id,
+            'quantity' => 500,
+            'transaction_type' => 'IN',
+        ]);
+
+        $order = Order::create([
+            'created_by' => $salesUser->id,
+            'company_id' => $company->id,
+            'transporter_id' => $transporter->id,
+            'total' => 25000,
+            'status' => 'OPEN',
+            'dispatch_status' => 'PENDING',
+        ]);
+        $orderItem = OrderItem::create([
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'grade' => 'NONE',
+            'quantity' => 200,
+            'price' => 125,
+            'dispatched_qty' => 0,
+        ]);
+
+        $dispatchSession = ['auth_user' => $dispatchUser->toArray()];
+        $adminSession = ['auth_user' => $admin->toArray()];
+        $salesSession = ['auth_user' => $salesUser->toArray()];
+
+        // 1. /dispatch/action page exposes PDF upload & preview controls
+        $actionPage = $this->withSession($dispatchSession)->get('/dispatch/action');
+        $actionPage->assertStatus(200);
+        $actionPage->assertSee('Choose Photo / PDF');
+        $actionPage->assertSee('application/pdf');
+        $actionPage->assertSee('lr-pdf-badge');
+        $actionPage->assertSee('previewSelectedDispatchLR');
+
+        // 2. Spoofed non-image/non-PDF payload is rejected cleanly
+        $badResp = $this->withSession($dispatchSession)->postJson('/dispatch/action', [
+            'order_id' => $order->id,
+            'items' => [['order_item_id' => $orderItem->id, 'quantity' => 50]],
+            'lr_image' => 'data:application/pdf;base64,' . base64_encode('<script>alert(1)</script>notapdf'),
+        ]);
+        $badResp->assertStatus(422);
+
+        // 3. Round 1 dispatch via /dispatch/action with PDF LR
+        $respPdf = $this->withSession($dispatchSession)->postJson('/dispatch/action', [
+            'order_id' => $order->id,
+            'transporter_id' => $transporter->id,
+            'lr_no' => 'LRPDF01',
+            'items' => [[
+                'order_item_id' => $orderItem->id,
+                'quantity' => 100,
+                'location_splits' => [[
+                    'location_key' => 'PDF BAY',
+                    'dispatch_location_qty' => 100,
+                ]],
+            ]],
+            'lr_image' => $this->samplePdfDataUrl(),
+        ]);
+        $respPdf->assertStatus(200)->assertJson(['success' => true]);
+
+        $log1 = DispatchLog::where('order_id', $order->id)->latest('id')->first();
+        $this->assertNotNull($log1);
+        $this->assertStringEndsWith('.pdf', strtolower((string) $log1->lr_image_path));
+        $this->createdLrPaths[] = $log1->lr_image_path;
+
+        $this->assertDatabaseHas('dispatch_lr_backups', [
+            'dispatch_log_id' => $log1->id,
+            'mime_type' => 'application/pdf',
+        ]);
+
+        // 4. Streaming & downloading the PDF LR return exact PDF Content-Type and .pdf filename
+        $viewResp = $this->withSession($dispatchSession)->get('/dispatch/view-lr/' . $log1->id);
+        $viewResp->assertStatus(200);
+        $this->assertStringContainsString('application/pdf', strtolower((string) $viewResp->headers->get('content-type')));
+
+        $dlResp = $this->withSession($dispatchSession)->get('/dispatch/download-lr/' . $log1->id);
+        $dlResp->assertStatus(200);
+        $this->assertStringContainsString('.pdf', strtolower((string) $dlResp->headers->get('content-disposition')));
+
+        // 5. Round 2 partial dispatch with PNG image, plus multipart PDF test via update-lr
+        $respImg = $this->withSession($dispatchSession)->postJson('/dispatch/action', [
+            'order_id' => $order->id,
+            'transporter_id' => $transporter->id,
+            'lr_no' => 'LRIMG02',
+            'items' => [[
+                'order_item_id' => $orderItem->id,
+                'quantity' => 100,
+                'location_splits' => [[
+                    'location_key' => 'PDF BAY',
+                    'dispatch_location_qty' => 100,
+                ]],
+            ]],
+            'lr_image' => $this->samplePngDataUrl(),
+        ]);
+        $respImg->assertStatus(200)->assertJson(['success' => true]);
+        $log2 = DispatchLog::where('order_id', $order->id)->where('id', '!=', $log1->id)->latest('id')->first();
+        $this->assertNotNull($log2);
+        $this->createdLrPaths[] = $log2->lr_image_path;
+
+        // 6. Dispatch History, Admin Dispatch Activity, and Sales History all render PDF LR cleanly with viewLrCopy + download links
+        $dispHist = $this->withSession($dispatchSession)->get('/dispatch/history');
+        $dispHist->assertStatus(200);
+        $dispHist->assertSee('PDF LR Document');
+        $dispHist->assertSee('app.viewLrCopy');
+        $dispHist->assertSee('/dispatch/download-multiple-lr?order_id=' . $order->id);
+
+        $adminAct = $this->withSession($adminSession)->get('/admin/dispatch-activity');
+        $adminAct->assertStatus(200);
+        $adminAct->assertSee('PDF LR Document');
+        $adminAct->assertSee('View PDF');
+        $adminAct->assertSee('/admin/dispatch/download-lr/' . $log1->id);
+        $adminAct->assertSee('/admin/dispatch/download-multiple-lr?order_id=' . $order->id);
+
+        $salesHist = $this->withSession($salesSession)->get('/sales/history');
+        $salesHist->assertStatus(200);
+        $salesHist->assertSee('PDF LR Document');
+        $salesHist->assertSee('/sales/dispatch/download-lr/' . $log1->id);
+
+        // 7. Multi-LR ZIP download bundles both PDF and image files cleanly
+        $zipResp = $this->withSession($dispatchSession)->get('/dispatch/download-multiple-lr?order_id=' . $order->id);
+        $zipResp->assertStatus(200);
+        $zipPath = $zipResp->baseResponse->getFile()->getPathname();
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($zipPath) === true);
+        $entryNames = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $entryNames[] = strtolower((string) $zip->getNameIndex($i));
+        }
+        $zip->close();
+        $this->assertCount(2, $entryNames);
+        $this->assertTrue(collect($entryNames)->contains(fn($n) => str_ends_with($n, '.pdf')));
+        $this->assertTrue(collect($entryNames)->contains(fn($n) => str_ends_with($n, '.png') || str_ends_with($n, '.jpg')));
+
+        // 8. Also test disk wipe self-heal + streaming/download for PDF from MySQL dispatch_lr_backups
+        DispatchController::deletePhysicalLrCopies($log1->lr_image_path, false);
+        $this->assertNull(DispatchController::findExistingDiskFileOnly($log1->lr_image_path));
+        $healedView = $this->withSession($adminSession)->get('/admin/dispatch/view-lr/' . $log1->id);
+        $healedView->assertStatus(200);
+        $this->assertStringContainsString('application/pdf', strtolower((string) $healedView->headers->get('content-type')));
+
+        // 9. Multipart file upload via update-lr (lr_file PDF) & .pdf restore inside .zip archive
+        $pdfUpload = UploadedFile::fake()->createWithContent('waybill_lr.pdf', $this->samplePdfBytes());
+        $multipartResp = $this->withSession($dispatchSession)->post('/dispatch/update-lr', [
+            'log_id' => $log2->id,
+            'lr_file' => $pdfUpload,
+        ], ['Accept' => 'application/json']);
+        $multipartResp->assertStatus(200)->assertJson(['success' => true]);
+        $log2->refresh();
+        $this->createdLrPaths[] = $log2->lr_image_path;
+        $this->assertStringEndsWith('.pdf', strtolower((string) $log2->lr_image_path));
+
+        // 10. ZIP restore accepts LR_*.pdf files too
+        $restorePdfName = 'LR_restore_pdf_' . uniqid() . '.pdf';
+        $restorePdfRel = 'lr_images/' . $restorePdfName;
+        $this->createdLrPaths[] = $restorePdfRel;
+        $logMissingPdf = DispatchLog::create([
+            'order_id' => $order->id,
+            'user_id' => $dispatchUser->id,
+            'lr_image_path' => $restorePdfRel,
+        ]);
+        $tmpPdfZip = storage_path('app/test_lr_pdf_backup_' . uniqid() . '.zip');
+        $pdfZip = new \ZipArchive();
+        $this->assertTrue($pdfZip->open($tmpPdfZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
+        $pdfZip->addFromString('public_html/lr_images/' . $restorePdfName, $this->samplePdfBytes());
+        $pdfZip->close();
+        $uploadedPdfZip = new UploadedFile($tmpPdfZip, 'lr_pdf_backup.zip', 'application/zip', null, true);
+        $restorePdfResp = $this->withSession($adminSession)->post('/admin/dispatch/restore-lr-archive', [
+            'files' => [$uploadedPdfZip],
+        ], ['Accept' => 'application/json']);
+        @unlink($tmpPdfZip);
+        $restorePdfResp->assertStatus(200)->assertJson(['success' => true, 'restored_count' => 1]);
+        $this->assertNotNull(DispatchController::findExistingDiskFileOnly($restorePdfRel));
+        $this->assertDatabaseHas('dispatch_lr_backups', [
+            'dispatch_log_id' => $logMissingPdf->id,
+            'file_name' => $restorePdfName,
+            'mime_type' => 'application/pdf',
+        ]);
+    }
 }

@@ -513,6 +513,8 @@ html.dark-mode .highlight-dispatch-date,
                 @php
                   $lrDlUrl = $lr['downloadUrl'] ?? url(request()->segment(1) . '/dispatch/download-lr/' . $lr['id']);
                   $lrFallback = $lr['fallbackUrl'] ?? $lr['url'];
+                  $salesLrIsPdf = !empty($lr['isPdf']);
+                  $salesLrFileName = $lr['fileName'] ?? ($salesLrIsPdf ? 'LR_Copy.pdf' : 'LR_Copy.jpg');
                 @endphp
                 <div style="background:rgba(0,0,0,0.22); border:1px solid rgba(46,204,113,0.25); border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:6px; box-sizing:border-box;">
                   <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem;">
@@ -521,16 +523,29 @@ html.dark-mode .highlight-dispatch-date,
                       <span style="font-size:0.7rem; color:var(--text-muted); font-weight:600;">LR: {{ $lr['lrNo'] }}</span>
                     @endif
                   </div>
-                  <div style="position:relative; width:100%; height:110px; border-radius:6px; overflow:hidden; background:rgba(0,0,0,0.3); cursor:pointer;" onclick="app.viewImage('{{ $lr['url'] }}', '{{ $lrDlUrl }}')">
-                    <img src="{{ $lr['url'] }}" data-fallback="{{ $lrFallback }}" onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; }" alt="{{ $lr['dispatchId'] }}" style="width:100%; height:100%; object-fit:contain; border-radius:6px; transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.04)'" onmouseout="this.style.transform='scale(1)'">
-                    <span style="position:absolute; bottom:4px; right:4px; background:rgba(0,0,0,0.7); color:#fff; font-size:0.65rem; padding:2px 6px; border-radius:4px; pointer-events:none;">🔍 View</span>
-                  </div>
+                  @if($salesLrIsPdf)
+                    <div style="position:relative; width:100%; height:110px; border-radius:6px; overflow:hidden; background:rgba(220,38,38,0.12); border:1px solid rgba(248,113,113,0.35); cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;" onclick="app.viewLrCopy('{{ $lr['url'] }}', '{{ $lrDlUrl }}', true, '{{ addslashes($salesLrFileName) }}')">
+                      <span style="font-size:2rem; line-height:1;">📄</span>
+                      <span style="font-size:0.75rem; font-weight:700; color:#fca5a5;">PDF LR Document</span>
+                      <span style="position:absolute; bottom:4px; right:4px; background:rgba(0,0,0,0.7); color:#fff; font-size:0.65rem; padding:2px 6px; border-radius:4px; pointer-events:none;">👁️ View PDF</span>
+                    </div>
+                  @else
+                    <div style="position:relative; width:100%; height:110px; border-radius:6px; overflow:hidden; background:rgba(0,0,0,0.3); cursor:pointer;" onclick="app.viewLrCopy('{{ $lr['url'] }}', '{{ $lrDlUrl }}', false)">
+                      <img src="{{ $lr['url'] }}" data-fallback="{{ $lrFallback }}" onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; }" alt="{{ $lr['dispatchId'] }}" style="width:100%; height:100%; object-fit:contain; border-radius:6px; transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.04)'" onmouseout="this.style.transform='scale(1)'">
+                      <span style="position:absolute; bottom:4px; right:4px; background:rgba(0,0,0,0.7); color:#fff; font-size:0.65rem; padding:2px 6px; border-radius:4px; pointer-events:none;">🔍 View</span>
+                    </div>
+                  @endif
                   <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">
                     {{ $lr['dispatchId'] }} · {{ $lr['date'] }}
                   </div>
-                  <a href="{{ $lrDlUrl }}" download onclick="event.stopPropagation()" class="btn btn-sm" style="width:100%; padding:0.35rem 0.6rem; font-size:0.75rem; background:#059669 !important; color:#ffffff !important; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:5px; font-weight:600; border-radius:5px; border:none; margin-top:2px;" title="Download {{ $lr['dispatchId'] }} LR Copy">
-                    📥 Download LR
-                  </a>
+                  <div style="display:flex; gap:6px; margin-top:2px;">
+                    <button type="button" onclick="app.viewLrCopy('{{ $lr['url'] }}', '{{ $lrDlUrl }}', {{ $salesLrIsPdf ? 'true' : 'false' }}, '{{ addslashes($salesLrFileName) }}')" class="btn btn-sm" style="flex:1; padding:0.35rem 0.5rem; font-size:0.75rem; background:#f59e0b !important; color:#0f172a !important; font-weight:700; border-radius:5px; border:none; cursor:pointer;">
+                      {{ $salesLrIsPdf ? '👁️ View PDF' : '🔍 View' }}
+                    </button>
+                    <a href="{{ $lrDlUrl }}" download onclick="event.stopPropagation()" class="btn btn-sm" style="flex:1; padding:0.35rem 0.5rem; font-size:0.75rem; background:#059669 !important; color:#ffffff !important; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:4px; font-weight:600; border-radius:5px; border:none;" title="Download {{ $lr['dispatchId'] }} LR Copy">
+                      📥 Download
+                    </a>
+                  </div>
                 </div>
               @endforeach
             </div>

@@ -408,6 +408,7 @@ class DispatchController extends Controller
             'items.*.location_splits.*.location_key' => 'required_with:items.*.location_splits|string',
             'items.*.location_splits.*.dispatch_location_qty' => 'required_with:items.*.location_splits|numeric|min:0.001',
             'lr_image'                    => 'nullable|string',
+            'lr_file'                     => 'nullable|file|mimes:jpg,jpeg,png,webp,gif,pdf|max:15360',
             'driver_no'                   => 'nullable|string',
             'driver_number'               => 'nullable|string',
             'vehicle_no'                  => 'nullable|string',
@@ -545,10 +546,26 @@ class DispatchController extends Controller
                     }
                 }
             }
-            // Handle LR image
+            // Handle LR image or PDF copy
             $lrPath = null;
-            if ($request->lr_image) {
+            if ($request->hasFile('lr_file')) {
+                $lrPath = self::saveLrUploadedFile($request->file('lr_file'));
+                if (!$lrPath) {
+                    $response = response()->json([
+                        'success' => false,
+                        'message' => 'Invalid LR file. Please upload a valid JPG, PNG, WEBP photo or PDF document (max 15 MB).',
+                    ], 422);
+                    return;
+                }
+            } elseif ($request->filled('lr_image')) {
                 $lrPath = self::saveLrImagePayload($request->lr_image);
+                if (!$lrPath) {
+                    $response = response()->json([
+                        'success' => false,
+                        'message' => 'Invalid LR attachment. Please upload a valid JPG, PNG, WEBP photo or PDF document (max 15 MB).',
+                    ], 422);
+                    return;
+                }
             }
             $dispatchTransporterId = (!empty($request->transporter_id) && $request->transporter_id != 0) 
                 ? (int) $request->transporter_id 
@@ -921,7 +938,8 @@ class DispatchController extends Controller
         $request->validate([
             'log_id'   => 'nullable',
             'order_id' => 'nullable',
-            'lr_image' => 'required|string',
+            'lr_image' => 'nullable|string|required_without:lr_file',
+            'lr_file'  => 'nullable|file|mimes:jpg,jpeg,png,webp,gif,pdf|max:15360|required_without:lr_image',
         ]);
 
         $log = null;
@@ -943,13 +961,15 @@ class DispatchController extends Controller
             ], 404);
         }
 
-        // Handle LR image - decode and save to public, Hostinger storage, and MySQL backup safely
-        $lrPath = self::saveLrImagePayload($request->lr_image, (int) $log->id);
+        // Handle LR image or PDF - decode and save to public, Hostinger storage, and MySQL backup safely
+        $lrPath = $request->hasFile('lr_file')
+            ? self::saveLrUploadedFile($request->file('lr_file'), (int) $log->id)
+            : self::saveLrImagePayload((string) $request->lr_image, (int) $log->id);
         if (!$lrPath) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to save LR image to server disk. Please check image data and storage permissions.',
-            ], 500);
+                'message' => 'Failed to save LR copy. Please upload a valid JPG, PNG, WEBP photo or PDF document (max 15 MB).',
+            ], 422);
         }
 
         // Delete old physical & backup image copies if exists (unless identical filename)
@@ -1005,12 +1025,12 @@ class DispatchController extends Controller
 
         $restoredCount = 0;
         $matchedOrders = [];
-        $allowedExts = ['jpg', 'jpeg', 'png', 'webp'];
+        $allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
 
         $processEntry = function (string $entryName, string $bytes) use (&$restoredCount, &$matchedOrders, $logByFilename, $allowedExts) {
             $base = basename(str_replace('\\', '/', $entryName));
             $ext = strtolower(pathinfo($base, PATHINFO_EXTENSION));
-            if (!$base || str_starts_with($base, '.') || !in_array($ext, $allowedExts, true) || strlen($bytes) < 20) {
+            if (!$base || str_starts_with($base, '.') || !in_array($ext, $allowedExts, true) || !self::detectLrMimeAndExtension($bytes)) {
                 return;
             }
             $lookup = strtolower($base);
@@ -1039,7 +1059,7 @@ class DispatchController extends Controller
         }
 
         if (empty($uploadedFiles)) {
-            return response()->json(['success' => false, 'message' => 'Please select a .zip backup or LR image files to restore.'], 422);
+            return response()->json(['success' => false, 'message' => 'Please select a .zip backup or LR photo/PDF files to restore.'], 422);
         }
 
         foreach ($uploadedFiles as $uFile) {
@@ -1075,7 +1095,7 @@ class DispatchController extends Controller
         if ($restoredCount === 0) {
             return response()->json([
                 'success' => false,
-                'message' => 'No matching LR_*.jpg files were found in the uploaded selection.',
+                'message' => 'No matching LR image or PDF files were found in the uploaded selection.',
             ], 422);
         }
 
@@ -1084,7 +1104,7 @@ class DispatchController extends Controller
             'success'        => true,
             'restored_count' => $restoredCount,
             'matched_orders' => $matchedOrders,
-            'message'        => "Restored {$restoredCount} LR image file(s) permanently to disk and database!{$orderNote}",
+            'message'        => "Restored {$restoredCount} LR file(s) permanently to disk and database!{$orderNote}",
         ]);
     }
 
@@ -1120,7 +1140,144 @@ class DispatchController extends Controller
     }
 
     /**
-     * Helper to reliably decode and save a base64 LR image to disk storage AND MySQL backup table.
+     * Detect validated MIME type and file extension from binary LR payload (photos + PDF only).
+     */
+    public static function detectLrMimeAndExtension(string $binaryData, ?string $declaredMime = null): ?array
+    {
+        $len = strlen($binaryData);
+        if ($len < 20 || $len > 15 * 1024 * 1024) {
+            return null;
+        }
+
+        $head = substr($binaryData, 0, 1024);
+        if (str_contains($head, '%PDF-')) {
+            return ['ext' => 'pdf', 'mime' => 'application/pdf'];
+        }
+        if (str_starts_with($binaryData, "\xFF\xD8\xFF")) {
+            return ['ext' => 'jpg', 'mime' => 'image/jpeg'];
+        }
+        if (str_starts_with($binaryData, "\x89PNG\r\n\x1A\n")) {
+            return ['ext' => 'png', 'mime' => 'image/png'];
+        }
+        if (str_starts_with($binaryData, 'RIFF') && substr($binaryData, 8, 4) === 'WEBP') {
+            return ['ext' => 'webp', 'mime' => 'image/webp'];
+        }
+        if (str_starts_with($binaryData, 'GIF87a') || str_starts_with($binaryData, 'GIF89a')) {
+            return ['ext' => 'gif', 'mime' => 'image/gif'];
+        }
+
+        if (function_exists('finfo_open')) {
+            $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $detected = @finfo_buffer($finfo, $binaryData);
+                @finfo_close($finfo);
+                if ($detected === 'application/pdf') {
+                    return ['ext' => 'pdf', 'mime' => 'application/pdf'];
+                }
+                if ($detected && str_starts_with($detected, 'image/') && $detected !== 'image/svg+xml') {
+                    $ext = match ($detected) {
+                        'image/png' => 'png',
+                        'image/webp' => 'webp',
+                        'image/gif' => 'gif',
+                        default => 'jpg',
+                    };
+                    return ['ext' => $ext, 'mime' => $detected];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Check whether an LR path or MIME type represents a PDF document.
+     */
+    public static function isPdfLrFile(?string $path = null, ?string $mime = null): bool
+    {
+        if ($mime && str_contains(strtolower($mime), 'pdf')) {
+            return true;
+        }
+        if ($path) {
+            $cleanPath = strtolower(strtok(str_replace('\\', '/', $path), '?') ?: '');
+            if (str_ends_with($cleanPath, '.pdf')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Resolve exact Content-Type for an existing LR file on disk (ensuring reliable PDF detection).
+     */
+    public static function resolveLrContentMime(string $fullPath, ?string $fallbackMime = null): string
+    {
+        $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION));
+        if ($ext === 'pdf') {
+            return 'application/pdf';
+        }
+        if ($fullPath && is_file($fullPath)) {
+            $fh = @fopen($fullPath, 'rb');
+            if ($fh) {
+                $head = @fread($fh, 1024);
+                @fclose($fh);
+                if ($head !== false && str_contains($head, '%PDF-')) {
+                    return 'application/pdf';
+                }
+            }
+            $detected = @mime_content_type($fullPath);
+            if ($detected && ($detected === 'application/pdf' || (str_starts_with($detected, 'image/') && $detected !== 'image/svg+xml'))) {
+                return $detected;
+            }
+        }
+
+        return match ($ext) {
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'jpg', 'jpeg' => 'image/jpeg',
+            default => $fallbackMime ?: 'image/jpeg',
+        };
+    }
+
+    /**
+     * Save raw validated binary LR payload (image or PDF) to disk storage AND MySQL backup table.
+     */
+    public static function saveLrBinaryPayload(string $binaryData, ?string $declaredMime = null, ?int $logId = null): ?string
+    {
+        $format = self::detectLrMimeAndExtension($binaryData, $declaredMime);
+        if (!$format) {
+            return null;
+        }
+
+        $filename = uniqid('LR_') . '.' . $format['ext'];
+        $relativeFilePath = 'lr_images/' . $filename;
+
+        $savedCount = self::writeBinaryToLrDirectories($filename, $binaryData);
+        $dbStored = self::storeLrDbBackup($relativeFilePath, $binaryData, $logId);
+        if ($savedCount > 0 || $dbStored) {
+            return $relativeFilePath;
+        }
+
+        return null;
+    }
+
+    /**
+     * Save an uploaded LR file (image or PDF) via multipart form upload.
+     */
+    public static function saveLrUploadedFile(\Illuminate\Http\UploadedFile $file, ?int $logId = null): ?string
+    {
+        if (!$file->isValid()) {
+            return null;
+        }
+        $bytes = @file_get_contents($file->getRealPath());
+        if ($bytes === false) {
+            return null;
+        }
+        return self::saveLrBinaryPayload($bytes, $file->getMimeType(), $logId);
+    }
+
+    /**
+     * Helper to reliably decode and save a base64 LR photo or PDF to disk storage AND MySQL backup table.
      */
     public static function saveLrImagePayload(string $base64Data, ?int $logId = null): ?string
     {
@@ -1129,23 +1286,18 @@ class DispatchController extends Controller
         }
 
         $trimmedRaw = trim($base64Data);
+        $declaredMime = null;
+        if (preg_match('#^data:([^;]+);(?:[^;]+;)*base64,#i', $trimmedRaw, $matches)) {
+            $declaredMime = strtolower(trim($matches[1]));
+        }
         $cleanData = preg_replace('#^data:[^;]+;(?:[^;]+;)*base64,#i', '', $trimmedRaw);
         $cleanData = str_replace(' ', '+', trim((string) $cleanData));
-        $imageData = base64_decode($cleanData, true);
-        if (!$imageData || strlen($imageData) < 20) {
+        $binaryData = base64_decode($cleanData, true);
+        if (!$binaryData || strlen($binaryData) < 20) {
             return null;
         }
 
-        $filename = uniqid('LR_') . '.jpg';
-        $relativeFilePath = 'lr_images/' . $filename;
-
-        $savedCount = self::writeBinaryToLrDirectories($filename, $imageData);
-        $dbStored = self::storeLrDbBackup($relativeFilePath, $imageData, $logId);
-        if ($savedCount > 0 || $dbStored) {
-            return $relativeFilePath;
-        }
-
-        return null;
+        return self::saveLrBinaryPayload($binaryData, $declaredMime, $logId);
     }
 
     /**
@@ -1293,13 +1445,14 @@ class DispatchController extends Controller
         }
 
         try {
-            $mime = 'image/jpeg';
-            if (function_exists('finfo_open')) {
+            $detectedFormat = self::detectLrMimeAndExtension($imageData);
+            $mime = $detectedFormat['mime'] ?? (str_ends_with(strtolower($base), '.pdf') ? 'application/pdf' : 'image/jpeg');
+            if (!$detectedFormat && function_exists('finfo_open')) {
                 $finfo = @finfo_open(FILEINFO_MIME_TYPE);
                 if ($finfo) {
                     $detected = @finfo_buffer($finfo, $imageData);
                     @finfo_close($finfo);
-                    if ($detected && str_starts_with($detected, 'image/')) {
+                    if ($detected && ($detected === 'application/pdf' || (str_starts_with($detected, 'image/') && $detected !== 'image/svg+xml'))) {
                         $mime = $detected;
                     }
                 }
@@ -1462,32 +1615,41 @@ class DispatchController extends Controller
                     if ($fallbackBackup && !empty($fallbackBackup->image_base64)) {
                         $rawBytes = base64_decode($fallbackBackup->image_base64, true);
                         if ($rawBytes && strlen($rawBytes) >= 20) {
+                            $fbFormat = self::detectLrMimeAndExtension($rawBytes, $fallbackBackup->mime_type);
+                            $fbMime = $fbFormat['mime'] ?? ($fallbackBackup->mime_type ?: (self::isPdfLrFile($fallbackBackup->file_name) ? 'application/pdf' : 'image/jpeg'));
+                            $fbExt = $fbFormat['ext'] ?? ($fbMime === 'application/pdf' ? 'pdf' : 'jpg');
+                            $fbName = $fallbackBackup->file_name ?: ('LR_' . $log->id . '.' . $fbExt);
                             return response($rawBytes, 200, [
-                                'Content-Type'  => $fallbackBackup->mime_type ?: 'image/jpeg',
-                                'Cache-Control' => 'private, no-cache, must-revalidate',
+                                'Content-Type'           => $fbMime,
+                                'Content-Disposition'    => 'inline; filename="' . $fbName . '"',
+                                'X-Content-Type-Options' => 'nosniff',
+                                'Cache-Control'          => 'private, no-cache, must-revalidate',
                             ]);
                         }
                     }
                 }
             } catch (\Throwable $ignored) {}
 
-            abort(404, 'LR image file not found on server disk.');
+            abort(404, 'LR copy file not found on server disk.');
         }
 
         $reqIdx = max(0, (int) request()->query('idx', 0));
         $fullPath = $validResolved[$reqIdx] ?? $validResolved[0];
 
         if (!$fullPath || !file_exists($fullPath)) {
-            abort(404, 'LR image file not found on server disk.');
+            abort(404, 'LR copy file not found on server disk.');
         }
 
-        $mime = @mime_content_type($fullPath) ?: 'image/jpeg';
+        $mime = self::resolveLrContentMime($fullPath);
         $mtime = @filemtime($fullPath) ?: time();
+        $safeName = basename($fullPath);
 
         return response()->file($fullPath, [
-            'Content-Type'  => $mime,
-            'Cache-Control' => 'private, no-cache, must-revalidate',
-            'ETag'          => '"' . md5($fullPath . '|' . $mtime) . '"',
+            'Content-Type'           => $mime,
+            'Content-Disposition'    => 'inline; filename="' . $safeName . '"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control'          => 'private, no-cache, must-revalidate',
+            'ETag'                   => '"' . md5($fullPath . '|' . $mtime) . '"',
         ]);
     }
 
@@ -1503,7 +1665,7 @@ class DispatchController extends Controller
         if ($raw === '') {
             return [];
         }
-        if (str_starts_with($raw, 'data:image/')) {
+        if (str_starts_with($raw, 'data:image/') || str_starts_with($raw, 'data:application/pdf;')) {
             return [$raw];
         }
         if (str_starts_with($raw, '[') && str_ends_with($raw, ']')) {
@@ -1542,7 +1704,7 @@ class DispatchController extends Controller
     protected static function normalizeLrPathForLookup(string $rp): string
     {
         $clean = trim($rp, " \t\n\r\0\x0B\"'");
-        if ($clean === '' || str_starts_with($clean, 'data:image/')) {
+        if ($clean === '' || str_starts_with($clean, 'data:image/') || str_starts_with($clean, 'data:application/pdf;')) {
             return $clean;
         }
         if (str_starts_with($clean, 'http://') || str_starts_with($clean, 'https://')) {
@@ -1681,7 +1843,7 @@ class DispatchController extends Controller
     public static function findExistingDiskFileOnly(string $rp): ?string
     {
         $cleanRp = trim($rp, " \t\n\r\0\x0B\"'");
-        if ($cleanRp === '' || str_starts_with($cleanRp, 'data:image/')) {
+        if ($cleanRp === '' || str_starts_with($cleanRp, 'data:image/') || str_starts_with($cleanRp, 'data:application/pdf;')) {
             return null;
         }
 
@@ -1841,7 +2003,7 @@ class DispatchController extends Controller
         }
 
         // Recover inline base64 data URIs cleanly onto disk & DB backup
-        if ($trimmed !== '' && str_starts_with($trimmed, 'data:image/')) {
+        if ($trimmed !== '' && (str_starts_with($trimmed, 'data:image/') || str_starts_with($trimmed, 'data:application/pdf;'))) {
             $savedPath = self::saveLrImagePayload($trimmed, $logId);
             if ($savedPath) {
                 if ($logId && $logId > 0) {
@@ -1899,9 +2061,11 @@ class DispatchController extends Controller
             if ($backup && !empty($backup->image_base64)) {
                 $bytes = base64_decode($backup->image_base64, true);
                 if ($bytes && strlen($bytes) >= 20) {
+                    $recFmt = self::detectLrMimeAndExtension($bytes, $backup->mime_type);
+                    $recExt = $recFmt['ext'] ?? (self::isPdfLrFile($backup->file_name, $backup->mime_type) ? 'pdf' : 'jpg');
                     $writeName = ($basename && $basename !== '.' && $basename !== '..')
                         ? $basename
-                        : ($backup->file_name ?: ('LR_recovered_' . $backup->id . '.jpg'));
+                        : ($backup->file_name ?: ('LR_recovered_' . $backup->id . '.' . $recExt));
                     $written = self::writeBinaryToLrDirectories($writeName, $bytes);
                     if ($written > 0) {
                         if ($logId && $logId > 0 && empty($backup->dispatch_log_id)) {
@@ -1949,7 +2113,7 @@ class DispatchController extends Controller
             try {
                 if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
                     $backupsByLogId = \App\Models\DispatchLrBackup::whereIn('dispatch_log_id', $orderedLogs->pluck('id')->all())
-                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path'])
+                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path', 'mime_type'])
                         ->groupBy('dispatch_log_id');
                 }
             } catch (\Throwable $ignored) {
@@ -1996,9 +2160,13 @@ class DispatchController extends Controller
             $validCountForLog = 0;
             foreach ($rawPaths as $idx => $rp) {
                 $resolved = self::resolveLocalFilePath($rp, (int) $ol->id);
-                if ($resolved) {
+                $matchedBackup = !$resolved ? $logBackups->first() : null;
+                if ($resolved || $matchedBackup) {
                     $validCountForLog++;
-                    $dedupeKey = $ol->id . '|' . strtolower(basename(str_replace('\\', '/', $resolved)));
+                    $resolvedBase = $resolved
+                        ? basename(str_replace('\\', '/', $resolved))
+                        : ($matchedBackup->file_name ?: basename(str_replace('\\', '/', $rp)));
+                    $dedupeKey = $ol->id . '|' . strtolower($resolvedBase);
                     if (isset($seenDiskKeys[$dedupeKey])) {
                         continue;
                     }
@@ -2008,9 +2176,17 @@ class DispatchController extends Controller
                     $cleanAssetRel = ltrim((string) preg_replace('/^public\//i', '', $cleanAssetRel), '/');
                     if (str_starts_with($rp, 'http://') || str_starts_with($rp, 'https://')) {
                         $assetUrl = $rp . (str_contains($rp, '?') ? '&' : '?') . 'v=' . $ver;
-                    } else {
+                    } elseif ($resolved) {
                         $assetUrl = asset($cleanAssetRel) . '?v=' . $ver;
+                    } else {
+                        $assetUrl = url($slug . '/dispatch/view-lr/' . $ol->id) . '?idx=' . $idx . '&v=' . $ver;
                     }
+
+                    $resolvedMime = $resolved
+                        ? self::resolveLrContentMime($resolved, $matchedBackup?->mime_type)
+                        : ($matchedBackup?->mime_type ?: null);
+                    $isPdf = self::isPdfLrFile($resolved ?: $rp, $resolvedMime)
+                        || self::isPdfLrFile($matchedBackup?->file_name, $matchedBackup?->mime_type);
 
                     $suffix = count($rawPaths) > 1 ? ' (' . ($idx + 1) . ')' : '';
                     $dlQuery = count($rawPaths) > 1 ? ('?idx=' . $idx) : '';
@@ -2021,6 +2197,9 @@ class DispatchController extends Controller
                         'idx'         => $idx,
                         'dispatchId'  => $dispatchCode . $suffix,
                         'path'        => $rp,
+                        'fileName'    => $resolvedBase,
+                        'isPdf'       => $isPdf,
+                        'fileType'    => $isPdf ? 'pdf' : 'image',
                         'url'         => $assetUrl,
                         'viewUrl'     => url($slug . '/dispatch/view-lr/' . $ol->id) . '?idx=' . $idx . '&v=' . $ver,
                         'downloadUrl' => url($slug . '/dispatch/download-lr/' . $ol->id) . $dlQuery,
@@ -2219,9 +2398,12 @@ class DispatchController extends Controller
         foreach ($rawPaths as $idx => $rp) {
             $fullPath = self::resolveLocalFilePath($rp, (int) $log->id);
             if ($fullPath) {
-                $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
+                $mime = self::resolveLrContentMime($fullPath);
+                $ext = $mime === 'application/pdf'
+                    ? 'pdf'
+                    : strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
                 $lrNo = $log->lr_no ? '_' . preg_replace('/[^A-Za-z0-9_-]/', '', $log->lr_no) : '';
-                $suffix = count($rawPaths) > 1 ? "_img" . ($idx + 1) : '';
+                $suffix = count($rawPaths) > 1 ? "_file" . ($idx + 1) : '';
                 $name = "LR_Order_{$log->order_id}_Log_{$log->id}{$lrNo}{$suffix}.{$ext}";
                 $validFiles[] = [
                     'path' => $fullPath,
@@ -2238,7 +2420,10 @@ class DispatchController extends Controller
                         $bPath = $dbBkp->file_path ?: ('lr_images/' . $dbBkp->file_name);
                         $res = self::resolveLocalFilePath($bPath, (int) $log->id);
                         if ($res) {
-                            $ext = strtolower(pathinfo($res, PATHINFO_EXTENSION) ?: 'jpg');
+                            $mime = self::resolveLrContentMime($res, $dbBkp->mime_type);
+                            $ext = $mime === 'application/pdf'
+                                ? 'pdf'
+                                : strtolower(pathinfo($res, PATHINFO_EXTENSION) ?: 'jpg');
                             $validFiles[] = [
                                 'path' => $res,
                                 'name' => "LR_Order_{$log->order_id}_Log_{$log->id}.{$ext}",
@@ -2246,10 +2431,15 @@ class DispatchController extends Controller
                         } elseif (!empty($dbBkp->image_base64)) {
                             $rawBytes = base64_decode($dbBkp->image_base64, true);
                             if ($rawBytes && strlen($rawBytes) >= 20) {
-                                $dlName = "LR_Order_{$log->order_id}_Log_{$log->id}.jpg";
+                                $fbFmt = self::detectLrMimeAndExtension($rawBytes, $dbBkp->mime_type);
+                                $fbExt = $fbFmt['ext'] ?? (self::isPdfLrFile($dbBkp->file_name, $dbBkp->mime_type) ? 'pdf' : (strtolower(pathinfo((string) $dbBkp->file_name, PATHINFO_EXTENSION) ?: 'jpg')));
+                                $fbMime = $fbFmt['mime'] ?? ($dbBkp->mime_type ?: ($fbExt === 'pdf' ? 'application/pdf' : 'image/jpeg'));
+                                $lrNo = $log->lr_no ? '_' . preg_replace('/[^A-Za-z0-9_-]/', '', $log->lr_no) : '';
+                                $dlName = "LR_Order_{$log->order_id}_Log_{$log->id}{$lrNo}.{$fbExt}";
                                 return response($rawBytes, 200, [
-                                    'Content-Type'        => $dbBkp->mime_type ?: 'image/jpeg',
-                                    'Content-Disposition' => 'attachment; filename="' . $dlName . '"',
+                                    'Content-Type'           => $fbMime,
+                                    'Content-Disposition'    => 'attachment; filename="' . $dlName . '"',
+                                    'X-Content-Type-Options' => 'nosniff',
                                 ]);
                             }
                         }
@@ -2267,9 +2457,12 @@ class DispatchController extends Controller
                 foreach ($otherPaths as $idx => $orp) {
                     $fullPath = self::resolveLocalFilePath($orp, (int) $otherLog->id);
                     if ($fullPath) {
-                        $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
+                        $mime = self::resolveLrContentMime($fullPath);
+                        $ext = $mime === 'application/pdf'
+                            ? 'pdf'
+                            : strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
                         $lrNo = $otherLog->lr_no ? '_' . preg_replace('/[^A-Za-z0-9_-]/', '', $otherLog->lr_no) : '';
-                        $suffix = count($otherPaths) > 1 ? "_img" . ($idx + 1) : '';
+                        $suffix = count($otherPaths) > 1 ? "_file" . ($idx + 1) : '';
                         $name = "LR_Order_{$otherLog->order_id}_Log_{$otherLog->id}{$lrNo}{$suffix}.{$ext}";
                         $validFiles[] = [
                             'path' => $fullPath,
@@ -2284,7 +2477,7 @@ class DispatchController extends Controller
         }
 
         if (empty($validFiles)) {
-            return back()->with('error', 'LR image file not found on server. Please re-upload the LR copy.');
+            return back()->with('error', 'LR copy file not found on server. Please re-upload the LR copy.');
         }
 
         if (request()->filled('idx')) {
@@ -2345,12 +2538,17 @@ class DispatchController extends Controller
         $validFiles = [];
         foreach ($logs as $log) {
             $rawPaths = self::getLrImagePaths($log);
+            $matchedForLog = 0;
             foreach ($rawPaths as $idx => $rp) {
                 $fullPath = self::resolveLocalFilePath($rp, (int) $log->id);
                 if ($fullPath) {
-                    $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
+                    $matchedForLog++;
+                    $mime = self::resolveLrContentMime($fullPath);
+                    $ext = $mime === 'application/pdf'
+                        ? 'pdf'
+                        : strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: 'jpg');
                     $lrNo = $log->lr_no ? '_' . preg_replace('/[^A-Za-z0-9_-]/', '', $log->lr_no) : '';
-                    $suffix = count($rawPaths) > 1 ? "_img" . ($idx + 1) : '';
+                    $suffix = count($rawPaths) > 1 ? "_file" . ($idx + 1) : '';
                     $name = "LR_Order_{$log->order_id}_Log_{$log->id}{$lrNo}{$suffix}.{$ext}";
                     $validFiles[] = [
                         'path' => $fullPath,
@@ -2358,15 +2556,43 @@ class DispatchController extends Controller
                     ];
                 }
             }
+            if ($matchedForLog === 0) {
+                try {
+                    if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                        $dbBkp = \App\Models\DispatchLrBackup::where('dispatch_log_id', $log->id)->first();
+                        if ($dbBkp && !empty($dbBkp->image_base64)) {
+                            $rawBytes = base64_decode($dbBkp->image_base64, true);
+                            if ($rawBytes && strlen($rawBytes) >= 20) {
+                                $fbFmt = self::detectLrMimeAndExtension($rawBytes, $dbBkp->mime_type);
+                                $fbExt = $fbFmt['ext'] ?? (self::isPdfLrFile($dbBkp->file_name, $dbBkp->mime_type) ? 'pdf' : 'jpg');
+                                $fbMime = $fbFmt['mime'] ?? ($dbBkp->mime_type ?: ($fbExt === 'pdf' ? 'application/pdf' : 'image/jpeg'));
+                                $lrNo = $log->lr_no ? '_' . preg_replace('/[^A-Za-z0-9_-]/', '', $log->lr_no) : '';
+                                $validFiles[] = [
+                                    'bytes' => $rawBytes,
+                                    'mime'  => $fbMime,
+                                    'name'  => "LR_Order_{$log->order_id}_Log_{$log->id}{$lrNo}.{$fbExt}",
+                                ];
+                            }
+                        }
+                    }
+                } catch (\Throwable $ignored) {}
+            }
         }
 
         if (empty($validFiles)) {
-            return back()->with('error', 'No LR image files found on server for the selected records.');
+            return back()->with('error', 'No LR files found on server for the selected records.');
         }
 
         // If only 1 file is selected, download directly
         if (count($validFiles) === 1) {
-            return response()->download($validFiles[0]['path'], $validFiles[0]['name']);
+            if (!empty($validFiles[0]['path'])) {
+                return response()->download($validFiles[0]['path'], $validFiles[0]['name']);
+            }
+            return response($validFiles[0]['bytes'], 200, [
+                'Content-Type'           => $validFiles[0]['mime'] ?? 'application/octet-stream',
+                'Content-Disposition'    => 'attachment; filename="' . $validFiles[0]['name'] . '"',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
         }
 
         // 2, 3 or more files: bundle into ZIP
@@ -2391,7 +2617,11 @@ class DispatchController extends Controller
                         $counter++;
                     }
                     $usedNames[] = $entryName;
-                    $zip->addFile($item['path'], $entryName);
+                    if (!empty($item['path'])) {
+                        $zip->addFile($item['path'], $entryName);
+                    } elseif (!empty($item['bytes'])) {
+                        $zip->addFromString($entryName, $item['bytes']);
+                    }
                 }
                 $zip->close();
 
@@ -2400,7 +2630,14 @@ class DispatchController extends Controller
         }
 
         // Fallback to first file if ZipArchive is unavailable
-        return response()->download($validFiles[0]['path'], $validFiles[0]['name']);
+        if (!empty($validFiles[0]['path'])) {
+            return response()->download($validFiles[0]['path'], $validFiles[0]['name']);
+        }
+        return response($validFiles[0]['bytes'], 200, [
+            'Content-Type'           => $validFiles[0]['mime'] ?? 'application/octet-stream',
+            'Content-Disposition'    => 'attachment; filename="' . $validFiles[0]['name'] . '"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function history()
@@ -2440,7 +2677,7 @@ class DispatchController extends Controller
             try {
                 if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
                     $backupsByLogId = \App\Models\DispatchLrBackup::whereIn('dispatch_log_id', $allOrderLogIds)
-                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path'])
+                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path', 'mime_type'])
                         ->groupBy('dispatch_log_id');
                 }
             } catch (\Throwable $ignored) {
@@ -2464,14 +2701,20 @@ class DispatchController extends Controller
             $ownValidImages = array_values(array_filter($orderLrCopies, fn($item) => (int) ($item['logId'] ?? 0) === (int) $d->id));
             $ownLr = !empty($ownValidImages) ? $ownValidImages[0]['url'] : null;
             $ownViewUrl = !empty($ownValidImages) ? $ownValidImages[0]['viewUrl'] : null;
+            $ownIsPdf = !empty($ownValidImages) && !empty($ownValidImages[0]['isPdf']);
+            $ownFileName = !empty($ownValidImages) ? ($ownValidImages[0]['fileName'] ?? null) : null;
             $rawPaths = self::getLrImagePaths($d);
             $orderHasAnyRecordLr = $collected['hasRecordLr'];
 
-            // Fallback: if this specific round has no physical LR image, but the order has a valid LR on another round, use that order's LR
+            // Fallback: if this specific round has no physical LR file, but the order has a valid LR on another round, use that order's LR
             $orderLatestLr = (!$ownLr && !empty($orderLrCopies)) ? ($orderLrCopies[0]['url'] ?? null) : null;
             $orderLatestViewUrl = (!$ownViewUrl && !empty($orderLrCopies)) ? ($orderLrCopies[0]['viewUrl'] ?? null) : null;
             $effectiveLr = $ownLr ?: $orderLatestLr;
             $effectiveViewUrl = $ownViewUrl ?: ($orderLatestViewUrl ?: (url($userSlug . '/dispatch/view-lr/' . $d->id) . '?v=' . $ver));
+            $effectiveIsPdf = !empty($ownValidImages)
+                ? $ownIsPdf
+                : (!empty($orderLrCopies) ? !empty($orderLrCopies[0]['isPdf']) : self::isPdfLrFile($effectiveLr));
+            $effectiveFileName = $ownFileName ?: (!empty($orderLrCopies) ? ($orderLrCopies[0]['fileName'] ?? null) : ($effectiveLr ? basename(strtok($effectiveLr, '?') ?: '') : null));
             $hasPhysicalLr = !empty($ownValidImages) || !empty($orderLrCopies);
             $hasRecordLr = !empty($rawPaths) || $orderHasAnyRecordLr;
             $effectiveLrLogId = !empty($ownValidImages) ? $d->id : ($orderLrCopies[0]['logId'] ?? $d->id);
@@ -2539,6 +2782,9 @@ class DispatchController extends Controller
                 'dispatchedBy'              => $d->user?->name,
                 'lrImage'                   => $effectiveLr,
                 'lrViewUrl'                 => $effectiveViewUrl,
+                'lrIsPdf'                   => $effectiveIsPdf,
+                'lrFileType'                => $effectiveIsPdf ? 'pdf' : 'image',
+                'lrFileName'                => $effectiveFileName,
                 'hasPhysicalLr'             => $hasPhysicalLr,
                 'hasRecordLr'               => $hasRecordLr,
                 'effectiveLrLogId'          => $effectiveLrLogId,

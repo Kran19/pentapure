@@ -2040,7 +2040,8 @@ const app = {
     const notes = document.getElementById('dispatch-notes') ? document.getElementById('dispatch-notes').value : '';
 
     const lrPreview = document.getElementById('lr-preview');
-    const lrImageBase64 = (lrPreview && lrPreview.src && lrPreview.src.startsWith('data:image/')) ? lrPreview.src : null;
+    const rawLrData = window._currentDispatchLRDataUrl || ((lrPreview && lrPreview.src) ? lrPreview.src : '');
+    const lrImageBase64 = (rawLrData && (rawLrData.startsWith('data:image/') || rawLrData.startsWith('data:application/pdf;'))) ? rawLrData : null;
 
     const payload = {
       order_id: orderId,
@@ -2670,26 +2671,58 @@ const app = {
       directInput.value = total;
     }
   },
+  validateLrFile(file) {
+    if (!file) return { valid: false, message: 'No file selected.' };
+    const mime = String(file.type || '').toLowerCase();
+    const name = String(file.name || '').toLowerCase();
+    const isPdf = mime === 'application/pdf' || mime === 'application/x-pdf' || name.endsWith('.pdf');
+    const allowedImgMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    const isAllowedImgExt = /\.(jpe?g|png|webp)$/i.test(name);
+    const isImg = allowedImgMimes.includes(mime) || (mime === '' && isAllowedImgExt) || (mime === 'application/octet-stream' && isAllowedImgExt);
+    if (!isPdf && !isImg) {
+      return { valid: false, message: 'Only JPG, JPEG, PNG, WEBP photos or PDF documents are allowed.' };
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      return { valid: false, message: 'LR file is too large. Maximum allowed size is 15 MB.' };
+    }
+    return { valid: true, isPdf, isImg };
+  },
+
+  normalizeLrDataUrl(dataUrl, isPdf) {
+    if (!dataUrl || typeof dataUrl !== 'string') return dataUrl;
+    if (isPdf && !dataUrl.startsWith('data:application/pdf;')) {
+      const idx = dataUrl.indexOf(';base64,');
+      if (idx !== -1) {
+        return 'data:application/pdf' + dataUrl.slice(idx);
+      }
+    }
+    return dataUrl;
+  },
+
   previewLateLR(event, logId, idx) {
     const file = event.target.files[0];
     if (!file) return;
-    
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowed.includes(file.type)) {
-      this.toast('Only JPG, JPEG, PNG, and WEBP images are allowed.', 'error');
+
+    const check = this.validateLrFile(file);
+    if (!check.valid) {
+      this.toast(check.message, 'error');
       event.target.value = '';
       return;
     }
-    
+
     const reader = new FileReader();
     reader.onload = () => {
-      window.tempLRData = reader.result;
+      const dataUrl = this.normalizeLrDataUrl(reader.result, check.isPdf);
+      window.tempLRData = dataUrl;
       const container = document.getElementById('late-lr-preview-container');
       if (container) {
+        const previewBlock = check.isPdf
+          ? `<div style="display:flex; align-items:center; justify-content:center; gap:8px; padding:14px; background:#fee2e2; border:1px solid #fca5a5; color:#b91c1c; border-radius:6px; margin-bottom:10px; font-weight:700; cursor:pointer;" onclick="app.viewLrCopy(window.tempLRData, window.tempLRData, true, '${String(file.name || 'LR.pdf').replace(/'/g, "\\'")}')">📄 ${file.name} (Click to Preview PDF)</div>`
+          : `<img src="${dataUrl}" style="width:100%; max-height:200px; object-fit:contain; border-radius:6px; margin-bottom:10px;">`;
         container.innerHTML = `
           <div style="margin-top:1rem; padding:10px; background:rgba(255,255,255,0.05); border-radius:10px; border:1px solid var(--secondary);">
             <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:8px;">Preview:</div>
-            <img src="${reader.result}" style="width:100%; max-height:200px; object-fit:contain; border-radius:6px; margin-bottom:10px;">
+            ${previewBlock}
             <button class="btn" onclick="app.submitLateLR(${logId}, ${idx})" style="padding:0.8rem;">Confirm & Submit LR</button>
             <button class="btn btn-secondary mt-1" onclick="app.openDispatchDrawer(${idx})" style="padding:0.6rem; font-size:0.8rem;">Cancel</button>
           </div>
@@ -2749,12 +2782,13 @@ const app = {
     const file = event.target.files[0];
     if (!file) return;
 
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowed.includes(file.type)) {
-      return this.toast('Only JPG, JPEG, PNG, and WEBP images are allowed.', 'error');
+    const check = this.validateLrFile(file);
+    if (!check.valid) {
+      event.target.value = '';
+      return this.toast(check.message, 'error');
     }
 
-    const doUpload = (dataUrl) => {
+    const doUpload = (dataUrl, isPdf = false) => {
       const currentSlug = this.getCurrentSlug('dispatch');
       const useDispatchSubpath = window.location.pathname.includes('/dispatch/')
         || currentSlug === 'admin'
@@ -2764,7 +2798,7 @@ const app = {
         ? `${this.getBaseUrl()}/${currentSlug}/dispatch/update-lr`
         : `${this.getBaseUrl()}/${currentSlug}/update-lr`;
 
-      this.toast('Uploading cropped LR Copy for this order...', 'info');
+      this.toast(isPdf ? 'Uploading PDF LR Copy for this order...' : 'Uploading LR Copy for this order...', 'info');
       fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -2797,13 +2831,20 @@ const app = {
       .catch(err => this.toast(err.message || 'Network error uploading LR copy.', 'error'));
     };
 
+    if (check.isPdf) {
+      const reader = new FileReader();
+      reader.onload = (e) => doUpload(this.normalizeLrDataUrl(e.target.result, true), true);
+      reader.readAsDataURL(file);
+      return;
+    }
+
     if (window.ImageCropper) {
       window.ImageCropper.open({
         file: file,
         title: '✂️ Crop LR Copy',
         originalName: file.name,
         onDone: (result) => {
-          doUpload(result.dataUrl);
+          doUpload(result.dataUrl, false);
         },
         onCancel: () => {
           event.target.value = '';
@@ -2832,25 +2873,82 @@ const app = {
           canvas.height = h;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, w, h);
-          doUpload(canvas.toDataURL('image/jpeg', 0.88));
+          doUpload(canvas.toDataURL('image/jpeg', 0.88), false);
         };
-        img.onerror = () => doUpload(e.target.result);
+        img.onerror = () => doUpload(e.target.result, false);
         img.src = e.target.result;
       };
       reader.readAsDataURL(file);
     }
   },
 
+  setDispatchLrPreview(dataUrl, fileName, isPdf) {
+    window._currentDispatchLRDataUrl = dataUrl;
+    window._currentDispatchLRIsPdf = !!isPdf;
+    window._currentDispatchLRFileName = fileName || (isPdf ? 'LR_Copy.pdf' : 'Cropped_LR_Copy.jpg');
+
+    const img = document.getElementById('lr-preview');
+    const pdfBadge = document.getElementById('lr-pdf-badge');
+    const recropBtn = document.getElementById('dispatch-lr-recrop-btn');
+    const viewBtn = document.getElementById('dispatch-lr-view-btn');
+    const wrap = document.getElementById('dispatch-lr-preview-container');
+    const nameEl = document.getElementById('dispatch-lr-filename');
+
+    if (isPdf) {
+      if (img) {
+        img.src = '';
+        img.style.display = 'none';
+      }
+      if (pdfBadge) pdfBadge.style.display = 'flex';
+      if (recropBtn) recropBtn.style.display = 'none';
+      if (viewBtn) viewBtn.innerHTML = '👁️ View PDF';
+    } else {
+      if (pdfBadge) pdfBadge.style.display = 'none';
+      if (img) {
+        img.src = dataUrl;
+        img.style.display = 'block';
+      }
+      if (recropBtn) recropBtn.style.display = 'inline-flex';
+      if (viewBtn) viewBtn.innerHTML = '👁️ View';
+    }
+    if (wrap) wrap.style.display = 'flex';
+    if (nameEl) nameEl.textContent = window._currentDispatchLRFileName;
+  },
+
+  previewSelectedDispatchLR() {
+    if (!window._currentDispatchLRDataUrl) return;
+    this.viewLrCopy(
+      window._currentDispatchLRDataUrl,
+      window._currentDispatchLRDataUrl,
+      !!window._currentDispatchLRIsPdf,
+      window._currentDispatchLRFileName || 'LR Copy'
+    );
+  },
+
   handleDispatchLRPick(event) {
     const file = event.target.files[0];
     if (!file) return;
 
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowed.includes(file.type)) {
-      return this.toast('Only JPG, JPEG, PNG, and WEBP images are allowed.', 'error');
+    const check = this.validateLrFile(file);
+    if (!check.valid) {
+      event.target.value = '';
+      return this.toast(check.message, 'error');
     }
 
     window._originalDispatchLRFile = file;
+
+    if (check.isPdf) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = this.normalizeLrDataUrl(e.target.result, true);
+        const kb = Math.max(1, Math.round(file.size / 1024));
+        const sizeLabel = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+        this.setDispatchLrPreview(dataUrl, `${file.name} (${sizeLabel})`, true);
+        this.toast('PDF LR Copy attached!', 'success');
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
 
     if (window.ImageCropper) {
       window.ImageCropper.open({
@@ -2858,14 +2956,7 @@ const app = {
         title: '✂️ Crop LR Copy',
         originalName: file.name,
         onDone: (result) => {
-          window._currentDispatchLRDataUrl = result.dataUrl;
-          const img = document.getElementById('lr-preview');
-          const wrap = document.getElementById('dispatch-lr-preview-container');
-          const nameEl = document.getElementById('dispatch-lr-filename');
-
-          if (img) img.src = result.dataUrl;
-          if (wrap) wrap.style.display = 'inline-flex';
-          if (nameEl) nameEl.textContent = result.name || 'Cropped LR Copy.jpg';
+          this.setDispatchLrPreview(result.dataUrl, result.name || 'Cropped LR Copy.jpg', false);
           this.toast('LR Copy cropped and attached!', 'success');
         },
         onCancel: () => {
@@ -2875,20 +2966,16 @@ const app = {
     } else {
       const reader = new FileReader();
       reader.onload = (e) => {
-        window._currentDispatchLRDataUrl = e.target.result;
-        const img = document.getElementById('lr-preview');
-        const wrap = document.getElementById('dispatch-lr-preview-container');
-        const nameEl = document.getElementById('dispatch-lr-filename');
-
-        if (img) img.src = e.target.result;
-        if (wrap) wrap.style.display = 'inline-flex';
-        if (nameEl) nameEl.textContent = file.name;
+        this.setDispatchLrPreview(e.target.result, file.name, false);
       };
       reader.readAsDataURL(file);
     }
   },
 
   recropDispatchLR() {
+    if (window._currentDispatchLRIsPdf) {
+      return this.toast('PDF files cannot be cropped. Click View PDF to inspect.', 'info');
+    }
     const file = window._originalDispatchLRFile || window._currentDispatchLRDataUrl;
     if (!file) return;
 
@@ -2897,9 +2984,7 @@ const app = {
         file: file,
         title: '✂️ Re-crop LR Copy',
         onDone: (result) => {
-          window._currentDispatchLRDataUrl = result.dataUrl;
-          const img = document.getElementById('lr-preview');
-          if (img) img.src = result.dataUrl;
+          this.setDispatchLrPreview(result.dataUrl, result.name || window._currentDispatchLRFileName || 'Cropped LR Copy.jpg', false);
           this.toast('LR Copy updated!', 'success');
         }
       });
@@ -2909,13 +2994,22 @@ const app = {
   removeDispatchLR(silent = false) {
     window._originalDispatchLRFile = null;
     window._currentDispatchLRDataUrl = null;
+    window._currentDispatchLRIsPdf = false;
+    window._currentDispatchLRFileName = '';
     const img = document.getElementById('lr-preview');
+    const pdfBadge = document.getElementById('lr-pdf-badge');
+    const recropBtn = document.getElementById('dispatch-lr-recrop-btn');
     const wrap = document.getElementById('dispatch-lr-preview-container');
     const nameEl = document.getElementById('dispatch-lr-filename');
     const camInp = document.getElementById('dispatch-lr-cam');
     const fileInp = document.getElementById('dispatch-lr-file');
 
-    if (img) img.src = '';
+    if (img) {
+      img.src = '';
+      img.style.display = 'block';
+    }
+    if (pdfBadge) pdfBadge.style.display = 'none';
+    if (recropBtn) recropBtn.style.display = 'inline-flex';
     if (wrap) wrap.style.display = 'none';
     if (nameEl) nameEl.textContent = '';
     if (camInp) camInp.value = '';
@@ -4108,7 +4202,10 @@ const app = {
       ${d.lrImage ? `
         <div style="margin-bottom:1rem;">
           <div style="color:var(--text-muted); font-size:0.8rem; margin-bottom:0.5rem;">LR Copy</div>
-          <img src="${d.lrImage}" style="width:100%; border-radius:10px; max-height:200px; object-fit:contain; cursor:pointer;" onclick="app.viewImage(this.src)">
+          ${(d.lrIsPdf || String(d.lrImage).toLowerCase().includes('.pdf'))
+            ? `<div onclick="app.viewLrCopy('${d.lrViewUrl || d.lrImage}', null, true)" style="width:100%; padding:18px; border-radius:10px; background:#fee2e2; border:1.5px solid #fca5a5; color:#b91c1c; text-align:center; cursor:pointer; font-weight:700;">📄 PDF LR Copy Attached — Click to View PDF</div>`
+            : `<img src="${d.lrViewUrl || d.lrImage}" style="width:100%; border-radius:10px; max-height:200px; object-fit:contain; cursor:pointer;" onclick="app.viewImage(this.src)">`
+          }
           <div id="late-lr-preview-container" style="display:flex; gap:8px; margin-top:8px;">
             <button class="btn btn-sm btn-media-camera" style="flex:1; font-size:0.8rem;" onclick="document.getElementById('late-lr-cam').click()">📷 Camera</button>
             <button class="btn btn-sm btn-media-gallery" style="flex:1; font-size:0.8rem;" onclick="document.getElementById('late-lr-input').click()">📁 Update LR</button>
@@ -4124,7 +4221,7 @@ const app = {
         </div>
       `}
       <input type="file" id="late-lr-cam" accept="image/*" capture="environment" style="display:none;" onchange="app.handleLateLRUpload(event, ${d.id}, ${idx})">
-      <input type="file" id="late-lr-input" accept=".jpg,.jpeg,.png,.webp,image/*" style="display:none;" onchange="app.handleLateLRUpload(event, ${d.id}, ${idx})">
+      <input type="file" id="late-lr-input" accept="image/jpeg,image/jpg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style="display:none;" onchange="app.handleLateLRUpload(event, ${d.id}, ${idx})">
       <a href="/dispatch/pdf/${d.id}" target="_blank" class="btn mt-1 mb-1" style="width:100%; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:8px;">
         📄 Download Dispatch PDF
       </a>
@@ -4408,7 +4505,86 @@ const app = {
     }
   },
 
-  viewImage(src, downloadUrl = null) {
+  viewLrCopy(src, downloadUrl = null, forcePdf = false, label = '') {
+    if (!src) return;
+    const rawStr = String(src);
+    const isPdf = !!forcePdf
+      || rawStr.startsWith('data:application/pdf;')
+      || /\.pdf(\?|$)/i.test(rawStr);
+
+    if (!isPdf) {
+      return this.viewImage(src, downloadUrl, true);
+    }
+
+    let viewSrc = rawStr;
+    let dlSrc = downloadUrl || rawStr;
+    let tempBlobUrl = null;
+    if (rawStr.startsWith('data:application/pdf;base64,')) {
+      try {
+        const b64 = rawStr.slice('data:application/pdf;base64,'.length);
+        const bin = window.atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        tempBlobUrl = URL.createObjectURL(blob);
+        viewSrc = tempBlobUrl;
+        if (!downloadUrl || downloadUrl === rawStr) {
+          dlSrc = tempBlobUrl;
+        }
+      } catch (e) {}
+    }
+
+    const dlAttr = (label && label.toLowerCase().endsWith('.pdf')) ? `download="${label.replace(/"/g, '')}"` : 'download';
+    const titleText = label ? `📄 ${label}` : '📄 LR Copy (PDF)';
+    const loaderId = 'lr-pdf-loader-' + Math.floor(Math.random() * 10000);
+    const htmlContent = `
+      <div style="position:relative; width:100%; height:540px; background:#161b22; border-radius:8px; overflow:hidden;">
+        <div id="${loaderId}" style="position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; background:#161b22; z-index:10;">
+          <div style="width:36px; height:36px; border:3px solid #f59e0b; border-top-color:transparent; border-radius:50%; animation:spin 0.8s linear infinite;"></div>
+          <div style="margin-top:12px; font-size:0.85rem; color:#94a3b8; font-weight:500;">Loading PDF preview...</div>
+        </div>
+        <iframe src="${viewSrc}" onload="const el=document.getElementById('${loaderId}'); if(el) el.style.display='none';" style="width:100%; height:540px; border:none; border-radius:8px; background:#fff;"></iframe>
+      </div>
+      <div style="display:flex; justify-content:center; align-items:center; gap:12px; margin-top:14px; padding-top:10px; border-top:1px solid #30363d; flex-wrap:wrap;">
+        <a href="${dlSrc}" ${dlAttr} class="btn btn-sm" style="display:inline-flex; align-items:center; gap:6px; background:#059669; color:#ffffff !important; font-weight:600; padding:7px 16px; border-radius:6px; text-decoration:none; font-size:0.85rem;">
+          📥 Download PDF
+        </a>
+        <a href="${viewSrc}" target="_blank" rel="noopener noreferrer" class="btn btn-sm" style="display:inline-flex; align-items:center; gap:6px; background:#2563eb; color:#ffffff !important; font-weight:600; padding:7px 16px; border-radius:6px; text-decoration:none; font-size:0.85rem;">
+          🔗 Open in New Tab
+        </a>
+      </div>
+    `;
+
+    if (window.Swal) {
+      Swal.fire({
+        title: titleText,
+        html: htmlContent,
+        width: '760px',
+        showCloseButton: true,
+        showConfirmButton: false,
+        background: '#161b22',
+        color: '#e6edf3',
+        padding: '1.2rem',
+        didDestroy: () => {
+          if (tempBlobUrl) {
+            try { URL.revokeObjectURL(tempBlobUrl); } catch (e) {}
+          }
+        }
+      });
+    } else {
+      this.openModal(htmlContent);
+    }
+  },
+
+  viewImage(src, downloadUrl = null, skipPdfCheck = false) {
+    if (!skipPdfCheck && src) {
+      const rawStr = String(src);
+      if (rawStr.startsWith('data:application/pdf;') || /\.pdf(\?|$)/i.test(rawStr)) {
+        return this.viewLrCopy(src, downloadUrl, true);
+      }
+    }
     const dlTarget = downloadUrl || src;
     this.openModal(`
       <div style="text-align:center; position:relative; display:flex; flex-direction:column; align-items:center; gap:12px;">

@@ -3324,7 +3324,7 @@ class AdminController extends Controller
             try {
                 if (Schema::hasTable('dispatch_lr_backups')) {
                     $backupsByLogId = \App\Models\DispatchLrBackup::whereIn('dispatch_log_id', $allOrderLogs->pluck('id')->all())
-                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path'])
+                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path', 'mime_type'])
                         ->groupBy('dispatch_log_id');
                 }
             } catch (\Throwable $ignored) {

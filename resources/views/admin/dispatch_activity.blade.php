@@ -225,7 +225,7 @@ html.dark-mode .highlight-dispatch-date,
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
       @if(empty($isReadOnly))
         <input type="file" id="act-bulk-restore-lr-input" accept=".zip,.jpg,.jpeg,.png,.webp,image/*" multiple style="display:none;" onchange="restoreActivityLrArchiveUpload(event)">
-        <input type="file" id="act-single-lr-upload-input" accept=".jpg,.jpeg,.png,.webp,image/*" style="display:none;" onchange="handleActivitySingleLrUpload(event)">
+        <input type="file" id="act-single-lr-upload-input" accept="image/jpeg,image/jpg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style="display:none;" onchange="handleActivitySingleLrUpload(event)">
         <button type="button" class="btn btn-sm" onclick="autoRecoverActivityLrs(this)" style="width:auto; padding:0.6rem 1rem; background:#2563eb; color:#ffffff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Scan server disk folders and database backups to recover all LR images">
           🔄 Auto-Recover LRs
         </button>
@@ -596,7 +596,10 @@ html.dark-mode .highlight-dispatch-date,
                   <span style="color:var(--text-muted);">Vehicle: <strong style="color:var(--text-main);">{{ $actDispVehicle }}</strong></span>
                 @endif
                 @if($orderLrCount > 0)
-                  <a href="javascript:void(0)" onclick="app.viewImage('{{ $orderLrCopies[0]['viewUrl'] }}', '{{ $orderLrCopies[0]['downloadUrl'] }}')" style="color:var(--primary, #D88A00); font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
+                  @php
+                    $firstLrIsPdf = !empty($orderLrCopies[0]['isPdf']);
+                  @endphp
+                  <a href="javascript:void(0)" onclick="app.viewLrCopy('{{ $orderLrCopies[0]['viewUrl'] }}', '{{ $orderLrCopies[0]['downloadUrl'] }}', {{ $firstLrIsPdf ? 'true' : 'false' }}, '{{ addslashes($orderLrCopies[0]['fileName'] ?? 'LR_Copy') }}')" style="color:var(--primary, #D88A00); font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                     {{ $orderLrCount === 1 ? 'View LR Copy' : 'View LR Copy (' . $orderLrCount . ' Available)' }}
                   </a>
@@ -621,6 +624,10 @@ html.dark-mode .highlight-dispatch-date,
                 </div>
                 <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(185px, 1fr)); gap:10px;">
                   @foreach($orderLrCopies as $lr)
+                    @php
+                      $actLrIsPdf = !empty($lr['isPdf']);
+                      $actLrName = $lr['fileName'] ?? ($actLrIsPdf ? 'LR_Copy.pdf' : 'LR_Copy.jpg');
+                    @endphp
                     <div style="background:#ffffff; border:1px solid #dbeafe; border-radius:8px; padding:8px; display:flex; flex-direction:column; gap:6px; box-shadow:0 1px 2px rgba(0,0,0,0.04);">
                       <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.72rem; gap:4px;">
                         <span style="font-weight:700; color:#0284c7;">{{ $lr['dispatchId'] }}</span>
@@ -628,22 +635,29 @@ html.dark-mode .highlight-dispatch-date,
                           <span style="font-weight:600; color:#334155;">LR: {{ $lr['lrNo'] }}</span>
                         @endif
                       </div>
-                      <div style="position:relative; width:100%; height:105px; border-radius:6px; overflow:hidden; background:#f8fafc; border:1px solid #e2e8f0; cursor:pointer;" onclick="app.viewImage('{{ $lr['viewUrl'] }}', '{{ $lr['downloadUrl'] }}')">
-                        <img src="{{ $lr['viewUrl'] }}"
-                             data-fallback="{{ $lr['url'] }}"
-                             alt="{{ $lr['dispatchId'] }} LR Copy"
-                             loading="lazy"
-                             onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; } else { this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex'; }"
-                             style="width:100%; height:100%; object-fit:contain; display:block;">
-                        <div style="display:none; width:100%; height:100%; align-items:center; justify-content:center; font-size:0.75rem; color:#dc2626; padding:6px; text-align:center;">Image failed to load</div>
+                      <div style="position:relative; width:100%; height:105px; border-radius:6px; overflow:hidden; background:{{ $actLrIsPdf ? '#fef2f2' : '#f8fafc' }}; border:1px solid {{ $actLrIsPdf ? '#fecaca' : '#e2e8f0' }}; cursor:pointer;" onclick="app.viewLrCopy('{{ $lr['viewUrl'] }}', '{{ $lr['downloadUrl'] }}', {{ $actLrIsPdf ? 'true' : 'false' }}, '{{ addslashes($actLrName) }}')">
+                        @if($actLrIsPdf)
+                          <div style="width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:#b91c1c; padding:6px; text-align:center;">
+                            <span style="font-size:1.9rem; line-height:1;">📄</span>
+                            <span style="font-size:0.74rem; font-weight:800;">PDF LR Document</span>
+                          </div>
+                        @else
+                          <img src="{{ $lr['viewUrl'] }}"
+                               data-fallback="{{ $lr['url'] }}"
+                               alt="{{ $lr['dispatchId'] }} LR Copy"
+                               loading="lazy"
+                               onerror="if(this.dataset.fallback && this.src !== this.dataset.fallback){ this.src = this.dataset.fallback; } else { this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex'; }"
+                               style="width:100%; height:100%; object-fit:contain; display:block;">
+                          <div style="display:none; width:100%; height:100%; align-items:center; justify-content:center; font-size:0.75rem; color:#dc2626; padding:6px; text-align:center;">Image failed to load</div>
+                        @endif
                       </div>
                       <div style="font-size:0.7rem; color:#64748b; display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px;">
                         <span>{{ $lr['date'] }}</span>
                         <span>{{ $lr['dispatchedBy'] }}</span>
                       </div>
                       <div style="display:flex; gap:6px; margin-top:2px;">
-                        <button type="button" onclick="app.viewImage('{{ $lr['viewUrl'] }}', '{{ $lr['downloadUrl'] }}')" class="btn btn-sm" style="flex:1; padding:0.28rem 0.5rem; font-size:0.72rem; background:#f59e0b; color:#0f172a !important; font-weight:700; border:none; border-radius:4px; cursor:pointer;">
-                          🔍 View
+                        <button type="button" onclick="app.viewLrCopy('{{ $lr['viewUrl'] }}', '{{ $lr['downloadUrl'] }}', {{ $actLrIsPdf ? 'true' : 'false' }}, '{{ addslashes($actLrName) }}')" class="btn btn-sm" style="flex:1; padding:0.28rem 0.5rem; font-size:0.72rem; background:#f59e0b; color:#0f172a !important; font-weight:700; border:none; border-radius:4px; cursor:pointer;">
+                          {{ $actLrIsPdf ? '👁️ View PDF' : '🔍 View' }}
                         </button>
                         <a href="{{ $lr['downloadUrl'] }}" download onclick="event.stopPropagation()" class="btn btn-sm" style="flex:1; padding:0.28rem 0.5rem; font-size:0.72rem; background:#059669; color:#ffffff !important; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:3px; font-weight:600; border-radius:4px;">
                           📥 Download
@@ -770,8 +784,17 @@ html.dark-mode .highlight-dispatch-date,
     const file = event.target.files && event.target.files[0];
     if (!file || !actTargetUploadLogId) return;
 
-    const sendPayload = (dataUrl) => {
-      if (window.app && app.toast) app.toast('Uploading LR image...', 'info');
+    const check = (window.app && app.validateLrFile)
+      ? app.validateLrFile(file)
+      : { valid: true, isPdf: file.type === 'application/pdf' || /\.pdf$/i.test(file.name) };
+    if (!check.valid) {
+      event.target.value = '';
+      if (window.app && app.toast) app.toast(check.message || 'Unsupported LR file.', 'error');
+      return;
+    }
+
+    const sendPayload = (dataUrl, isPdf = false) => {
+      if (window.app && app.toast) app.toast(isPdf ? 'Uploading PDF LR copy...' : 'Uploading LR image...', 'info');
       fetch('{{ url((request()->segment(1) ?: "admin") . "/dispatch/update-lr") }}', {
         method: 'POST',
         headers: {
@@ -799,18 +822,28 @@ html.dark-mode .highlight-dispatch-date,
       });
     };
 
+    if (check.isPdf) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const raw = (window.app && app.normalizeLrDataUrl) ? app.normalizeLrDataUrl(e.target.result, true) : e.target.result;
+        sendPayload(raw, true);
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
     if (window.ImageCropper) {
       window.ImageCropper.open({
         file: file,
         title: '✂️ Crop LR Copy (Order #' + actTargetUploadOrderId + ')',
         originalName: file.name,
         onDone: function(result) {
-          sendPayload(result.dataUrl);
+          sendPayload(result.dataUrl, false);
         }
       });
     } else {
       const reader = new FileReader();
-      reader.onload = (e) => sendPayload(e.target.result);
+      reader.onload = (e) => sendPayload(e.target.result, false);
       reader.readAsDataURL(file);
     }
   }

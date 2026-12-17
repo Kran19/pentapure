@@ -715,7 +715,7 @@ class SalesController extends Controller
             try {
                 if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
                     $backupsByLogId = \App\Models\DispatchLrBackup::whereIn('dispatch_log_id', $allOrderLogIds)
-                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path'])
+                        ->get(['id', 'dispatch_log_id', 'file_name', 'file_path', 'mime_type'])
                         ->groupBy('dispatch_log_id');
                 }
             } catch (\Throwable $ignored) {
@@ -829,6 +829,9 @@ class SalesController extends Controller
                             'url'         => $c['viewUrl'],
                             'fallbackUrl' => $c['url'],
                             'downloadUrl' => $c['downloadUrl'],
+                            'isPdf'       => !empty($c['isPdf']),
+                            'fileType'    => $c['fileType'] ?? 'image',
+                            'fileName'    => $c['fileName'] ?? null,
                             'date'        => $c['salesDate'],
                             'driverNo'    => $c['driverNo'],
                             'lrNo'        => $c['lrNo'],

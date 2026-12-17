@@ -176,23 +176,28 @@ html.dark-mode .action-search-item.active-item {
     </div>
 
     <div class="form-group" style="margin-top:1.2rem;">
-      <label>LR Copy (Optional)</label>
+      <label>LR Copy (Optional) — Photo or PDF</label>
       <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
         <button type="button" class="btn btn-sm btn-media-camera" onclick="document.getElementById('dispatch-lr-cam').click()" title="Take LR photo with camera">
           📷 Camera
         </button>
-        <button type="button" class="btn btn-sm btn-media-gallery" onclick="document.getElementById('dispatch-lr-file').click()" title="Choose photo from device">
-          📁 Choose Photo
+        <button type="button" class="btn btn-sm btn-media-gallery" onclick="document.getElementById('dispatch-lr-file').click()" title="Choose photo or PDF document from device">
+          📁 Choose Photo / PDF
         </button>
         <input type="file" id="dispatch-lr-cam" accept="image/*" capture="environment" style="display:none;" onchange="app.handleDispatchLRPick(event)">
-        <input type="file" id="dispatch-lr-file" accept="image/*" style="display:none;" onchange="app.handleDispatchLRPick(event)">
+        <input type="file" id="dispatch-lr-file" accept="image/jpeg,image/jpg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style="display:none;" onchange="app.handleDispatchLRPick(event)">
 
         <div id="dispatch-lr-preview-container" style="display:none; align-items:center; gap:12px; margin-top:8px; width:100%; padding:10px 14px; background:#fffbeb; border-radius:10px; border:1.5px solid #fde68a;">
-          <img id="lr-preview" src="" style="width:65px; height:65px; object-fit:cover; border-radius:8px; border:2px solid #f59e0b; cursor:pointer;" onclick="app.viewImage(this.src)" title="View Cropped Image">
-          <div style="display:flex; flex-direction:column; gap:6px;">
-            <span id="dispatch-lr-filename" style="font-size:0.88rem; font-weight:700; color:#1e293b;"></span>
-            <div style="display:flex; gap:8px;">
-              <button type="button" class="btn btn-sm" onclick="app.recropDispatchLR()" style="width:auto; padding:5px 10px; font-size:0.78rem; background:#0284c7; color:#fff !important; font-weight:600; border:none; border-radius:6px;">✂️ Re-crop</button>
+          <img id="lr-preview" src="" style="width:65px; height:65px; object-fit:cover; border-radius:8px; border:2px solid #f59e0b; cursor:pointer;" onclick="app.previewSelectedDispatchLR()" title="View Attached LR Copy">
+          <div id="lr-pdf-badge" onclick="app.previewSelectedDispatchLR()" title="Preview Attached PDF" style="display:none; width:65px; height:65px; border-radius:8px; border:2px solid #dc2626; background:#fee2e2; color:#b91c1c; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0; font-weight:800;">
+            <span style="font-size:1.35rem; line-height:1;">📄</span>
+            <span style="font-size:0.68rem; margin-top:2px; letter-spacing:0.4px;">PDF</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:6px; min-width:0; flex:1;">
+            <span id="dispatch-lr-filename" style="font-size:0.88rem; font-weight:700; color:#1e293b; word-break:break-word;"></span>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" id="dispatch-lr-view-btn" class="btn btn-sm" onclick="app.previewSelectedDispatchLR()" style="width:auto; padding:5px 10px; font-size:0.78rem; background:#f59e0b; color:#0f172a !important; font-weight:700; border:none; border-radius:6px;">👁️ View</button>
+              <button type="button" id="dispatch-lr-recrop-btn" class="btn btn-sm" onclick="app.recropDispatchLR()" style="width:auto; padding:5px 10px; font-size:0.78rem; background:#0284c7; color:#fff !important; font-weight:600; border:none; border-radius:6px;">✂️ Re-crop</button>
               <button type="button" class="btn btn-sm btn-danger" onclick="app.removeDispatchLR()" style="width:auto; padding:5px 10px; font-size:0.78rem; background:#dc2626; color:#fff !important; border:none; border-radius:6px;">🗑️ Remove</button>
             </div>
           </div>
