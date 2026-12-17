@@ -19,6 +19,7 @@ window.fetch = function(url, options) {
 };
 
 const app = {
+  _lrPdfReady: true,
   currentUser: null,
   currentView: 'home',
   currentLang: 'en',
@@ -2185,25 +2186,7 @@ const app = {
   },
 
   previewLR(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowed.includes(file.type)) {
-      this.toast('Only JPG, JPEG, PNG, and WEBP images are allowed.', 'error');
-      event.target.value = '';
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = function(){
-      const img = document.getElementById('lr-preview');
-      if (img) {
-        img.src = reader.result;
-        img.style.display = 'block';
-      }
-    };
-    reader.readAsDataURL(file);
+    return this.handleDispatchLRPick(event);
   },
 
   onDispatchOrderSelect(id) {

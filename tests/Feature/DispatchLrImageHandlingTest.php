@@ -345,13 +345,18 @@ class DispatchLrImageHandlingTest extends TestCase
         $adminSession = ['auth_user' => $admin->toArray()];
         $salesSession = ['auth_user' => $salesUser->toArray()];
 
-        // 1. /dispatch/action page exposes PDF upload & preview controls
+        // 1. /dispatch/action page exposes PDF upload, preview controls, and inline PDF runtime fallback
         $actionPage = $this->withSession($dispatchSession)->get('/dispatch/action');
         $actionPage->assertStatus(200);
         $actionPage->assertSee('Choose Photo / PDF');
         $actionPage->assertSee('application/pdf');
         $actionPage->assertSee('lr-pdf-badge');
         $actionPage->assertSee('previewSelectedDispatchLR');
+        $actionPage->assertSee('_lrPdfReady');
+        $this->assertStringNotContainsString(
+            'Only JPG, JPEG, PNG, and WEBP images are allowed.',
+            (string) file_get_contents(public_path('js/app.js'))
+        );
 
         // 2. Spoofed non-image/non-PDF payload is rejected cleanly
         $badResp = $this->withSession($dispatchSession)->postJson('/dispatch/action', [
