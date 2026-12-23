@@ -16,6 +16,77 @@ class CashierController extends Controller
 {
     private function authUser(): array { return session('auth_user'); }
 
+    /**
+     * Split Cash Book particulars/notes into UTF-8 safe lines of at most $maxChars characters each.
+     */
+    public static function wrapCashBookLines(?string $text, int $maxChars = 50): array
+    {
+        $raw = str_replace(["\r\n", "\r"], "\n", trim((string) ($text ?? '')));
+        if ($raw === '') {
+            return [];
+        }
+
+        $maxChars = max(1, $maxChars);
+        $lines = [];
+        foreach (explode("\n", $raw) as $paragraph) {
+            $trimmedPara = trim($paragraph);
+            if ($trimmedPara === '') {
+                continue;
+            }
+            if (mb_strlen($trimmedPara, 'UTF-8') <= $maxChars) {
+                $lines[] = $trimmedPara;
+                continue;
+            }
+
+            $words = preg_split('/\s+/u', $trimmedPara, -1, PREG_SPLIT_NO_EMPTY);
+            $current = '';
+            foreach ($words as $word) {
+                while (mb_strlen($word, 'UTF-8') > $maxChars) {
+                    if ($current !== '') {
+                        $lines[] = $current;
+                        $current = '';
+                    }
+                    $lines[] = mb_substr($word, 0, $maxChars, 'UTF-8');
+                    $word = mb_substr($word, $maxChars, null, 'UTF-8');
+                }
+                if ($word === '') {
+                    continue;
+                }
+                if ($current === '') {
+                    $current = $word;
+                } elseif (mb_strlen($current . ' ' . $word, 'UTF-8') <= $maxChars) {
+                    $current .= ' ' . $word;
+                } else {
+                    $lines[] = $current;
+                    $current = $word;
+                }
+            }
+            if ($current !== '') {
+                $lines[] = $current;
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Render Cash Book text wrapped at $maxChars characters per line with HTML escaping and <br> breaks.
+     */
+    public static function formatCashBookTextHtml(?string $text, int $maxChars = 50, bool $uppercase = false): string
+    {
+        $lines = self::wrapCashBookLines($text, $maxChars);
+        if (empty($lines)) {
+            return '';
+        }
+
+        $escaped = array_map(function ($line) use ($uppercase) {
+            $val = $uppercase ? mb_strtoupper($line, 'UTF-8') : $line;
+            return e($val);
+        }, $lines);
+
+        return implode('<br>', $escaped);
+    }
+
     // ── HOME ──────────────────────────────────────────────────────────────
     public function home()
     {

@@ -416,4 +416,141 @@ class CashierOverviewTableTest extends TestCase
         $res->assertStatus(200);
         $res->assertHeader('Content-Type', 'application/pdf');
     }
+
+    public function test_cash_book_report_wraps_notes_over_50_characters_onto_second_line_for_admin_and_cashier(): void
+    {
+        // 1. Unit checks on wrapping helper
+        $exact50 = 'SAI FOODS MATHI MAAL AAVTA GADI NU BHADU CHUKAVYU.';
+        $this->assertEquals(50, mb_strlen($exact50, 'UTF-8'));
+        $this->assertSame([$exact50], \App\Http\Controllers\CashierController::wrapCashBookLines($exact50, 50));
+
+        $longNote = 'SAI FOODS MATHI MAAL AAVTA GADI NU BHADU CHUKAVYU. PAID EXTRA TRANSPORT CHARGES TODAY';
+        $wrappedLines = \App\Http\Controllers\CashierController::wrapCashBookLines($longNote, 50);
+        $this->assertGreaterThan(1, count($wrappedLines));
+        foreach ($wrappedLines as $wl) {
+            $this->assertLessThanOrEqual(50, mb_strlen($wl, 'UTF-8'));
+        }
+        $this->assertSame(
+            'SAI FOODS MATHI MAAL AAVTA GADI NU BHADU CHUKAVYU.<br>PAID EXTRA TRANSPORT CHARGES TODAY',
+            \App\Http\Controllers\CashierController::formatCashBookTextHtml($longNote, 50)
+        );
+
+        // Long unbroken word without spaces (> 50 chars) & HTML escaping
+        $longContinuous = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890ABCDEFGHIJKLMNOPQRST<script>';
+        $contLines = \App\Http\Controllers\CashierController::wrapCashBookLines($longContinuous, 50);
+        $this->assertCount(2, $contLines);
+        $this->assertEquals(50, mb_strlen($contLines[0], 'UTF-8'));
+        $escapedHtml = \App\Http\Controllers\CashierController::formatCashBookTextHtml($longContinuous, 50);
+        $this->assertStringContainsString('<br>', $escapedHtml);
+        $this->assertStringNotContainsString('<script>', $escapedHtml);
+        $this->assertStringContainsString('&lt;script&gt;', $escapedHtml);
+
+        // 2. Integration check across Cashier Ledger + Admin Overview + both PDFs
+        $admin = User::factory()->create(['role' => 'ADMIN', 'status' => 'ACTIVE', 'name' => 'Overview Admin']);
+        $cashier = User::factory()->create(['role' => 'CASHIER', 'status' => 'ACTIVE', 'name' => 'Cashier Tester', 'branch' => 'FACTORY EXPENSES']);
+
+        Transaction::create([
+            'user_id'     => $cashier->id,
+            'type'        => 'OUT',
+            'amount'      => 2450.00,
+            'category'    => 'expense',
+            'note'        => $longNote,
+            'description' => 'EXTRA LONG DESCRIPTION LINE ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE TEN',
+            'site'        => 'FACTORY EXPENSES',
+            'date'        => now()->toDateTimeString(),
+            'created_at'  => now()->toDateTimeString(),
+        ]);
+
+        $cashierSession = ['auth_user' => ['id' => $cashier->id, 'name' => $cashier->name, 'role' => 'CASHIER', 'branch' => 'FACTORY EXPENSES']];
+        $adminSession = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
+
+        // Cashier Ledger web view wraps note > 50 chars onto second line and embeds JS helper formatCashBookText50
+        $ledgerResp = $this->withSession($cashierSession)->get('/cashier/ledger');
+        $ledgerResp->assertStatus(200);
+        $ledgerResp->assertSee('SAI FOODS MATHI MAAL AAVTA GADI NU BHADU CHUKAVYU.<br>PAID EXTRA TRANSPORT CHARGES TODAY', false);
+        $ledgerResp->assertSee('formatCashBookText50');
+
+        // Admin Cashier Overview web view wraps note > 50 chars onto second line
+        $adminResp = $this->withSession($adminSession)->get('/admin/cashier-overview');
+        $adminResp->assertStatus(200);
+        $adminResp->assertSee('SAI FOODS MATHI MAAL AAVTA GADI NU BHADU CHUKAVYU.<br>PAID EXTRA TRANSPORT CHARGES TODAY', false);
+
+        // Admin PDF & Cashier Statement PDF both render wrapped lines and return valid PDF responses
+        $adminPdfView = view('admin.cashier_overview_pdf', [
+            'reportId' => 111,
+            'generatedOn' => '23-DEC-2026 18:30:00',
+            'fromDate' => now()->format('Y-m-d'),
+            'toDate' => now()->format('Y-m-d'),
+            'dateRange' => 'all',
+            'cashierName' => 'CASHIER TESTER',
+            'cashierId' => $cashier->id,
+            'site' => 'FACTORY EXPENSES',
+            'category' => 'ALL',
+            'statusFilter' => '',
+            'searchTerm' => '',
+            'hasOpeningBalance' => false,
+            'hasDisplayFilter' => false,
+            'rows' => [[
+                'id' => 1,
+                'date' => now()->toDateTimeString(),
+                'note' => $longNote,
+                'description' => '',
+                'reference' => '',
+                'site' => 'FACTORY EXPENSES',
+                'cashier_name' => 'CASHIER TESTER',
+                'type' => 'OUT',
+                'amount' => 2450.0,
+                'opening_bal' => 0.0,
+                'closing_bal' => -2450.0,
+            ]],
+            'openingBalance' => 0.0,
+            'closingBalance' => -2450.0,
+            'sumIn' => 0.0,
+            'sumOut' => 2450.0,
+            'periodNet' => -2450.0,
+            'filteredIn' => 0.0,
+            'filteredOut' => 2450.0,
+            'filteredNet' => -2450.0,
+            'byCashier' => [],
+            'totalRecords' => 1,
+        ])->render();
+        $this->assertStringContainsString('SAI FOODS MATHI MAAL AAVTA GADI NU BHADU CHUKAVYU.<br>PAID EXTRA TRANSPORT CHARGES TODAY', $adminPdfView);
+
+        $stmtPdfView = view('pdf.cashier-statement', [
+            'reportId' => 112,
+            'generatedOn' => '23-DEC-2026 18:30:00',
+            'fromDate' => now()->format('Y-m-d'),
+            'toDate' => now()->format('Y-m-d'),
+            'cashierName' => 'CASHIER TESTER',
+            'cashierId' => $cashier->id,
+            'site' => 'FACTORY EXPENSES',
+            'category' => 'ALL',
+            'rows' => [[
+                'id' => 1,
+                'date' => now()->toDateTimeString(),
+                'note' => $longNote,
+                'description' => '',
+                'reference' => '',
+                'site' => 'FACTORY EXPENSES',
+                'cashier_name' => 'CASHIER TESTER',
+                'type' => 'OUT',
+                'amount' => 2450.0,
+                'opening_bal' => 0.0,
+                'closing_bal' => -2450.0,
+                'bills' => [],
+            ]],
+            'openingBalance' => 0.0,
+            'closingBalance' => -2450.0,
+            'sumIn' => 0.0,
+            'sumOut' => 2450.0,
+            'totalRecords' => 1,
+            'includeBills' => false,
+            'showBalance' => true,
+            'billPages' => [],
+        ])->render();
+        $this->assertStringContainsString('SAI FOODS MATHI MAAL AAVTA GADI NU BHADU CHUKAVYU.<br>PAID EXTRA TRANSPORT CHARGES TODAY', $stmtPdfView);
+
+        $this->withSession($cashierSession)->get('/cashier/history/pdf')->assertStatus(200)->assertHeader('Content-Type', 'application/pdf');
+        $this->withSession($adminSession)->get('/admin/cashier-overview/pdf')->assertStatus(200)->assertHeader('Content-Type', 'application/pdf');
+    }
 }

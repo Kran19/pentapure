@@ -263,9 +263,9 @@
                             </span>
                         </td>
                         <td style="padding:12px;">
-                            <div style="font-weight:600; color:var(--text-main);">{{ $tx->note ?: 'Cash ' . $tx->type }}</div>
+                            <div style="font-weight:600; color:var(--text-main); line-height:1.4; white-space:normal; word-break:break-word;">{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml($tx->note ?: 'Cash ' . $tx->type, 50) !!}</div>
                             @if($tx->description)
-                                <div style="font-size:0.72rem; color:var(--text-muted);">{{ $tx->description }}</div>
+                                <div style="font-size:0.72rem; color:var(--text-muted); line-height:1.4; white-space:normal; word-break:break-word;">{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml($tx->description, 50) !!}</div>
                             @endif
                             @if($tx->site)
                                 <div style="font-size:0.7rem; color:var(--text-muted); margin-top:2px;">📍 {{ $tx->site }}</div>

@@ -279,13 +279,13 @@ table, th, td, div, span, p, a, strong, small {
                 </td>
                 @endif
                 <td>
-                    <div style="font-weight: bold; color: #0f172a;">{{ strtoupper($row['note'] ?: ($row['description'] ?: '—')) }}</div>
+                    <div style="font-weight: bold; color: #0f172a; line-height: 1.38;">{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml($row['note'] ?: ($row['description'] ?: '—'), 50, true) !!}</div>
                     @if(!empty($row['description']) && !empty($row['note']) && strtoupper($row['description']) !== strtoupper($row['note']))
-                        <div style="font-size: 7.5px; color: #64748b;">{{ strtoupper($row['description']) }}</div>
+                        <div style="font-size: 7.5px; color: #64748b; line-height: 1.38;">{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml($row['description'], 50, true) !!}</div>
                     @endif
                     @if(!empty($row['reference']))
-                        <div style="font-size: 7.5px; color: #64748b; margin-top: 1px;">
-                            <span>REF: {{ strtoupper($row['reference']) }}</span>
+                        <div style="font-size: 7.5px; color: #64748b; margin-top: 1px; line-height: 1.35;">
+                            <span>{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml('REF: ' . $row['reference'], 50, true) !!}</span>
                         </div>
                     @endif
                 </td>

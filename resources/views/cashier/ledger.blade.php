@@ -302,12 +302,12 @@
               </span>
             </td>
             <td style="padding:12px;">
-              <div style="font-weight:600;">{{ $t['note'] ?: 'Cash ' . $t['type'] }}</div>
+              <div style="font-weight:600; line-height:1.4; white-space:normal; word-break:break-word;">{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml($t['note'] ?: 'Cash ' . $t['type'], 50) !!}</div>
               @if($t['description'])
-                <div style="font-size:0.72rem; color:var(--text-muted);">{{ $t['description'] }}</div>
+                <div style="font-size:0.72rem; color:var(--text-muted); line-height:1.4; white-space:normal; word-break:break-word;">{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml($t['description'], 50) !!}</div>
               @endif
               @if($t['reference'])
-                <div style="font-size:0.72rem; color:var(--text-muted);">Ref: {{ $t['reference'] }}</div>
+                <div style="font-size:0.72rem; color:var(--text-muted); line-height:1.4;">{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml('Ref: ' . $t['reference'], 50) !!}</div>
               @endif
               @php
                 $rowBranch = $t['site'] ?: ($t['user_branch'] ?? '');
@@ -442,6 +442,55 @@
 <script>
   window.serverPageData = @json($pageData);
   let ledgerCurrentPage = {{ (int)$page }};
+
+  function escapeLedgerHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatCashBookText50(text, maxChars = 50) {
+    const raw = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+    if (!raw) return '';
+    const lines = [];
+    raw.split('\n').forEach(paragraph => {
+      const para = paragraph.trim();
+      if (!para) return;
+      if (Array.from(para).length <= maxChars) {
+        lines.push(para);
+        return;
+      }
+      const words = para.split(/\s+/).filter(Boolean);
+      let current = '';
+      words.forEach(word => {
+        let wChars = Array.from(word);
+        while (wChars.length > maxChars) {
+          if (current) {
+            lines.push(current);
+            current = '';
+          }
+          lines.push(wChars.slice(0, maxChars).join(''));
+          wChars = wChars.slice(maxChars);
+        }
+        const rem = wChars.join('');
+        if (!rem) return;
+        if (!current) {
+          current = rem;
+        } else if (Array.from(current + ' ' + rem).length <= maxChars) {
+          current += ' ' + rem;
+        } else {
+          lines.push(current);
+          current = rem;
+        }
+      });
+      if (current) lines.push(current);
+    });
+    return lines.map(escapeLedgerHtml).join('<br>');
+  }
 
   function toggleCustomDates(val) {
     const container = document.getElementById('custom-dates-container');
@@ -822,11 +871,11 @@
             ${typeBadge}
           </td>
           <td style="padding:12px;">
-            <div style="font-weight:600;">${t.note || ('Cash ' + t.type)}</div>
-            ${t.description ? `<div style="font-size:0.72rem; color:var(--text-muted);">${t.description}</div>` : ''}
-            ${t.reference ? `<div style="font-size:0.72rem; color:var(--text-muted);">Ref: ${t.reference}</div>` : ''}
-            ${(t.site || t.user_branch) ? `<div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px; font-weight:600;">📍 ${(t.site || t.user_branch).toUpperCase()}</div>` : ''}
-            ${(tabVal === 'team' && t.cashier_name) ? `<div style="font-size:0.75rem; color:var(--primary-dark, #b45309); font-weight:700; margin-top:4px;">👤 ${t.cashier_name}</div>` : ''}
+            <div style="font-weight:600; line-height:1.4; white-space:normal; word-break:break-word;">${formatCashBookText50(t.note || ('Cash ' + t.type), 50)}</div>
+            ${t.description ? `<div style="font-size:0.72rem; color:var(--text-muted); line-height:1.4; white-space:normal; word-break:break-word;">${formatCashBookText50(t.description, 50)}</div>` : ''}
+            ${t.reference ? `<div style="font-size:0.72rem; color:var(--text-muted); line-height:1.4;">${formatCashBookText50('Ref: ' + t.reference, 50)}</div>` : ''}
+            ${(t.site || t.user_branch) ? `<div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px; font-weight:600;">📍 ${escapeLedgerHtml((t.site || t.user_branch).toUpperCase())}</div>` : ''}
+            ${(tabVal === 'team' && t.cashier_name) ? `<div style="font-size:0.75rem; color:var(--primary-dark, #b45309); font-weight:700; margin-top:4px;">👤 ${escapeLedgerHtml(t.cashier_name)}</div>` : ''}
           </td>
           <td style="padding:12px; font-weight:bold; color:${amtColor}; text-align:right; white-space:nowrap;">
             ${amtFormatted}

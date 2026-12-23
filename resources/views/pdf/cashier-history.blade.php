@@ -362,7 +362,7 @@
                     <td class="{{ $tx['type'] === 'IN' ? 'amount-in' : 'amount-out' }}">
                         {{ $tx['type'] === 'OUT' ? '−' : '+' }}{{ number_format($tx['amount'], 2) }}
                     </td>
-                    <td class="text-left">{{ $tx['note'] ?: ($tx['reference'] ? 'Ref: '.$tx['reference'] : '—') }}</td>
+                    <td class="text-left" style="line-height: 1.4;">{!! \App\Http\Controllers\CashierController::formatCashBookTextHtml($tx['note'] ?: ($tx['reference'] ? 'Ref: '.$tx['reference'] : '—'), 50) !!}</td>
                 </tr>
                 @empty
                 <tr>
