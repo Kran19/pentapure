@@ -3184,24 +3184,54 @@ class AdminController extends Controller
             ->orderByRaw("{$completedDateSort} DESC")
             ->orderByDesc('orders.id');
 
-        // Search Filter (Order ID, Company, Salesperson, Transporter, Product name)
+        // Smart Multi-Token Search Filter (Order ID, DSP ID, Company, Salesperson, Transporter, LR No, Vehicle, Driver, Notes, Product, Grade)
         if ($request->filled('q')) {
-            $searchTerm = trim($request->q);
-            $query->where(function($q) use ($searchTerm) {
-                $q->where('orders.id', 'LIKE', "%{$searchTerm}%")
-                  ->orWhereHas('company', function($compQ) use ($searchTerm) {
-                      $compQ->where('name', 'LIKE', "%{$searchTerm}%");
-                  })
-                  ->orWhereHas('creator', function($userQ) use ($searchTerm) {
-                      $userQ->where('name', 'LIKE', "%{$searchTerm}%");
-                  })
-                  ->orWhereHas('transporter', function($transQ) use ($searchTerm) {
-                      $transQ->where('name', 'LIKE', "%{$searchTerm}%");
-                  })
-                  ->orWhereHas('items.product', function($prodQ) use ($searchTerm) {
-                      $prodQ->where('name', 'LIKE', "%{$searchTerm}%");
-                  });
-            });
+            $normalizedQ = preg_replace('/\b(order|ord|dsp)\s*[-#:]?\s*(\d+)/i', '$1#$2', trim((string) $request->q));
+            $tokens = array_values(array_filter(preg_split('/\s+/', (string) $normalizedQ)));
+            foreach ($tokens as $tok) {
+                $cleanTok = ltrim($tok, '#');
+                $digits = preg_match('/^(?:dsp|ord|order)?[-#]*(\d+)$/i', $tok, $m) ? $m[1] : null;
+                $isDspSpecific = preg_match('/^dsp[-#]*(\d+)$/i', $tok) === 1;
+                $like = '%' . $cleanTok . '%';
+                $query->where(function($q) use ($like, $digits, $isDspSpecific) {
+                    if (!$isDspSpecific) {
+                        $q->where('orders.id', 'LIKE', $like);
+                        if ($digits !== null) {
+                            $q->orWhere('orders.id', (int) $digits);
+                        }
+                    } else {
+                        $q->whereRaw('1 = 0');
+                    }
+                    $q->orWhere('orders.notes', 'LIKE', $like)
+                      ->orWhereHas('company', function($compQ) use ($like) {
+                          $compQ->where('name', 'LIKE', $like);
+                      })
+                      ->orWhereHas('creator', function($userQ) use ($like) {
+                          $userQ->where('name', 'LIKE', $like);
+                      })
+                      ->orWhereHas('transporter', function($transQ) use ($like) {
+                          $transQ->where('name', 'LIKE', $like);
+                      })
+                      ->orWhereHas('items', function($itemQ) use ($like) {
+                          $itemQ->where('grade', 'LIKE', $like)
+                                ->orWhereHas('product', function($prodQ) use ($like) {
+                                    $prodQ->where('name', 'LIKE', $like);
+                                });
+                      })
+                      ->orWhereHas('dispatchLogs', function($dlQ) use ($like, $digits) {
+                          $dlQ->where('lr_no', 'LIKE', $like)
+                              ->orWhere('driver_no', 'LIKE', $like)
+                              ->orWhere('vehicle_no', 'LIKE', $like)
+                              ->orWhere('notes', 'LIKE', $like)
+                              ->orWhereHas('transporter', function($tq) use ($like) {
+                                  $tq->where('name', 'LIKE', $like);
+                              });
+                          if ($digits !== null) {
+                              $dlQ->orWhere('dispatch_logs.id', (int) $digits);
+                          }
+                      });
+                });
+            }
         }
 
         $companies = Company::orderBy('name')->get()->map(fn($c) => [
@@ -3338,11 +3368,46 @@ class AdminController extends Controller
             $orderLrData[$o->id] = DispatchController::collectOrderLrCopies($o, $actSlug, $backupsByLogId);
         }
 
+        // Compact global index across orders (up to 500 latest) so Smart Search finds any page or status tab instantly
+        $smartSearchOrders = Order::with([
+            'company:id,name',
+            'transporter:id,name',
+            'creator:id,name',
+            'items.product:id,name,type',
+            'dispatchLogs:id,order_id,lr_no,driver_no,vehicle_no'
+        ])->orderByDesc('id')->limit(500)->get()->map(function($o) {
+            return [
+                'id'         => $o->id,
+                'companyId'  => $o->company_id,
+                'company'    => strtoupper($o->company?->name ?? 'N/A'),
+                'transporter'=> strtoupper($o->transporter?->name ?? 'N/A'),
+                'salesBy'    => $o->creator?->name ?? 'N/A',
+                'total'      => (float) ($o->total ?? 0),
+                'dueDate'    => $o->due_date ? Carbon::parse($o->due_date)->format('d-m-Y') : null,
+                'status'     => strtoupper((string) ($o->status ?? '')),
+                'dispStatus' => strtoupper((string) ($o->dispatch_status ?? 'PENDING')),
+                'notes'      => $o->notes ?? '',
+                'lrNos'      => $o->dispatchLogs ? $o->dispatchLogs->pluck('lr_no')->filter()->values()->all() : [],
+                'dspIds'     => $o->dispatchLogs ? $o->dispatchLogs->pluck('id')->values()->all() : [],
+                'vehicles'   => $o->dispatchLogs ? $o->dispatchLogs->pluck('vehicle_no')->filter()->values()->all() : [],
+                'drivers'    => $o->dispatchLogs ? $o->dispatchLogs->pluck('driver_no')->filter()->values()->all() : [],
+                'items'      => $o->items ? $o->items->map(function($i) {
+                    $grade = strtoupper(trim((string) ($i->grade ?? '')));
+                    $gradeStr = ($grade && !in_array($grade, ['NONE', 'N/A', 'NA'], true)) ? " {$grade}" : '';
+                    return [
+                        'name' => trim(($i->product?->name ?? 'Item') . $gradeStr),
+                        'qty'  => (float) ($i->quantity ?? 0),
+                    ];
+                })->values()->all() : [],
+            ];
+        })->values()->all();
+
         $pageData = [
             'orders' => $orders,
             'companies' => $companies,
             'statusCounts' => $statusCounts,
             'orderLrData' => $orderLrData,
+            'smartSearchOrders' => $smartSearchOrders,
             'filters' => [
                 'status' => $request->status ?: 'ALL',
                 'range' => $dateRange,

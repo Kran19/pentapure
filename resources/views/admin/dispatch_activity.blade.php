@@ -216,6 +216,97 @@ html.dark-mode .highlight-dispatch-date,
   border: 1px solid #bbf7d0;
   color: #16a34a !important;
 }
+
+/* Admin Dispatch Activity Smart Search & Select2 Styles */
+.act-search-item {
+  border-bottom: 1px solid #f1f5f9;
+  transition: background 0.12s ease;
+}
+.act-search-item:hover,
+.act-search-item.active-item {
+  background: rgba(216, 138, 0, 0.08) !important;
+  border-left: 3px solid var(--primary, #D88A00) !important;
+}
+.act-filters-grid .select2-container {
+  width: 100% !important;
+}
+.act-filters-grid .select2-container--default .select2-selection--single {
+  height: 43px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--border-soft, #DDCFAF) !important;
+  background: var(--input-bg, #ffffff) !important;
+  display: flex !important;
+  align-items: center !important;
+}
+.act-filters-grid .select2-container--default .select2-selection--single .select2-selection__rendered {
+  color: var(--text-main, #333) !important;
+  font-weight: 600 !important;
+  font-size: 0.88rem !important;
+  padding-left: 10px !important;
+  padding-right: 36px !important;
+  line-height: 41px !important;
+}
+.act-filters-grid .select2-container--default .select2-selection--single .select2-selection__arrow {
+  height: 41px !important;
+  right: 6px !important;
+}
+.act-filters-grid .select2-container--default .select2-selection--single .select2-selection__clear {
+  color: #dc2626 !important;
+  font-size: 1.15rem !important;
+  margin-right: 6px !important;
+}
+html.dark-mode #act-smart-search {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+}
+html.dark-mode #act-smart-search::placeholder {
+  color: #9ca3af !important;
+}
+html.dark-mode #act-smart-search-results {
+  background: #1f2937 !important;
+  border-color: #374151 !important;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55) !important;
+}
+html.dark-mode .act-search-item {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+html.dark-mode .act-search-item:hover,
+html.dark-mode .act-search-item.active-item {
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+html.dark-mode .act-search-item .as-company {
+  color: #f9fafb !important;
+}
+html.dark-mode .act-search-item .as-items {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #cbd5e1 !important;
+}
+html.dark-mode .act-filters-grid .select2-container--default .select2-selection--single {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+html.dark-mode .act-filters-grid .select2-container--default .select2-selection--single .select2-selection__rendered {
+  color: #f3f4f6 !important;
+}
+@media (max-width: 640px) {
+  .act-filters-grid {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  .act-smart-search-bar-row {
+    flex-wrap: wrap !important;
+  }
+  .act-smart-search-actions {
+    width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+  .act-smart-search-actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
 </style>
 
 <div style="padding:1.5rem;">
@@ -239,17 +330,17 @@ html.dark-mode .highlight-dispatch-date,
     </div>
   </div>
 
-  <!-- Filter Card with Date Range, Company, Search & Status Tabs -->
+  <!-- Filter Card with Date Range, Company Smart Search, Order Smart Search & Status Tabs -->
   <div class="card" style="padding:1.1rem 1.2rem; margin-bottom:1.5rem; background:var(--bg-card, #ffffff); border:1px solid var(--border-soft, #e5e7eb); border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
-    <form method="GET" action="{{ $activityRoute }}" style="display:flex; flex-direction:column; gap:10px; margin-bottom:12px;">
-      <input type="hidden" name="status" value="{{ $currentStatus }}">
+    <form id="act-filter-form" method="GET" action="{{ $activityRoute }}" style="display:flex; flex-direction:column; gap:10px; margin-bottom:12px;">
+      <input type="hidden" name="status" id="act-status-input" value="{{ $currentStatus }}">
 
-      <!-- 2 Dropdown Filters in 1 Line: Date Range & Company Name -->
-      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; align-items:center;">
-        
+      <!-- 2 Dropdown Filters in 1 Line: Date Range & Company Name (Select2 Smart Search) -->
+      <div class="act-filters-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; align-items:center;">
+
         <!-- 1st: Date Range Filter -->
         <div>
-          <select name="range" onchange="this.form.submit()" style="width:100%; padding:0.65rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, #ffffff); color:var(--text-main, #333); font-weight:600; font-size:0.88rem;">
+          <select name="range" onchange="this.form.submit()" style="width:100%; height:43px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, #ffffff); color:var(--text-main, #333); font-weight:600; font-size:0.88rem;">
             <option value="all" {{ $dateRange==='all'?'selected':'' }}>UP TO DATE</option>
             <option value="today" {{ $dateRange==='today'?'selected':'' }}>TODAY</option>
             <option value="yesterday" {{ $dateRange==='yesterday'?'selected':'' }}>YESTERDAY</option>
@@ -261,9 +352,9 @@ html.dark-mode .highlight-dispatch-date,
           </select>
         </div>
 
-        <!-- 2nd: Company Name Filter -->
+        <!-- 2nd: Company Name Filter with Select2 Smart Search -->
         <div>
-          <select name="company_id" onchange="this.form.submit()" style="width:100%; padding:0.65rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, #ffffff); color:var(--text-main, #333); font-weight:600; font-size:0.88rem;">
+          <select name="company_id" id="act-company-select" style="width:100%; padding:0.65rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, #ffffff); color:var(--text-main, #333); font-weight:600; font-size:0.88rem;">
             <option value="">ALL COMPANIES</option>
             @foreach($pageData['companies'] ?? [] as $comp)
               <option value="{{ $comp['id'] }}" {{ (string)$companyId === (string)$comp['id'] ? 'selected' : '' }}>
@@ -283,14 +374,46 @@ html.dark-mode .highlight-dispatch-date,
         </div>
       @endif
 
-      <!-- Search Input Bar & Action Buttons -->
-      <div style="display:flex; gap:8px; align-items:center;">
-        <div style="flex:1;">
-          <input type="text" name="q" placeholder="Search Order #, Company, Product..." value="{{ request('q') }}" onchange="this.form.submit()"
-            style="width:100%; padding:0.6rem 0.9rem; font-size:0.88rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, #ffffff); color:var(--text-main, #333);">
+      <!-- Smart Search Bar & Action Buttons -->
+      <div style="display:flex; flex-direction:column; gap:4px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+          <label for="act-smart-search" style="margin:0; font-size:0.78rem; font-weight:700; color:var(--text-main, #374151); display:inline-flex; align-items:center; gap:5px;">
+            <span style="color:var(--primary, #D88A00);">🔍</span>
+            <span>Smart Search</span>
+          </label>
+          <span style="font-size:0.73rem; color:var(--text-muted, #64748b); font-weight:500;">Type Order #, DSP #, Customer, LR No., Vehicle, Transporter, Sales, or Item</span>
         </div>
-        <button type="submit" class="btn" style="width:auto; padding:0.6rem 1.1rem; font-size:0.85rem;">🔍 Filter</button>
-        <a href="{{ $activityRoute }}" class="btn" style="width:auto; padding:0.6rem 1rem; font-size:0.85rem; background:#ffffff; border:1px solid #e5e7eb; color:var(--text-main, #111827); text-decoration:none;">🔄 Reset</a>
+        <div class="act-smart-search-bar-row" style="display:flex; gap:8px; align-items:stretch;">
+          <div style="position:relative; flex:1;" id="act-smart-search-container">
+            <div style="position:relative; display:flex; align-items:center;">
+              <svg style="position:absolute; left:12px; width:17px; height:17px; color:#9ca3af; pointer-events:none;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input type="text"
+                     name="q"
+                     id="act-smart-search"
+                     placeholder="🔍 Smart search Order #ID, DSP #ID, Customer, LR no., transporter, items..."
+                     value="{{ request('q') }}"
+                     autocomplete="off"
+                     oninput="onActSmartSearchInput(this.value)"
+                     onfocus="onActSmartSearchFocus()"
+                     onkeydown="onActSmartSearchKeydown(event)"
+                     style="width:100%; padding:0.65rem 2.3rem 0.65rem 2.35rem; font-size:0.9rem; border-radius:8px; border:1.5px solid var(--border-soft, #d1d5db); background:var(--input-bg, #ffffff); color:var(--text-main, #111827); font-weight:600; outline:none;">
+              <button type="button"
+                      id="act-smart-search-clear"
+                      onclick="clearActSmartSearch()"
+                      style="display:{{ trim((string)request('q')) !== '' ? 'block' : 'none' }}; position:absolute; right:9px; background:none; border:none; color:#9ca3af; font-size:1.25rem; cursor:pointer; padding:0 4px; line-height:1;"
+                      title="Clear smart search">&times;</button>
+            </div>
+            <div id="act-smart-search-results"
+                 style="display:none; position:absolute; top:calc(100% + 4px); left:0; right:0; max-height:340px; overflow-y:auto; background:#ffffff; border:1.5px solid #cbd5e1; border-radius:10px; box-shadow:0 12px 28px rgba(0,0,0,0.16); z-index:1060; padding:4px 0;"></div>
+          </div>
+          <div class="act-smart-search-actions" style="display:flex; gap:8px; align-items:stretch;">
+            <button type="submit" class="btn" style="width:auto; padding:0 1.1rem; font-size:0.85rem; white-space:nowrap;">🔍 Filter</button>
+            <a href="{{ $activityRoute }}" class="btn" style="width:auto; padding:0 1rem; font-size:0.85rem; background:#ffffff; border:1px solid #e5e7eb; color:var(--text-main, #111827); text-decoration:none; display:inline-flex; align-items:center; white-space:nowrap;">🔄 Reset</a>
+          </div>
+        </div>
       </div>
     </form>
 
@@ -920,6 +1043,265 @@ html.dark-mode .highlight-dispatch-date,
       event.target.value = '';
     }
   }
+
+  const actSmartSearchOrders = @json($pageData['smartSearchOrders'] ?? []);
+  let actSmartSelectedIndex = -1;
+
+  function escapeActHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function normalizeActSearchQuery(query) {
+    return String(query || '')
+      .toLowerCase()
+      .trim()
+      .replace(/\b(order|ord|dsp)\s*[-#:]?\s*(\d+)/g, '$1#$2');
+  }
+
+  function buildActSearchHaystack(o) {
+    const itemsText = (o.items || []).map(i => i.name || '').join(' ');
+    const dspText = (o.dspIds || []).map(id => `dsp#${id} dsp-${id} #${id}`).join(' ');
+    const lrText = (o.lrNos || []).join(' ');
+    const vehText = (o.vehicles || []).join(' ');
+    const drvText = (o.drivers || []).join(' ');
+    const ordId = String(o.id ?? '');
+    return [
+      `order#${ordId}`, `ord#${ordId}`, `#${ordId}`, ordId,
+      o.company, o.transporter, o.salesBy, o.notes, o.dueDate,
+      itemsText, dspText, lrText, vehText, drvText
+    ].filter(Boolean).join(' ').toLowerCase();
+  }
+
+  function getActSmartMatches(query) {
+    const activeCompany = document.getElementById('act-company-select')?.value || '';
+    const norm = normalizeActSearchQuery(query);
+    const tokens = norm ? norm.split(/\s+/).filter(Boolean) : [];
+
+    const scoped = activeCompany
+      ? actSmartSearchOrders.filter(o => String(o.companyId ?? '') === String(activeCompany))
+      : actSmartSearchOrders;
+
+    const matched = scoped.filter(o => {
+      if (!tokens.length) return true;
+      const haystack = buildActSearchHaystack(o);
+      return tokens.every(tok => {
+        const cleanTok = tok.replace(/^#+/, '');
+        return haystack.includes(tok) || (cleanTok && haystack.includes(cleanTok));
+      });
+    });
+
+    if (!tokens.length) {
+      return matched.slice(0, 15);
+    }
+
+    matched.sort((a, b) => {
+      const firstClean = tokens[0].replace(/^#+/, '');
+      const aExact = (String(a.id || '') === firstClean) ? 1 : 0;
+      const bExact = (String(b.id || '') === firstClean) ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+      return Number(b.id || 0) - Number(a.id || 0);
+    });
+
+    return matched.slice(0, 20);
+  }
+
+  function renderActSmartResults(query) {
+    const container = document.getElementById('act-smart-search-results');
+    if (!container) return;
+
+    const matches = getActSmartMatches(query);
+    actSmartSelectedIndex = -1;
+
+    if (!matches.length) {
+      container.innerHTML = `
+        <div style="padding:14px; text-align:center; color:#64748b; font-size:0.84rem;">
+          <div>🔍 No orders match "<strong>${escapeActHtml(query)}</strong>"</div>
+          <div style="font-size:0.74rem; margin-top:4px; color:#94a3b8;">Try Order #ID, DSP #ID, Customer, LR No., Transporter, or Item name.</div>
+        </div>
+      `;
+      container.style.display = 'block';
+      return;
+    }
+
+    const html = matches.map((o, idx) => {
+      const oSt = String(o.status || '').toUpperCase().replace(/_/g, ' ').trim();
+      const dSt = String(o.dispStatus || 'PENDING').toUpperCase().replace(/_/g, ' ').trim();
+      let stBadge = '';
+      if (oSt === 'CANCELLED') {
+        stBadge = '<span style="background:#dc2626; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">CANCELLED</span>';
+      } else if (['DONE', 'COMPLETED', 'FULLY DISPATCHED', 'CLOSED'].includes(dSt)) {
+        stBadge = '<span style="background:#16a34a; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">FULLY DISPATCHED</span>';
+      } else if (dSt.includes('PARTIAL')) {
+        stBadge = '<span style="background:#f59e0b; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">PARTIAL</span>';
+      } else {
+        stBadge = '<span style="background:#3b82f6; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">PENDING</span>';
+      }
+
+      const itemsSummary = (o.items || []).map(i => `${i.name || 'Item'} (${Number(i.qty || 0)} kg)`).join(', ');
+      const lrSummary = (o.lrNos || []).join(', ');
+      const amtStr = Number(o.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      return `
+        <div class="act-search-item" data-idx="${idx}" data-order-id="${o.id}"
+             onclick="selectActSmartItem(${o.id})"
+             style="padding:9px 13px; cursor:pointer;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <strong style="color:var(--primary, #D88A00); font-size:0.88rem;">Order #${escapeActHtml(o.id)}</strong>
+              <span class="as-company" style="font-weight:700; color:#111827; font-size:0.88rem;">• ${escapeActHtml(o.company || 'N/A')}</span>
+            </div>
+            <div style="display:flex; gap:5px; align-items:center;">
+              <span style="font-weight:800; color:var(--primary, #D88A00); font-size:0.82rem;">₹${amtStr}</span>
+              ${stBadge}
+            </div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#64748b; flex-wrap:wrap; gap:6px; margin-top:3px;">
+            <div>
+              <span>🚚 ${escapeActHtml(o.transporter || 'N/A')}</span>
+              ${lrSummary ? `<span style="margin:0 4px;">|</span><span>LR: <strong>${escapeActHtml(lrSummary)}</strong></span>` : ''}
+              <span style="margin:0 4px;">|</span>
+              <span>Sales: <strong>${escapeActHtml(o.salesBy || 'N/A')}</strong></span>
+            </div>
+            ${o.dueDate ? `<span style="color:#0284c7; font-weight:600;">Due: ${escapeActHtml(o.dueDate)}</span>` : ''}
+          </div>
+          ${itemsSummary ? `
+            <div class="as-items" style="font-size:0.73rem; color:#475569; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:#f8fafc; padding:3px 7px; border-radius:4px;">
+              📦 ${escapeActHtml(itemsSummary)}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = html;
+    container.style.display = 'block';
+  }
+
+  function onActSmartSearchInput(val) {
+    const clearBtn = document.getElementById('act-smart-search-clear');
+    if (clearBtn) {
+      clearBtn.style.display = val && String(val).trim() !== '' ? 'block' : 'none';
+    }
+    renderActSmartResults(val);
+  }
+
+  function onActSmartSearchFocus() {
+    const inp = document.getElementById('act-smart-search');
+    renderActSmartResults(inp ? inp.value : '');
+  }
+
+  function onActSmartSearchKeydown(e) {
+    const container = document.getElementById('act-smart-search-results');
+    const isVisible = container && container.style.display !== 'none';
+    const items = isVisible ? container.querySelectorAll('.act-search-item') : [];
+
+    if (e.key === 'ArrowDown' && items.length) {
+      e.preventDefault();
+      actSmartSelectedIndex = (actSmartSelectedIndex + 1) % items.length;
+      items.forEach((el, i) => {
+        el.classList.toggle('active-item', i === actSmartSelectedIndex);
+        if (i === actSmartSelectedIndex) el.scrollIntoView({ block: 'nearest' });
+      });
+    } else if (e.key === 'ArrowUp' && items.length) {
+      e.preventDefault();
+      actSmartSelectedIndex = (actSmartSelectedIndex - 1 + items.length) % items.length;
+      items.forEach((el, i) => {
+        el.classList.toggle('active-item', i === actSmartSelectedIndex);
+        if (i === actSmartSelectedIndex) el.scrollIntoView({ block: 'nearest' });
+      });
+    } else if (e.key === 'Enter' && items.length && actSmartSelectedIndex >= 0) {
+      e.preventDefault();
+      const target = items[actSmartSelectedIndex];
+      const orderId = target ? target.getAttribute('data-order-id') : null;
+      if (orderId) selectActSmartItem(orderId);
+    } else if (e.key === 'Escape' && container) {
+      container.style.display = 'none';
+    }
+  }
+
+  function selectActSmartItem(orderId) {
+    if (!orderId) return;
+    const inp = document.getElementById('act-smart-search');
+    const statusInp = document.getElementById('act-status-input');
+    const form = document.getElementById('act-filter-form');
+    if (inp) inp.value = 'Order #' + orderId;
+    if (statusInp) statusInp.value = 'ALL';
+    const results = document.getElementById('act-smart-search-results');
+    if (results) results.style.display = 'none';
+    if (form) form.submit();
+  }
+
+  function clearActSmartSearch() {
+    const inp = document.getElementById('act-smart-search');
+    const form = document.getElementById('act-filter-form');
+    const hadQuery = @json(trim((string)request('q')) !== '');
+    if (inp) inp.value = '';
+    const clearBtn = document.getElementById('act-smart-search-clear');
+    if (clearBtn) clearBtn.style.display = 'none';
+    const results = document.getElementById('act-smart-search-results');
+    if (results) results.style.display = 'none';
+    if (hadQuery && form) {
+      form.submit();
+    } else if (inp) {
+      inp.focus();
+    }
+  }
+
+  function initActCompanySelect2() {
+    const el = document.getElementById('act-company-select');
+    if (!el) return;
+    if (typeof window.jQuery === 'undefined' || typeof jQuery.fn.select2 === 'undefined') {
+      setTimeout(initActCompanySelect2, 60);
+      return;
+    }
+    const $sel = jQuery(el);
+    if ($sel.hasClass('select2-hidden-accessible')) {
+      try { $sel.select2('destroy'); } catch (e) {}
+    }
+    $sel.select2({
+      width: '100%',
+      placeholder: 'ALL COMPANIES',
+      allowClear: true
+    });
+    $sel.off('change.actComp').on('change.actComp', function() {
+      if (this.form) this.form.submit();
+    });
+    $sel.off('select2:open.actCompFocus').on('select2:open.actCompFocus', function() {
+      setTimeout(() => {
+        const f = document.querySelector('.select2-container--open .select2-search__field');
+        if (f) f.focus();
+      }, 20);
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const wrap = document.getElementById('act-smart-search-container');
+    const results = document.getElementById('act-smart-search-results');
+    if (wrap && results && !wrap.contains(e.target)) {
+      results.style.display = 'none';
+    }
+  });
+
+  document.addEventListener('DOMContentLoaded', () => {
+    initActCompanySelect2();
+    const hasSearchQuery = @json(trim((string)request('q')) !== '' || !empty($companyId));
+    if (hasSearchQuery) {
+      const accordions = document.querySelectorAll('.report-accordion-content');
+      if (accordions.length === 1) {
+        const onlyAcc = accordions[0];
+        onlyAcc.style.display = 'block';
+        const card = onlyAcc.parentElement;
+        const chevron = card ? card.querySelector('.acc-chevron') : null;
+        if (chevron) chevron.style.transform = 'rotate(180deg)';
+      }
+    }
+  });
 
   function toggleReportAccordion(contentId, headerEl) {
     const content = document.getElementById(contentId);

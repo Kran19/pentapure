@@ -394,5 +394,100 @@ class AdminDispatchActivityTest extends TestCase
             \App\Http\Controllers\DispatchController::resetLrResolutionCaches();
         }
     }
+
+    public function test_admin_dispatch_activity_smart_search_supports_multi_token_dsp_id_lr_no_and_vehicle(): void
+    {
+        $admin = $this->createAdmin();
+        $session = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
+
+        $companyA = Company::create(['name' => 'Jalaram Gruh Udyog']);
+        $companyB = Company::create(['name' => 'Alpha Spices Co']);
+        $transporterA = Transporter::create(['name' => 'Bhavna Roadways']);
+        $transporterB = Transporter::create(['name' => 'Blue Dart Surface']);
+        $prodA = Product::create(['name' => 'Tomato Powder SD', 'type' => 'FINISHED', 'unit' => 'kg', 'is_active' => true]);
+        $prodB = Product::create(['name' => 'Cumin Whole', 'type' => 'FINISHED', 'unit' => 'kg', 'is_active' => true]);
+
+        $orderA = Order::create([
+            'created_by'      => $admin->id,
+            'company_id'      => $companyA->id,
+            'transporter_id'  => $transporterA->id,
+            'total'           => 25000.00,
+            'status'          => 'CLOSED',
+            'dispatch_status' => 'DONE',
+            'notes'           => 'Karelibagh delivery urgent',
+        ]);
+        OrderItem::create([
+            'order_id'       => $orderA->id,
+            'product_id'     => $prodA->id,
+            'grade'          => 'GOLD',
+            'quantity'       => 100,
+            'dispatched_qty' => 100,
+            'price'          => 250,
+        ]);
+        $logA = DispatchLog::create([
+            'order_id'       => $orderA->id,
+            'user_id'        => $admin->id,
+            'transporter_id' => $transporterA->id,
+            'lr_no'          => 'LRSMART77',
+            'vehicle_no'     => 'GJ01XY7777',
+        ]);
+
+        $orderB = Order::create([
+            'created_by'      => $admin->id,
+            'company_id'      => $companyB->id,
+            'transporter_id'  => $transporterB->id,
+            'total'           => 12000.00,
+            'status'          => 'OPEN',
+            'dispatch_status' => 'PENDING',
+        ]);
+        OrderItem::create([
+            'order_id'       => $orderB->id,
+            'product_id'     => $prodB->id,
+            'grade'          => 'NONE',
+            'quantity'       => 50,
+            'dispatched_qty' => 0,
+            'price'          => 240,
+        ]);
+
+        // 1. Page renders Smart Search bar & Select2 Company dropdown
+        $page = $this->withSession($session)->get('/admin/dispatch-activity');
+        $page->assertStatus(200);
+        $page->assertSee('act-smart-search');
+        $page->assertSee('Smart Search');
+        $page->assertSee('initActCompanySelect2');
+        $page->assertSee('getActSmartMatches');
+
+        // 2. Smart Search by "Order #<id>" and "DSP #<logId>"
+        $byOrder = $this->withSession($session)->get('/admin/dispatch-activity?q=' . urlencode("Order #{$orderA->id}"));
+        $byOrder->assertStatus(200);
+        $byOrder->assertSee('ORDER #' . $orderA->id . ' - JALARAM GRUH UDYOG');
+        $byOrder->assertDontSee('ORDER #' . $orderB->id . ' - ALPHA SPICES CO');
+
+        $byDsp = $this->withSession($session)->get('/admin/dispatch-activity?q=' . urlencode("DSP #{$logA->id}"));
+        $byDsp->assertStatus(200);
+        $byDsp->assertSee('ORDER #' . $orderA->id . ' - JALARAM GRUH UDYOG');
+        $byDsp->assertDontSee('ORDER #' . $orderB->id . ' - ALPHA SPICES CO');
+
+        // 3. Multi-token search ("jalaram tomato gold"), LR No, and Vehicle No
+        $byTokens = $this->withSession($session)->get('/admin/dispatch-activity?q=' . urlencode('jalaram tomato gold'));
+        $byTokens->assertStatus(200);
+        $byTokens->assertSee('ORDER #' . $orderA->id . ' - JALARAM GRUH UDYOG');
+        $byTokens->assertDontSee('ORDER #' . $orderB->id . ' - ALPHA SPICES CO');
+
+        $byLr = $this->withSession($session)->get('/admin/dispatch-activity?q=LRSMART77');
+        $byLr->assertStatus(200);
+        $byLr->assertSee('ORDER #' . $orderA->id . ' - JALARAM GRUH UDYOG');
+        $byLr->assertDontSee('ORDER #' . $orderB->id . ' - ALPHA SPICES CO');
+
+        $byVeh = $this->withSession($session)->get('/admin/dispatch-activity?q=GJ01XY7777');
+        $byVeh->assertStatus(200);
+        $byVeh->assertSee('ORDER #' . $orderA->id . ' - JALARAM GRUH UDYOG');
+        $byVeh->assertDontSee('ORDER #' . $orderB->id . ' - ALPHA SPICES CO');
+
+        // 4. Filtered PDF export works cleanly with Smart Search query
+        $pdfRes = $this->withSession($session)->get('/admin/dispatch-activity/pdf?range=all&q=' . urlencode('jalaram tomato gold'));
+        $pdfRes->assertStatus(200);
+        $pdfRes->assertHeader('Content-Type', 'application/pdf');
+    }
 }
 
