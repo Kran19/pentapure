@@ -44,6 +44,97 @@ html.dark-mode .highlight-dispatch-date,
   background: rgba(34, 197, 94, 0.18);
   border-color: rgba(74, 222, 128, 0.45);
 }
+
+/* Sales History Smart Search & Select2 Styles */
+.sales-search-item {
+  border-bottom: 1px solid #f1f5f9;
+  transition: background 0.12s ease;
+}
+.sales-search-item:hover,
+.sales-search-item.active-item {
+  background: rgba(216, 138, 0, 0.08) !important;
+  border-left: 3px solid var(--primary, #D88A00) !important;
+}
+.sales-filters-grid .select2-container {
+  width: 100% !important;
+}
+.sales-filters-grid .select2-container--default .select2-selection--single {
+  height: 43px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--border-soft, #DDCFAF) !important;
+  background: var(--input-bg, #ffffff) !important;
+  display: flex !important;
+  align-items: center !important;
+}
+.sales-filters-grid .select2-container--default .select2-selection--single .select2-selection__rendered {
+  color: var(--text-main, #333) !important;
+  font-weight: 600 !important;
+  font-size: 0.9rem !important;
+  padding-left: 10px !important;
+  padding-right: 36px !important;
+  line-height: 41px !important;
+}
+.sales-filters-grid .select2-container--default .select2-selection--single .select2-selection__arrow {
+  height: 41px !important;
+  right: 6px !important;
+}
+.sales-filters-grid .select2-container--default .select2-selection--single .select2-selection__clear {
+  color: #dc2626 !important;
+  font-size: 1.15rem !important;
+  margin-right: 6px !important;
+}
+html.dark-mode #sales-smart-search {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+}
+html.dark-mode #sales-smart-search::placeholder {
+  color: #9ca3af !important;
+}
+html.dark-mode #sales-smart-search-results {
+  background: #1f2937 !important;
+  border-color: #374151 !important;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55) !important;
+}
+html.dark-mode .sales-search-item {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+html.dark-mode .sales-search-item:hover,
+html.dark-mode .sales-search-item.active-item {
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+html.dark-mode .sales-search-item .ss-company {
+  color: #f9fafb !important;
+}
+html.dark-mode .sales-search-item .ss-items {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #cbd5e1 !important;
+}
+html.dark-mode .sales-filters-grid .select2-container--default .select2-selection--single {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+html.dark-mode .sales-filters-grid .select2-container--default .select2-selection--single .select2-selection__rendered {
+  color: #f3f4f6 !important;
+}
+@media (max-width: 768px) {
+  .sales-filters-grid {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  .sales-smart-search-bar-row {
+    flex-wrap: wrap !important;
+  }
+  .sales-smart-search-actions {
+    width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+  .sales-smart-search-actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
 </style>
 @if(session('success'))
   <div style="background:#dcfce7; border:1px solid #86efac; color:#166534; padding:0.8rem 1.2rem; border-radius:8px; margin-bottom:1rem; font-weight:600; display:flex; justify-content:space-between; align-items:center;">
@@ -116,23 +207,79 @@ html.dark-mode .highlight-dispatch-date,
     });
   }
 
-  if ($q) {
-    $timeline = $timeline->filter(function($item) use ($q) {
-      $query = strtolower($q);
-      return str_contains(strtolower($item['companyName'] ?? ''), $query) ||
-             str_contains(strtolower((string)$item['id']), $query) ||
-             str_contains(strtolower((string)$item['total']), $query) ||
-             str_contains(strtolower((string)($item['dispatchDate'] ?? '')), $query);
+  if (trim((string) $q) !== '') {
+    $normalizedQ = preg_replace('/\b(order|ord|dsp)\s*[-#:]?\s*(\d+)/i', '$1#$2', strtolower(trim((string) $q)));
+    $tokens = array_values(array_filter(preg_split('/\s+/', (string) $normalizedQ)));
+    $timeline = $timeline->filter(function($item) use ($tokens) {
+      $itemsText = collect($item['items'] ?? [])->map(function($i) {
+        return trim(
+          ($i['productName'] ?? '') . ' ' .
+          ($i['rawProductName'] ?? '') . ' ' .
+          ($i['grade'] ?? '')
+        );
+      })->implode(' ');
+      $logsText = collect($item['dispatchLogs'] ?? [])->map(function($dl) {
+        $dlId = (string) ($dl['id'] ?? '');
+        return trim(
+          "dsp#{$dlId} dsp-{$dlId} #{$dlId} " .
+          ($dl['dispatchId'] ?? '') . ' ' .
+          ($dl['lrNo'] ?? '') . ' ' .
+          ($dl['driverNo'] ?? '') . ' ' .
+          ($dl['dispatchedBy'] ?? '')
+        );
+      })->implode(' ');
+      $ordId = (string) ($item['id'] ?? '');
+      $haystack = strtolower(
+        "order#{$ordId} ord#{$ordId} #{$ordId} {$ordId} " .
+        ($item['companyName'] ?? '') . ' ' .
+        ($item['createdBy'] ?? '') . ' ' .
+        ($item['transportName'] ?? '') . ' ' .
+        ($item['total'] ?? '') . ' ' .
+        ($item['dispatchDate'] ?? '') . ' ' .
+        ($item['dueDate'] ?? '') . ' ' .
+        ($item['notes'] ?? '') . ' ' .
+        $itemsText . ' ' .
+        $logsText
+      );
+      foreach ($tokens as $tok) {
+        $cleanTok = ltrim($tok, '#');
+        if ($tok !== '' && !str_contains($haystack, $tok) && ($cleanTok === '' || !str_contains($haystack, $cleanTok))) {
+          return false;
+        }
+      }
+      return true;
     });
   }
 
-  if ($dateRange === 'custom' && $startDate && $endDate) {
-    $start = \Carbon\Carbon::parse($startDate)->startOfDay();
-    $end = \Carbon\Carbon::parse($endDate)->endOfDay();
-    $timeline = $timeline->filter(function($item) use ($start, $end) {
-      $date = \Carbon\Carbon::parse($item['date']);
-      return $date->greaterThanOrEqualTo($start) && $date->lessThanOrEqualTo($end);
-    });
+  if ($dateRange && $dateRange !== 'all') {
+    $start = null;
+    $end = \Carbon\Carbon::now();
+    if ($dateRange === 'today') {
+      $start = \Carbon\Carbon::today();
+      $end = \Carbon\Carbon::today()->endOfDay();
+    } elseif ($dateRange === 'yesterday') {
+      $start = \Carbon\Carbon::yesterday()->startOfDay();
+      $end = \Carbon\Carbon::yesterday()->endOfDay();
+    } elseif ($dateRange === 'this_week') {
+      $start = \Carbon\Carbon::now()->startOfWeek();
+    } elseif ($dateRange === 'last_week') {
+      $start = \Carbon\Carbon::now()->subWeek()->startOfWeek();
+      $end = \Carbon\Carbon::now()->subWeek()->endOfWeek();
+    } elseif ($dateRange === 'this_month') {
+      $start = \Carbon\Carbon::now()->startOfMonth();
+    } elseif ($dateRange === 'last_month') {
+      $start = \Carbon\Carbon::now()->subMonth()->startOfMonth();
+      $end = \Carbon\Carbon::now()->subMonth()->endOfMonth();
+    } elseif ($dateRange === 'custom' && $startDate && $endDate) {
+      $start = \Carbon\Carbon::parse($startDate)->startOfDay();
+      $end = \Carbon\Carbon::parse($endDate)->endOfDay();
+    }
+    if ($start) {
+      $timeline = $timeline->filter(function($item) use ($start, $end) {
+        $date = \Carbon\Carbon::parse($item['date']);
+        return $date->greaterThanOrEqualTo($start) && $date->lessThanOrEqualTo($end);
+      });
+    }
   }
 
   // Priority Sorting: Due Today (0) -> Overdue (1: 1 day, 2 days...) -> Upcoming (2: 1 day, 2 days...) -> Active No Due Date (3) -> Done (4) -> Cancelled (5)
@@ -199,7 +346,7 @@ html.dark-mode .highlight-dispatch-date,
     @if(empty($isReadOnly))
     <a class="btn btn-sm" href="{{ url($salesActionPrefix . '/action') }}" style="width:auto; padding:0.5rem 1rem; text-decoration:none;">+ Create New Order</a>
     @endif
-    @php $pdfUrl = route('history.pdf', ['user_slug' => request()->segment(1) ?: 'sales', 'panel' => 'sales']) . '?range=' . $dateRange . '&start=' . $startDate . '&end=' . $endDate . '&company_id=' . $companyId . '&status=' . $statusFilter . '&q=' . $q . '&due=' . $dueFilter; @endphp
+    @php $pdfUrl = route('history.pdf', ['user_slug' => request()->segment(1) ?: 'sales', 'panel' => 'sales']) . '?range=' . urlencode((string)$dateRange) . '&start=' . urlencode((string)$startDate) . '&end=' . urlencode((string)$endDate) . '&company_id=' . urlencode((string)$companyId) . '&status=' . urlencode((string)$statusFilter) . '&q=' . urlencode((string)$q) . '&due=' . urlencode((string)$dueFilter); @endphp
     <button id="export-pdf-btn" class="btn btn-sm btn-secondary" style="width:auto; padding:0.5rem 1rem;"
       onclick="app.exportHistoryPdf(this, '{{ $pdfUrl }}')">📄 Export PDF</button>
     @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN']) && empty($isReadOnly))
@@ -230,25 +377,34 @@ html.dark-mode .highlight-dispatch-date,
   </a>
 </div>
 
-<form method="GET" action="" style="margin-bottom:1.2rem; display:flex; flex-direction:column; gap:10px;">
+@php
+  $hasActiveSalesFilters = trim((string) $q) !== '' || !empty($companyId) || ($dateRange && $dateRange !== 'all') || trim((string) $statusFilter) !== '' || trim((string) $dueFilter) !== '';
+@endphp
+<form id="sales-history-filter-form" method="GET" action="" style="margin-bottom:1.2rem; display:flex; flex-direction:column; gap:10px;">
   @if($dueFilter)
     <input type="hidden" name="due" value="{{ $dueFilter }}">
   @endif
 
   <!-- 3 Filter Boxes in 1 Line -->
-  <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; align-items:center;">
-    
+  <div class="sales-filters-grid" style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; align-items:center;">
+
     <!-- 1st: Date Range Filter -->
     <div>
-      <select name="range" onchange="this.form.submit()" style="width:100%; padding:0.65rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333); font-weight:600;">
+      <select name="range" onchange="this.form.submit()" style="width:100%; height:43px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333); font-weight:600;">
         <option value="all" {{ $dateRange==='all'?'selected':'' }}>UP TO DATE</option>
+        <option value="today" {{ $dateRange==='today'?'selected':'' }}>TODAY</option>
+        <option value="yesterday" {{ $dateRange==='yesterday'?'selected':'' }}>YESTERDAY</option>
+        <option value="this_week" {{ $dateRange==='this_week'?'selected':'' }}>THIS WEEK</option>
+        <option value="last_week" {{ $dateRange==='last_week'?'selected':'' }}>LAST WEEK</option>
+        <option value="this_month" {{ $dateRange==='this_month'?'selected':'' }}>THIS MONTH</option>
+        <option value="last_month" {{ $dateRange==='last_month'?'selected':'' }}>LAST MONTH</option>
         <option value="custom" {{ $dateRange==='custom'?'selected':'' }}>CUSTOM RANGE</option>
       </select>
     </div>
 
-    <!-- 2nd: Company Name Filter -->
+    <!-- 2nd: Company Name Filter with Select2 Smart Search -->
     <div>
-      <select name="company_id" onchange="this.form.submit()" style="width:100%; padding:0.65rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333); font-weight:600;">
+      <select name="company_id" id="sales-history-company-select" style="width:100%; padding:0.65rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333); font-weight:600;">
         <option value="">ALL COMPANIES</option>
         @foreach($pageData['companies'] ?? [] as $comp)
           <option value="{{ $comp['id'] }}" {{ (string)$companyId === (string)$comp['id'] ? 'selected' : '' }}>
@@ -260,7 +416,7 @@ html.dark-mode .highlight-dispatch-date,
 
     <!-- 3rd: Status Filter -->
     <div>
-      <select name="status" onchange="this.form.submit()" style="width:100%; padding:0.65rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333); font-weight:600;">
+      <select name="status" id="sales-history-status-select" onchange="this.form.submit()" style="width:100%; height:43px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333); font-weight:600;">
         <option value="">ALL STATUS</option>
         <option value="PENDING" {{ $statusFilter === 'PENDING' ? 'selected' : '' }}>PENDING</option>
         <option value="PARTIAL" {{ $statusFilter === 'PARTIAL' || $statusFilter === 'PARTIAL_PENDING' || $statusFilter === 'PARTIAL_DISPATCH' ? 'selected' : '' }}>PARTIAL</option>
@@ -279,9 +435,52 @@ html.dark-mode .highlight-dispatch-date,
     </div>
   @endif
 
-  <!-- Search Input Bar -->
-  <div class="form-group" style="margin-bottom:0;">
-    <input type="text" name="q" placeholder="SEARCH CUSTOMER, ORDER ID OR AMOUNT..." value="{{ $q }}" onchange="this.form.submit()" style="padding:0.65rem 0.9rem; font-size:0.9rem; width:100%; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333);">
+  <!-- Smart Search Bar -->
+  <div class="form-group" style="margin-bottom:0;" id="sales-smart-search-group">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+      <label for="sales-smart-search" style="margin:0; font-size:0.78rem; font-weight:700; color:var(--text-main, #374151); display:inline-flex; align-items:center; gap:5px;">
+        <span style="color:var(--primary, #D88A00);">🔍</span>
+        <span>Smart Search</span>
+      </label>
+      <span style="font-size:0.73rem; color:var(--text-muted, #64748b); font-weight:500;">Type Customer, Order #, DSP #, LR No., Transporter, Amount, or Item</span>
+    </div>
+    <div class="sales-smart-search-bar-row" style="display:flex; gap:8px; align-items:stretch;">
+      <div style="position:relative; flex:1;" id="sales-smart-search-container">
+        <div style="position:relative; display:flex; align-items:center;">
+          <svg style="position:absolute; left:12px; width:17px; height:17px; color:#9ca3af; pointer-events:none;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="text"
+                 name="q"
+                 id="sales-smart-search"
+                 placeholder="🔍 Smart search customer, Order #ID, items, LR no., transporter, amount..."
+                 value="{{ $q }}"
+                 autocomplete="off"
+                 oninput="onSalesSmartSearchInput(this.value)"
+                 onfocus="onSalesSmartSearchFocus()"
+                 onkeydown="onSalesSmartSearchKeydown(event)"
+                 style="padding:0.68rem 2.3rem 0.68rem 2.35rem; font-size:0.9rem; width:100%; border-radius:8px; border:1.5px solid var(--border-soft, #d1d5db); background:var(--input-bg, #ffffff); color:var(--text-main, #111827); font-weight:600; outline:none;">
+          <button type="button"
+                  id="sales-smart-search-clear"
+                  onclick="clearSalesSmartSearch()"
+                  style="display:{{ trim((string)$q) !== '' ? 'block' : 'none' }}; position:absolute; right:9px; background:none; border:none; color:#9ca3af; font-size:1.25rem; cursor:pointer; padding:0 4px; line-height:1;"
+                  title="Clear smart search">&times;</button>
+        </div>
+        <div id="sales-smart-search-results"
+             style="display:none; position:absolute; top:calc(100% + 4px); left:0; right:0; max-height:340px; overflow-y:auto; background:#ffffff; border:1.5px solid #cbd5e1; border-radius:10px; box-shadow:0 12px 28px rgba(0,0,0,0.16); z-index:1060; padding:4px 0;"></div>
+      </div>
+      <div class="sales-smart-search-actions" style="display:flex; gap:8px; align-items:stretch;">
+        <button type="submit" class="btn btn-sm" style="width:auto; padding:0 1.05rem; font-size:0.85rem; font-weight:700; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">
+          🔍 Search
+        </button>
+        @if($hasActiveSalesFilters)
+          <a href="{{ url()->current() }}" class="btn btn-sm btn-secondary" style="width:auto; padding:0 0.9rem; font-size:0.84rem; text-decoration:none; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;" title="Clear all filters">
+            🔄 Reset
+          </a>
+        @endif
+      </div>
+    </div>
   </div>
 </form>
 
@@ -609,19 +808,296 @@ html.dark-mode .highlight-dispatch-date,
 @if($totalPages > 1)
   <div style="display:flex; justify-content:center; gap:8px; margin-top:1.5rem;">
     @if($page > 1)
-      <a class="btn btn-sm btn-secondary" href="?range={{ $dateRange }}&start={{ $startDate }}&end={{ $endDate }}&company_id={{ $companyId }}&status={{ $statusFilter }}&q={{ $q }}&due={{ $dueFilter }}&page={{ $page - 1 }}" style="width:auto; text-decoration:none;">&laquo; Prev</a>
+      <a class="btn btn-sm btn-secondary" href="{{ request()->fullUrlWithQuery(['page' => $page - 1]) }}" style="width:auto; text-decoration:none;">&laquo; Prev</a>
     @endif
     <span style="align-self:center; color:var(--text-muted);">Page {{ $page }} of {{ $totalPages }}</span>
     @if($page < $totalPages)
-      <a class="btn btn-sm btn-secondary" href="?range={{ $dateRange }}&start={{ $startDate }}&end={{ $endDate }}&company_id={{ $companyId }}&status={{ $statusFilter }}&q={{ $q }}&due={{ $dueFilter }}&page={{ $page + 1 }}" style="width:auto; text-decoration:none;">Next &raquo;</a>
+      <a class="btn btn-sm btn-secondary" href="{{ request()->fullUrlWithQuery(['page' => $page + 1]) }}" style="width:auto; text-decoration:none;">Next &raquo;</a>
     @endif
   </div>
 @endif
 
 <script>
+  let salesSmartSelectedIndex = -1;
+
+  function escapeSalesHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function normalizeSalesSearchQuery(query) {
+    return String(query || '')
+      .toLowerCase()
+      .trim()
+      .replace(/\b(order|ord|dsp)\s*[-#:]?\s*(\d+)/g, '$1#$2');
+  }
+
+  function buildSalesSearchHaystack(o) {
+    const itemsText = (o.items || []).map(i =>
+      [i.productName, i.rawProductName, i.grade].filter(Boolean).join(' ')
+    ).join(' ');
+    const logsText = (o.dispatchLogs || []).map(dl => {
+      const dlId = String(dl.id ?? '');
+      return [`dsp#${dlId}`, `dsp-${dlId}`, `#${dlId}`, dl.dispatchId, dl.lrNo, dl.driverNo, dl.dispatchedBy].filter(Boolean).join(' ');
+    }).join(' ');
+    const ordId = String(o.id ?? '');
+    return [
+      `order#${ordId}`, `ord#${ordId}`, `#${ordId}`, ordId,
+      o.companyName, o.createdBy, o.transportName,
+      o.total, o.dispatchDate, o.dueDate, o.notes,
+      itemsText, logsText
+    ].filter(Boolean).join(' ').toLowerCase();
+  }
+
+  function getSalesSmartMatches(query) {
+    const allOrders = Array.isArray(window.serverPageData && window.serverPageData.orders)
+      ? window.serverPageData.orders
+      : Object.values((window.serverPageData && window.serverPageData.orders) || {});
+
+    const activeCompany = document.getElementById('sales-history-company-select')?.value || '';
+    const norm = normalizeSalesSearchQuery(query);
+    const tokens = norm ? norm.split(/\s+/).filter(Boolean) : [];
+
+    const scoped = activeCompany
+      ? allOrders.filter(o => String(o.companyId ?? '') === String(activeCompany))
+      : allOrders;
+
+    const matched = scoped.filter(o => {
+      if (!tokens.length) return true;
+      const haystack = buildSalesSearchHaystack(o);
+      return tokens.every(tok => {
+        const cleanTok = tok.replace(/^#+/, '');
+        return haystack.includes(tok) || (cleanTok && haystack.includes(cleanTok));
+      });
+    });
+
+    if (!tokens.length) {
+      return matched.slice(0, 15);
+    }
+
+    matched.sort((a, b) => {
+      const firstClean = tokens[0].replace(/^#+/, '');
+      const aExact = (String(a.id || '') === firstClean) ? 1 : 0;
+      const bExact = (String(b.id || '') === firstClean) ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+      return new Date(b.date || 0) - new Date(a.date || 0);
+    });
+
+    return matched.slice(0, 20);
+  }
+
+  function renderSalesSmartResults(query) {
+    const container = document.getElementById('sales-smart-search-results');
+    if (!container) return;
+
+    const matches = getSalesSmartMatches(query);
+    salesSmartSelectedIndex = -1;
+
+    if (!matches.length) {
+      container.innerHTML = `
+        <div style="padding:14px; text-align:center; color:#64748b; font-size:0.84rem;">
+          <div>🔍 No sales orders match "<strong>${escapeSalesHtml(query)}</strong>"</div>
+          <div style="font-size:0.74rem; margin-top:4px; color:#94a3b8;">Try Order #ID, Customer name, Transporter, LR No., Amount, or Item.</div>
+        </div>
+      `;
+      container.style.display = 'block';
+      return;
+    }
+
+    const html = matches.map((o, idx) => {
+      const oSt = String(o.status || '').toUpperCase().replace(/_/g, ' ').trim();
+      const dSt = String(o.dispatchStatus || 'PENDING').toUpperCase().replace(/_/g, ' ').trim();
+      const isDone = ['DONE', 'COMPLETED', 'FULLY DISPATCHED', 'DISPATCHED', 'CLOSED'].includes(dSt)
+        || oSt === 'CLOSED'
+        || (Number(o.totalQty || 0) > 0 && Number(o.remainingQty || 0) <= 0.001);
+      const isPartial = !isDone && (['PARTIAL', 'PARTIAL DISPATCH', 'PARTIALLY DISPATCHED', 'PARTIAL PENDING'].includes(dSt) || Number(o.dispatchedQty || 0) > 0);
+      let stBadge = '';
+      if (oSt === 'CANCELLED') {
+        stBadge = '<span style="background:#dc2626; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">CANCELLED</span>';
+      } else if (isDone) {
+        stBadge = '<span style="background:#16a34a; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">FULLY DISPATCHED</span>';
+      } else if (isPartial) {
+        stBadge = '<span style="background:#f59e0b; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">PARTIAL</span>';
+      } else {
+        stBadge = '<span style="background:#3b82f6; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">PENDING</span>';
+      }
+
+      const lrCount = Array.isArray(o.lrCopies) ? o.lrCopies.length : 0;
+      const lrBadge = lrCount > 0
+        ? `<span style="background:#dcfce7; color:#15803d; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">LR (${lrCount})</span>`
+        : '';
+
+      const itemsSummary = (o.items || []).map(i => {
+        const nm = String(i.productName || i.rawProductName || 'Item');
+        const qty = Number(i.quantity || 0);
+        return `${nm} (${qty} kg)`;
+      }).join(', ');
+      const lrNos = (o.dispatchLogs || []).map(dl => dl.lrNo).filter(Boolean).join(', ');
+      const amtStr = Number(o.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      return `
+        <div class="sales-search-item" data-idx="${idx}" data-order-id="${o.id}"
+             onclick="selectSalesSmartItem(${o.id})"
+             style="padding:9px 13px; cursor:pointer;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <strong style="color:var(--primary, #D88A00); font-size:0.88rem;">Order #${escapeSalesHtml(o.id)}</strong>
+              <span class="ss-company" style="font-weight:700; color:#111827; font-size:0.88rem;">• ${escapeSalesHtml(o.companyName || 'Customer')}</span>
+            </div>
+            <div style="display:flex; gap:5px; align-items:center;">
+              <span style="font-weight:800; color:var(--primary, #D88A00); font-size:0.82rem;">₹${amtStr}</span>
+              ${stBadge}
+              ${lrBadge}
+            </div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#64748b; flex-wrap:wrap; gap:6px; margin-top:3px;">
+            <div>
+              <span>🚚 ${escapeSalesHtml(o.transportName || 'N/A')}</span>
+              ${lrNos ? `<span style="margin:0 4px;">|</span><span>LR: <strong>${escapeSalesHtml(lrNos)}</strong></span>` : ''}
+              <span style="margin:0 4px;">|</span>
+              <span>By: <strong>${escapeSalesHtml(o.createdBy || 'System')}</strong></span>
+            </div>
+            <span style="font-weight:600;">${o.dueDate ? 'Due: ' + escapeSalesHtml(o.dueDate) : (o.dispatchDate ? 'Disp: ' + escapeSalesHtml(o.dispatchDate) : '')}</span>
+          </div>
+          ${itemsSummary ? `
+            <div class="ss-items" style="font-size:0.73rem; color:#475569; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:#f8fafc; padding:3px 7px; border-radius:4px;">
+              📦 ${escapeSalesHtml(itemsSummary)}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = html;
+    container.style.display = 'block';
+  }
+
+  function onSalesSmartSearchInput(val) {
+    const clearBtn = document.getElementById('sales-smart-search-clear');
+    if (clearBtn) {
+      clearBtn.style.display = val && String(val).trim() !== '' ? 'block' : 'none';
+    }
+    renderSalesSmartResults(val);
+  }
+
+  function onSalesSmartSearchFocus() {
+    const inp = document.getElementById('sales-smart-search');
+    renderSalesSmartResults(inp ? inp.value : '');
+  }
+
+  function onSalesSmartSearchKeydown(e) {
+    const container = document.getElementById('sales-smart-search-results');
+    const isVisible = container && container.style.display !== 'none';
+    const items = isVisible ? container.querySelectorAll('.sales-search-item') : [];
+
+    if (e.key === 'ArrowDown' && items.length) {
+      e.preventDefault();
+      salesSmartSelectedIndex = (salesSmartSelectedIndex + 1) % items.length;
+      items.forEach((el, i) => {
+        el.classList.toggle('active-item', i === salesSmartSelectedIndex);
+        if (i === salesSmartSelectedIndex) el.scrollIntoView({ block: 'nearest' });
+      });
+    } else if (e.key === 'ArrowUp' && items.length) {
+      e.preventDefault();
+      salesSmartSelectedIndex = (salesSmartSelectedIndex - 1 + items.length) % items.length;
+      items.forEach((el, i) => {
+        el.classList.toggle('active-item', i === salesSmartSelectedIndex);
+        if (i === salesSmartSelectedIndex) el.scrollIntoView({ block: 'nearest' });
+      });
+    } else if (e.key === 'Enter' && items.length && salesSmartSelectedIndex >= 0) {
+      e.preventDefault();
+      const target = items[salesSmartSelectedIndex];
+      const orderId = target ? target.getAttribute('data-order-id') : null;
+      if (orderId) selectSalesSmartItem(orderId);
+    } else if (e.key === 'Escape' && container) {
+      container.style.display = 'none';
+    }
+  }
+
+  function selectSalesSmartItem(orderId) {
+    if (!orderId) return;
+    const inp = document.getElementById('sales-smart-search');
+    const statusSel = document.getElementById('sales-history-status-select');
+    const form = document.getElementById('sales-history-filter-form');
+    if (inp) inp.value = 'Order #' + orderId;
+    if (statusSel) statusSel.value = '';
+    const results = document.getElementById('sales-smart-search-results');
+    if (results) results.style.display = 'none';
+    if (form) form.submit();
+  }
+
+  function clearSalesSmartSearch() {
+    const inp = document.getElementById('sales-smart-search');
+    const form = document.getElementById('sales-history-filter-form');
+    const hadQuery = @json(trim((string)$q) !== '');
+    if (inp) inp.value = '';
+    const clearBtn = document.getElementById('sales-smart-search-clear');
+    if (clearBtn) clearBtn.style.display = 'none';
+    const results = document.getElementById('sales-smart-search-results');
+    if (results) results.style.display = 'none';
+    if (hadQuery && form) {
+      form.submit();
+    } else if (inp) {
+      inp.focus();
+    }
+  }
+
+  function initSalesHistoryCompanySelect2() {
+    const el = document.getElementById('sales-history-company-select');
+    if (!el) return;
+    if (typeof window.jQuery === 'undefined' || typeof jQuery.fn.select2 === 'undefined') {
+      setTimeout(initSalesHistoryCompanySelect2, 60);
+      return;
+    }
+    const $sel = jQuery(el);
+    if ($sel.hasClass('select2-hidden-accessible')) {
+      try { $sel.select2('destroy'); } catch (e) {}
+    }
+    $sel.select2({
+      width: '100%',
+      placeholder: 'ALL COMPANIES',
+      allowClear: true
+    });
+    $sel.off('change.salesHistComp').on('change.salesHistComp', function() {
+      if (this.form) this.form.submit();
+    });
+    $sel.off('select2:open.salesHistCompFocus').on('select2:open.salesHistCompFocus', function() {
+      setTimeout(() => {
+        const f = document.querySelector('.select2-container--open .select2-search__field');
+        if (f) f.focus();
+      }, 20);
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const wrap = document.getElementById('sales-smart-search-container');
+    const results = document.getElementById('sales-smart-search-results');
+    if (wrap && results && !wrap.contains(e.target)) {
+      results.style.display = 'none';
+    }
+  });
+
   document.addEventListener('DOMContentLoaded', () => {
     window._historyLogs = @json($paginatedArray);
     window.serverPageData = @json($pageData);
+    initSalesHistoryCompanySelect2();
+
+    const hasSearchQuery = @json(trim((string)$q) !== '' || !empty($companyId));
+    if (hasSearchQuery) {
+      const accordions = document.querySelectorAll('.sales-history-card [id^="sales-acc-"]');
+      if (accordions.length === 1) {
+        const onlyAcc = accordions[0];
+        onlyAcc.style.display = 'block';
+        const card = onlyAcc.closest('.sales-history-card');
+        const chevron = card ? card.querySelector('.acc-chevron') : null;
+        if (chevron) chevron.style.transform = 'rotate(180deg)';
+      }
+    }
   });
 
   function toggleHistoryAccordion(id, headerEl) {

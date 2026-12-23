@@ -940,6 +940,98 @@ namespace Tests\Feature;
             $this->assertTrue($pos1DayOverdue < $pos2DaysLeft, "1 Day Overdue should appear before 2 Days Left");
             $this->assertTrue($pos2DaysLeft < $pos6DaysLeft, "2 Days Left should appear before 6 Days Left");
         }
+
+        public function test_sales_history_smart_search_supports_multi_token_order_id_lr_no_and_product_search(): void
+        {
+            $companyA = Company::create(['name' => 'Jalaram Gruh Udyog']);
+            $companyB = Company::create(['name' => 'Sagar Masala Mart']);
+            $transporterA = Transporter::create(['name' => 'Bhavna Roadways', 'contact' => '+91 9000011111']);
+            $prodA = Product::create(['name' => 'Dehydrated Garlic Powder', 'type' => 'FINISHED', 'unit' => 'kg', 'is_active' => true]);
+            $prodB = Product::create(['name' => 'Red Onion Flakes', 'type' => 'FINISHED', 'unit' => 'kg', 'is_active' => true]);
+
+            $orderA = Order::create([
+                'created_by'      => $this->salesUser->id,
+                'company_id'      => $companyA->id,
+                'transporter_id'  => $transporterA->id,
+                'total'           => 23500,
+                'status'          => 'CLOSED',
+                'dispatch_status' => 'DONE',
+                'notes'           => 'Urgent Karelbagh booking',
+            ]);
+            OrderItem::create([
+                'order_id'       => $orderA->id,
+                'product_id'     => $prodA->id,
+                'grade'          => 'PREMIUM',
+                'quantity'       => 100,
+                'dispatched_qty' => 100,
+                'price'          => 235,
+            ]);
+            DispatchLog::create([
+                'order_id'       => $orderA->id,
+                'user_id'        => $this->salesUser->id,
+                'transporter_id' => $transporterA->id,
+                'lr_no'          => 'LRSALES88',
+            ]);
+
+            $orderB = Order::create([
+                'created_by'      => $this->salesUser->id,
+                'company_id'      => $companyB->id,
+                'transporter_id'  => $this->transporter->id,
+                'total'           => 9200,
+                'status'          => 'OPEN',
+                'dispatch_status' => 'PENDING',
+            ]);
+            OrderItem::create([
+                'order_id'       => $orderB->id,
+                'product_id'     => $prodB->id,
+                'grade'          => 'REGULAR',
+                'quantity'       => 80,
+                'dispatched_qty' => 0,
+                'price'          => 115,
+            ]);
+
+            $session = ['auth_user' => [
+                'id'   => $this->salesUser->id,
+                'name' => $this->salesUser->name,
+                'role' => 'SALES',
+            ]];
+
+            // 1. Page renders Smart Search bar & Select2 Company dropdown
+            $page = $this->withSession($session)->get('/sales/history');
+            $page->assertStatus(200);
+            $page->assertSee('sales-smart-search');
+            $page->assertSee('Smart Search');
+            $page->assertSee('initSalesHistoryCompanySelect2');
+            $page->assertSee('getSalesSmartMatches');
+
+            // 2. Smart Search by "Order #<id>" isolates matching order card
+            $byOrder = $this->withSession($session)->get('/sales/history?q=' . urlencode("Order #{$orderA->id}"));
+            $byOrder->assertStatus(200);
+            $byOrder->assertSee("#{$orderA->id} —");
+            $byOrder->assertDontSee("#{$orderB->id} —");
+
+            // 3. Multi-token cross-field Smart Search ("jalaram garlic premium")
+            $byTokens = $this->withSession($session)->get('/sales/history?q=' . urlencode('jalaram garlic premium'));
+            $byTokens->assertStatus(200);
+            $byTokens->assertSee("#{$orderA->id} —");
+            $byTokens->assertDontSee("#{$orderB->id} —");
+
+            // 4. Smart Search by LR No. and Transporter name
+            $byLr = $this->withSession($session)->get('/sales/history?q=LRSALES88');
+            $byLr->assertStatus(200);
+            $byLr->assertSee("#{$orderA->id} —");
+            $byLr->assertDontSee("#{$orderB->id} —");
+
+            $byTransporter = $this->withSession($session)->get('/sales/history?q=' . urlencode('Bhavna Roadways'));
+            $byTransporter->assertStatus(200);
+            $byTransporter->assertSee("#{$orderA->id} —");
+            $byTransporter->assertDontSee("#{$orderB->id} —");
+
+            // 5. Sales History PDF export works cleanly with Smart Search query
+            $pdfResp = $this->withSession($session)->get('/sales/history/sales/pdf?range=all&q=' . urlencode('jalaram garlic'));
+            $pdfResp->assertStatus(200);
+            $pdfResp->assertHeader('Content-Type', 'application/pdf');
+        }
     }
 
 
