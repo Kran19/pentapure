@@ -617,12 +617,7 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
           </div>
         </div>
 
-        @if(!empty($item['notes']))
-          <div style="margin-bottom:1rem; padding:0.8rem 1rem; background:rgba(0,0,0,0.03); border-radius:8px; border:1px solid var(--border-soft, rgba(0,0,0,0.08)); width:100%; box-sizing:border-box; word-break:break-word; overflow-wrap:anywhere;">
-            <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:600; margin-bottom:4px;">Notes / Instructions</div>
-            <div style="font-size:0.88rem; color:var(--text-main); word-break:break-word; overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.5;">{{ $item['notes'] }}</div>
-          </div>
-        @endif
+        @include('partials.sales_note_box', ['note' => $item['notes'] ?? '', 'label' => 'Sales Note / Instructions', 'marginBottom' => '1rem'])
 
         @if(!empty($item['dispatchLogs']) && count($item['dispatchLogs']) > 1)
           <div style="margin-bottom:1rem; padding:0.75rem 1rem; background:rgba(37,99,235,0.05); border:1px solid rgba(37,99,235,0.2); border-radius:8px;">

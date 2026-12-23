@@ -295,6 +295,11 @@ html.dark-mode .action-search-item.active-item {
             </div>
             ${o.dueDate ? `<span style="color:#0284c7; font-weight:600;">Due: ${escapeActionHtml(o.dueDate)}</span>` : ''}
           </div>
+          ${o.notes ? `
+            <div style="margin-top:4px; background:#dc2626; color:#ffffff; font-weight:700; font-size:0.74rem; padding:3px 8px; border-radius:4px; border-left:3px solid #7f1d1d; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+              📝 SALES NOTE: ${escapeActionHtml(o.notes)}
+            </div>
+          ` : ''}
           ${itemsPreview ? `
             <div style="font-size:0.75rem; color:#475569; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:#f8fafc; padding:3px 8px; border-radius:4px;">
               📦 ${escapeActionHtml(itemsPreview)}

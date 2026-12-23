@@ -816,15 +816,7 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
             @endif
 
             <!-- Sales Note / Special Instructions -->
-            @if(!empty(trim((string)$order->notes)))
-              <div style="margin-bottom:1rem; padding:10px 14px; background:rgba(216,138,0,0.08); border-left:3px solid var(--primary, #D88A00); border-radius:6px; display:flex; gap:10px; align-items:flex-start;">
-                <span style="font-size:1.1rem; line-height:1;">📝</span>
-                <div style="flex:1;">
-                  <div style="color:var(--primary, #D88A00); font-size:0.75rem; text-transform:uppercase; font-weight:700; margin-bottom:3px; letter-spacing:0.3px;">Sales Note / Instructions</div>
-                  <div style="font-size:0.88rem; color:var(--text-main, #111827); line-height:1.45; word-break:break-word; white-space:pre-wrap;">{{ $order->notes }}</div>
-                </div>
-              </div>
-            @endif
+            @include('partials.sales_note_box', ['note' => $order->notes, 'label' => 'Sales Note / Instructions', 'marginBottom' => '1rem'])
 
             <!-- Ordered Items List -->
             @if($order->items && count($order->items) > 0)

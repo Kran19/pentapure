@@ -432,11 +432,7 @@
             <div style="font-size:0.85rem; color:var(--text-muted, #4b5563); line-height:1.5;">
               <strong>Customer:</strong> {{ $o['companyName'] ?? 'N/A' }} <br>
               <strong>Transport:</strong> {{ $o['transporterName'] ?? 'N/A' }}
-              @if(!empty($o['notes']))
-                <div style="margin-top:8px; padding:8px 12px; background:#fffbeb; border-left:3px solid var(--primary, #D88A00); border-radius:4px; font-size:0.8rem; color:#92400e; word-break:break-word;">
-                  <strong>Notes:</strong> {{ $o['notes'] }}
-                </div>
-              @endif
+              @include('partials.sales_note_box', ['note' => $o['notes'] ?? '', 'label' => 'Sales Note', 'compact' => true, 'marginTop' => '8px'])
             </div>
 
             <div style="margin-top:12px;">
@@ -671,9 +667,7 @@
               <strong>Customer:</strong> {{ $o['companyName'] ?? 'N/A' }} <br>
               <strong>Transport:</strong> {{ $o['transporterName'] ?? 'N/A' }} <br>
               <strong>Date Closed:</strong> {{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }} <br>
-              @if(!empty($o['notes']))
-                <div style="margin-top:8px; font-style:italic;">Notes: {{ $o['notes'] }}</div>
-              @endif
+              @include('partials.sales_note_box', ['note' => $o['notes'] ?? '', 'label' => 'Sales Note', 'compact' => true, 'marginTop' => '8px'])
             </div>
 
             @if(!empty($o['items']) && count($o['items']) > 0)

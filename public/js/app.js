@@ -65,6 +65,28 @@ const app = {
     return this.translations[this.currentLang][text] || text;
   },
 
+  renderSalesNoteHtml(note, label = 'Sales Note / Instructions', compact = false) {
+    const clean = String(note ?? '').trim();
+    if (!clean) return '';
+    const esc = (v) => String(v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+    const pad = compact ? '8px 12px' : '12px 15px';
+    const mb = compact ? '10px' : '16px';
+    return `
+      <div class="sales-note-banner ${compact ? 'sales-note-banner-compact' : ''}" style="margin-bottom:${mb}; padding:${pad}; background:#dc2626 !important; background-color:#dc2626 !important; border:1.5px solid #991b1b !important; border-left:4px solid #7f1d1d !important; border-radius:8px; color:#ffffff !important; font-weight:700 !important; box-shadow:0 2px 6px rgba(220, 38, 38, 0.25);">
+        <div class="sales-note-banner-label" style="display:flex; align-items:center; gap:7px; color:#ffffff !important; -webkit-text-fill-color:#ffffff !important; font-size:0.75rem; text-transform:uppercase; margin-bottom:4px; font-weight:800 !important; letter-spacing:0.4px;">
+          <span>📝</span>
+          <span>${esc(label)}</span>
+        </div>
+        <div class="sales-note-banner-text" style="font-size:${compact ? '0.85rem' : '0.94rem'}; color:#ffffff !important; -webkit-text-fill-color:#ffffff !important; font-weight:700 !important; line-height:1.5; word-break:break-word; overflow-wrap:anywhere; white-space:pre-wrap;">${esc(clean)}</div>
+      </div>
+    `;
+  },
+
   // Format ISO date string in IST (UTC+5:30) matching server-side Carbon format: "17 Jun 2026, 05:42 PM"
   formatDateIST(isoString) {
     if (!isoString) return 'N/A';
@@ -2378,15 +2400,7 @@ const app = {
                 </div>
               </div>
 
-              ${orderData.notes ? `
-              <div style="margin-bottom:20px; background:#fffbeb; border:1.5px dashed #fde68a; border-radius:8px; padding:15px; border-left:4px solid var(--primary, #D88A00);">
-                <div style="display:flex; align-items:center; gap:8px; color:#92400e; font-size:0.75rem; text-transform:uppercase; margin-bottom:6px; font-weight:bold;">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-                  Notes & Special Instructions (Sales)
-                </div>
-                <div style="font-size:0.95rem; color:#92400e; line-height:1.5; font-style:italic; word-break:break-word; overflow-wrap:anywhere; white-space:pre-wrap;">"${orderData.notes}"</div>
-              </div>
-              ` : ''}
+              ${this.renderSalesNoteHtml(orderData.notes, 'Notes & Special Instructions (Sales)', false)}
 
               <div style="background:#ffffff; border:1.5px solid #e2e8f0; border-radius:8px; padding:15px; border-left:4px solid var(--primary, #D88A00); box-shadow:0 1px 4px rgba(0,0,0,0.02);">
                 <div style="display:flex; align-items:center; gap:8px; color:#64748b; font-size:0.7rem; text-transform:uppercase; margin-bottom:10px; font-weight:bold;">
@@ -4001,7 +4015,7 @@ const app = {
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${new Date(o.date).toLocaleString()}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Total</div><div style="font-weight:700; font-size:1.2rem; color:var(--secondary);">\u20b9${(o.total||0).toLocaleString()}</div></div>
       </div>
-      ${o.notes ? '<div style="margin-bottom:1rem;"><div style="color:var(--text-muted); font-size:0.8rem;">Notes</div><div>'+o.notes+'</div></div>' : ''}
+      ${this.renderSalesNoteHtml(o.notes, 'Sales Note / Instructions', true)}
       <div class="table-container" style="margin-bottom:1rem;">
         <table style="font-size:0.85rem;">
           <thead><tr><th>Product</th><th>Grade</th><th>Qty</th><th>Price</th></tr></thead>

@@ -2996,3 +2996,28 @@ body.is-read-only [data-read-only-disable] {
     overflow: hidden;
   }
 }
+
+/* Global Sales Note / Remark Highlight Banner (Light & Dark Mode) */
+.sales-note-banner,
+html.dark-mode .sales-note-banner,
+body.admin-mode .sales-note-banner {
+  background: #dc2626 !important;
+  background-color: #dc2626 !important;
+  border: 1.5px solid #991b1b !important;
+  border-left: 4px solid #7f1d1d !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+.sales-note-banner *,
+html.dark-mode .sales-note-banner *,
+body.admin-mode .sales-note-banner * {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+.sales-note-banner .sales-note-banner-label {
+  font-weight: 800 !important;
+}
+.sales-note-banner .sales-note-banner-text {
+  font-weight: 700 !important;
+}

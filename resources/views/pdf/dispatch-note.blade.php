@@ -204,8 +204,28 @@
         </tr>
     </table>
 
-    <!-- Full-Width Remarks / Special Instructions Box with Yellow Header Bar -->
-    @if(!empty($remarks))
+    <!-- Full-Width Sales Note / Remarks Box -->
+    @php
+        $dnSalesRemark = trim((string)($salesRemarks ?? $remarks ?? ''));
+        $dnDispatchRemark = trim((string)($dispatchRemarks ?? ''));
+        $dnShowSeparateDispatchRemark = $dnDispatchRemark !== '' && $dnSalesRemark !== '' && $dnDispatchRemark !== $dnSalesRemark;
+    @endphp
+    @if($dnSalesRemark !== '')
+    <div style="margin-bottom: 10px;">
+        <div class="section-header" style="border-radius: 4px 4px 0 0; margin-bottom: 0; background: #b91c1c; color: #ffffff; border: 1px solid #991b1b;">SALES NOTE / REMARKS / SPECIAL INSTRUCTIONS</div>
+        <div class="section-box" style="border: 1px solid #991b1b; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: auto; font-size: 10px; font-weight: bold; color: #ffffff; line-height: 1.45; background: #dc2626;">
+            {!! nl2br(e($dnSalesRemark)) !!}
+        </div>
+    </div>
+    @endif
+    @if($dnShowSeparateDispatchRemark)
+    <div style="margin-bottom: 10px;">
+        <div class="section-header" style="border-radius: 4px 4px 0 0; margin-bottom: 0;">DISPATCH NOTE</div>
+        <div class="section-box" style="border: 1px solid #d0d5dd; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: auto; font-size: 9.5px; color: #101828; line-height: 1.4; background: #fff;">
+            {!! nl2br(e($dnDispatchRemark)) !!}
+        </div>
+    </div>
+    @elseif($dnSalesRemark === '' && !empty(trim((string)($remarks ?? ''))))
     <div style="margin-bottom: 10px;">
         <div class="section-header" style="border-radius: 4px 4px 0 0; margin-bottom: 0;">REMARKS / SPECIAL INSTRUCTIONS</div>
         <div class="section-box" style="border: 1px solid #d0d5dd; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: auto; font-size: 9.5px; color: #101828; line-height: 1.4; background: #fff;">

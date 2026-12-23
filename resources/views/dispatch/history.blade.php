@@ -779,6 +779,9 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
           </div>
         </div>
 
+        <!-- Sales Note / Special Instructions -->
+        @include('partials.sales_note_box', ['note' => array_key_exists('orderNotes', $d) ? $d['orderNotes'] : ($d['notes'] ?? ''), 'label' => 'Sales Note / Instructions', 'marginBottom' => '1rem'])
+
         @if(!empty($d['items']) && count($d['items']) > 0)
           <div style="margin-bottom:1rem; background:#ffffff; border:1px solid #e5e7eb; border-radius:8px; padding:12px; border-left:3px solid var(--primary, #D88A00); box-shadow:0 1px 3px rgba(0,0,0,0.04);">
             <div style="color:#6b7280; font-size:0.75rem; text-transform:uppercase; margin-bottom:8px; font-weight:bold;">{{ !empty($d['isOrderOnly']) ? 'Items Pending Dispatch' : 'Items Dispatched in this Round' }}</div>

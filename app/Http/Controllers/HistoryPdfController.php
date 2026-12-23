@@ -777,6 +777,8 @@ class HistoryPdfController extends Controller
             'orderGeneratedBy' => $order->creator?->name ?? 'N/A',
             'status' => ($totalOrderedQty > 0 && $totalPendingQty <= 0.001) ? 'DISPATCHED' : 'PARTIAL DISPATCH',
             'remarks' => $log->notes ?: ($order->notes ?? ''),
+            'salesRemarks' => $order->notes ?? '',
+            'dispatchRemarks' => $log->notes ?? '',
             'totalOrderedQty' => $totalOrderedQty,
             'totalPrevDispatchedQty' => $totalPrevDispatchedQty,
             'totalDispatchedQty' => $totalDispatchedQty,

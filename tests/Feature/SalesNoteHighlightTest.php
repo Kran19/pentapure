@@ -1,0 +1,235 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Company;
+use App\Models\DispatchLog;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Product;
+use App\Models\Transporter;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\View;
+use Tests\TestCase;
+
+class SalesNoteHighlightTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_sales_notes_render_with_red_background_and_white_bold_font_across_web_and_pdfs(): void
+    {
+        $admin = User::create([
+            'name' => 'Admin User',
+            'email' => 'admin-sn@example.com',
+            'password' => 'password123',
+            'role' => 'ADMIN',
+            'status' => 'ACTIVE',
+        ]);
+        $sales = User::create([
+            'name' => 'Sales User',
+            'email' => 'sales-sn@example.com',
+            'password' => 'password123',
+            'role' => 'SALES',
+            'status' => 'ACTIVE',
+        ]);
+        $dispatch = User::create([
+            'name' => 'Dispatch User',
+            'email' => 'dispatch-sn@example.com',
+            'password' => 'password123',
+            'role' => 'DISPATCH',
+            'status' => 'ACTIVE',
+        ]);
+        $subAdmin = User::create([
+            'name' => 'Sub Admin User',
+            'email' => 'subadmin-sn@example.com',
+            'password' => 'password123',
+            'role' => 'SUB_ADMIN',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_admin_dispatch_activity'],
+        ]);
+
+        $company = Company::create(['name' => 'Red Banner Foods']);
+        $transporter = Transporter::create(['name' => 'Swift Freight']);
+        $product = Product::create([
+            'name' => 'Garlic Powder',
+            'type' => 'FINISHED',
+            'unit' => 'kg',
+            'is_active' => true,
+        ]);
+
+        $noteText = 'Urgent 25KG red label packing before 4 PM';
+        $todayIst = now()->timezone('Asia/Kolkata')->format('Y-m-d');
+
+        $pendingOrder = Order::create([
+            'created_by' => $sales->id,
+            'company_id' => $company->id,
+            'transporter_id' => $transporter->id,
+            'total' => 5000,
+            'status' => 'OPEN',
+            'dispatch_status' => 'PENDING',
+            'due_date' => $todayIst,
+            'notes' => $noteText,
+        ]);
+        OrderItem::create([
+            'order_id' => $pendingOrder->id,
+            'product_id' => $product->id,
+            'grade' => 'GOLD',
+            'quantity' => 50,
+            'dispatched_qty' => 0,
+            'price' => 100,
+        ]);
+
+        $closedOrder = Order::create([
+            'created_by' => $sales->id,
+            'company_id' => $company->id,
+            'transporter_id' => $transporter->id,
+            'total' => 3000,
+            'status' => 'CLOSED',
+            'dispatch_status' => 'DONE',
+            'due_date' => $todayIst,
+            'notes' => $noteText,
+        ]);
+        $closedItem = OrderItem::create([
+            'order_id' => $closedOrder->id,
+            'product_id' => $product->id,
+            'grade' => 'GOLD',
+            'quantity' => 30,
+            'dispatched_qty' => 30,
+            'price' => 100,
+        ]);
+        $log = DispatchLog::create([
+            'order_id' => $closedOrder->id,
+            'user_id' => $dispatch->id,
+            'transporter_id' => $transporter->id,
+            'lr_no' => 'LR-RED-99',
+            'notes' => 'Dispatched by truck GJ01',
+        ]);
+
+        $salesSession = ['auth_user' => ['id' => $sales->id, 'name' => $sales->name, 'role' => 'SALES']];
+        $dispatchSession = ['auth_user' => ['id' => $dispatch->id, 'name' => $dispatch->name, 'role' => 'DISPATCH']];
+        $adminSession = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
+        $subAdminSession = ['auth_user' => $subAdmin->toArray()];
+
+        $assertRedWhiteBanner = function (string $html) use ($noteText): void {
+            $this->assertStringContainsString($noteText, $html);
+            $this->assertStringContainsString('sales-note-banner', $html);
+            $this->assertStringContainsString('#dc2626', $html);
+            $this->assertStringContainsString('#ffffff', $html);
+            $this->assertStringContainsString('font-weight:700', str_replace(' ', '', $html));
+        };
+
+        // 1. Sales Home (/sales/home)
+        $rSalesHome = $this->withSession($salesSession)->get('/sales/home')->assertStatus(200);
+        $assertRedWhiteBanner($rSalesHome->getContent());
+
+        // 2. Sales History (/sales/history)
+        $rSalesHist = $this->withSession($salesSession)->get('/sales/history')->assertStatus(200);
+        $assertRedWhiteBanner($rSalesHist->getContent());
+
+        // 3. Dispatch Home - Pending & Completed tabs
+        $rDispPending = $this->withSession($dispatchSession)->get('/dispatch/home?tab=pending')->assertStatus(200);
+        $assertRedWhiteBanner($rDispPending->getContent());
+
+        $rDispCompleted = $this->withSession($dispatchSession)->get('/dispatch/home?tab=completed')->assertStatus(200);
+        $assertRedWhiteBanner($rDispCompleted->getContent());
+
+        // 4. Dispatch History (/dispatch/history)
+        $rDispHist = $this->withSession($dispatchSession)->get('/dispatch/history')->assertStatus(200);
+        $assertRedWhiteBanner($rDispHist->getContent());
+
+        // 5. Dispatch Report (/dispatch/report)
+        $rDispReport = $this->withSession($dispatchSession)->get('/dispatch/report')->assertStatus(200);
+        $assertRedWhiteBanner($rDispReport->getContent());
+
+        // 6. Dispatch Action (/dispatch/action) inline search preview
+        $rDispAction = $this->withSession($dispatchSession)->get('/dispatch/action')->assertStatus(200);
+        $dispActionHtml = $rDispAction->getContent();
+        $this->assertStringContainsString('#dc2626', $dispActionHtml);
+        $this->assertStringContainsString('#ffffff', $dispActionHtml);
+
+        // 7. Admin & Sub-Admin Dispatch Activity
+        foreach ([$this->withSession($adminSession)->get('/admin/dispatch-activity?status=ALL'), $this->withSession($subAdminSession)->get('/sub_admin/dispatch-activity?status=ALL')] as $rAct) {
+            $rAct->assertStatus(200);
+            $assertRedWhiteBanner($rAct->getContent());
+        }
+
+        // 8. JS shared helper & CSS utility check
+        $appJs = file_get_contents(public_path('js/app.js'));
+        $this->assertStringContainsString('renderSalesNoteHtml(', $appJs);
+        $this->assertStringContainsString('#dc2626', $appJs);
+        $this->assertStringContainsString('#ffffff', $appJs);
+        $this->assertStringContainsString('this.renderSalesNoteHtml(orderData.notes', $appJs);
+        $this->assertStringContainsString('this.renderSalesNoteHtml(o.notes', $appJs);
+
+        $styleCss = file_get_contents(public_path('css/style.css'));
+        $this->assertStringContainsString('.sales-note-banner', $styleCss);
+
+        // 9. Sales Order PDF (pdf.sales-order)
+        $salesOrderData = [
+            'order' => $closedOrder,
+            'company' => $company,
+            'transporter' => $transporter,
+            'transporterName' => $transporter->name,
+            'driverContact' => 'N/A',
+            'vehicleNumber' => 'N/A',
+            'items' => collect([$closedItem]),
+            'dispatchHistory' => collect(),
+            'orderNo' => 'ORD-0002',
+            'orderDate' => '23-12-2026',
+            'dueDate' => '23-12-2026',
+            'dispatchDate' => '23-12-2026',
+            'generatedOn' => '23-12-2026 06:00 PM',
+            'generatedBy' => 'Admin User',
+            'orderBy' => 'Sales User',
+            'status' => 'CLOSED',
+            'statusTitle' => 'FULLY DISPATCHED',
+            'remarks' => $noteText,
+            'totalOrderedQty' => 30,
+            'totalDispatchedQty' => 30,
+            'totalPendingQty' => 0,
+            'totalAmount' => 3000,
+            'totalItems' => 1,
+        ];
+        $salesOrderHtml = view('pdf.sales-order', $salesOrderData)->render();
+        $this->assertStringContainsString($noteText, $salesOrderHtml);
+        $this->assertStringContainsString('background: #dc2626', $salesOrderHtml);
+        $this->assertStringContainsString('color: #ffffff; font-weight: bold', $salesOrderHtml);
+        $this->withSession($salesSession)->get("/sales/order/pdf/{$closedOrder->id}")
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        // 10. Dispatch Note PDF (pdf.dispatch-note) retains red Sales Note even when Dispatch Note exists
+        $capturedDispatchNoteVars = [];
+        View::composer('pdf.dispatch-note', function ($view) use (&$capturedDispatchNoteVars) {
+            if (empty($capturedDispatchNoteVars)) {
+                $capturedDispatchNoteVars = $view->getData();
+            }
+        });
+        $this->withSession($dispatchSession)->get("/dispatch/pdf/{$log->id}")
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame($noteText, $capturedDispatchNoteVars['salesRemarks'] ?? null);
+        $this->assertSame('Dispatched by truck GJ01', $capturedDispatchNoteVars['dispatchRemarks'] ?? null);
+
+        $dispatchNoteHtml = view('pdf.dispatch-note', $capturedDispatchNoteVars)->render();
+        $this->assertStringContainsString($noteText, $dispatchNoteHtml);
+        $this->assertStringContainsString('Dispatched by truck GJ01', $dispatchNoteHtml);
+        $this->assertStringContainsString('background: #dc2626', $dispatchNoteHtml);
+        $this->assertStringContainsString('color: #ffffff', $dispatchNoteHtml);
+        $this->assertStringContainsString('font-weight: bold', $dispatchNoteHtml);
+
+        // 11. Admin Dispatch Activity PDF (admin.dispatch_activity_pdf)
+        $actPdfHtml = view('admin.dispatch_activity_pdf', [
+            'orders' => Order::with(['company', 'transporter', 'creator', 'items.product', 'dispatchLogs'])->where('id', $closedOrder->id)->get(),
+        ])->render();
+        $this->assertStringContainsString($noteText, $actPdfHtml);
+        $this->assertStringContainsString('background-color:#dc2626', $actPdfHtml);
+        $this->assertStringContainsString('color:#ffffff', $actPdfHtml);
+        $this->assertStringContainsString('font-weight:bold', $actPdfHtml);
+
+        $this->withSession($adminSession)->get('/admin/dispatch-activity/pdf')
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+    }
+}

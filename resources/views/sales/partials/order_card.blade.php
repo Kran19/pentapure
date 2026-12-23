@@ -98,11 +98,7 @@
       </div>
     @endif
 
-    @if(!empty($dOrder['notes']))
-      <div style="margin-top:0.75rem; font-size:0.82rem; color:var(--text-muted); font-style:italic; background:rgba(0,0,0,0.02); padding:6px 10px; border-radius:6px; border-left:3px solid var(--primary, #D88A00);">
-        <strong>Note:</strong> {{ $dOrder['notes'] }}
-      </div>
-    @endif
+    @include('partials.sales_note_box', ['note' => $dOrder['notes'] ?? '', 'label' => 'Sales Note', 'compact' => true, 'marginTop' => '0.75rem'])
 
     <div style="display:flex; gap:8px; margin-top:0.85rem; justify-content:flex-end; flex-wrap:wrap;">
       @if($canEdit)
