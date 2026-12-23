@@ -212,8 +212,8 @@
     @endphp
     @if($dnSalesRemark !== '')
     <div style="margin-bottom: 10px;">
-        <div class="section-header" style="border-radius: 4px 4px 0 0; margin-bottom: 0; background: #b91c1c; color: #ffffff; border: 1px solid #991b1b;">SALES NOTE / REMARKS / SPECIAL INSTRUCTIONS</div>
-        <div class="section-box" style="border: 1px solid #991b1b; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: auto; font-size: 10px; font-weight: bold; color: #ffffff; line-height: 1.45; background: #dc2626;">
+        <div class="section-header" style="border-radius: 4px 4px 0 0; margin-bottom: 0; background: #fee2e2; color: #dc2626; border: 1px solid #fecaca;">SALES NOTE / REMARKS / SPECIAL INSTRUCTIONS</div>
+        <div class="section-box" style="border: 1px solid #fecaca; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: auto; font-size: 10px; font-weight: bold; color: #dc2626; line-height: 1.45; background: #fef2f2;">
             {!! nl2br(e($dnSalesRemark)) !!}
         </div>
     </div>

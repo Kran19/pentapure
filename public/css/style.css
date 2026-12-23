@@ -2997,27 +2997,35 @@ body.is-read-only [data-read-only-disable] {
   }
 }
 
-/* Global Sales Note / Remark Highlight Banner (Light & Dark Mode) */
+/* Global Sales Note / Remark Highlight Banner (Matching Overdue Pill Palette) */
 .sales-note-banner,
-html.dark-mode .sales-note-banner,
 body.admin-mode .sales-note-banner {
-  background: #dc2626 !important;
-  background-color: #dc2626 !important;
-  border: 1.5px solid #991b1b !important;
-  border-left: 4px solid #7f1d1d !important;
-  color: #ffffff !important;
-  font-weight: 700 !important;
-  -webkit-text-fill-color: #ffffff !important;
+  background: #fef2f2 !important;
+  background-color: #fef2f2 !important;
+  border: 1px solid #fecaca !important;
+  color: #dc2626 !important;
+  font-weight: 800 !important;
+  -webkit-text-fill-color: #dc2626 !important;
 }
 .sales-note-banner *,
-html.dark-mode .sales-note-banner *,
 body.admin-mode .sales-note-banner * {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
+  color: #dc2626 !important;
+  -webkit-text-fill-color: #dc2626 !important;
 }
-.sales-note-banner .sales-note-banner-label {
-  font-weight: 800 !important;
+html.dark-mode .sales-note-banner,
+html.dark-mode body.admin-mode .sales-note-banner {
+  background: rgba(220, 38, 38, 0.18) !important;
+  background-color: rgba(220, 38, 38, 0.18) !important;
+  border-color: rgba(248, 113, 113, 0.45) !important;
+  color: #f87171 !important;
+  -webkit-text-fill-color: #f87171 !important;
 }
+html.dark-mode .sales-note-banner *,
+html.dark-mode body.admin-mode .sales-note-banner * {
+  color: #f87171 !important;
+  -webkit-text-fill-color: #f87171 !important;
+}
+.sales-note-banner .sales-note-banner-label,
 .sales-note-banner .sales-note-banner-text {
-  font-weight: 700 !important;
+  font-weight: 800 !important;
 }

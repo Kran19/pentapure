@@ -57,8 +57,8 @@
         .lr-empty { padding-top: 30px; color: #667085; font-style: italic; }
         
         /* Remarks Section */
-        .remarks-header { background: #b91c1c; color: #ffffff; padding: 5px 8px; font-weight: bold; font-size: 10px; border-radius: 4px 4px 0 0; text-transform: uppercase; border: 1px solid #991b1b; }
-        .remarks-box { border: 1px solid #991b1b; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: 45px; color: #ffffff; font-weight: bold; font-size: 10.5px; background: #dc2626; line-height: 1.45; }
+        .remarks-header { background: #fee2e2; color: #dc2626; padding: 5px 8px; font-weight: bold; font-size: 10px; border-radius: 4px 4px 0 0; text-transform: uppercase; border: 1px solid #fecaca; }
+        .remarks-box { border: 1px solid #fecaca; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: 45px; color: #dc2626; font-weight: bold; font-size: 10.5px; background: #fef2f2; line-height: 1.45; }
         .remarks-box-empty { border: 1px solid #d0d5dd; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: 36px; color: #667085; font-size: 10px; background: #f9fafb; line-height: 1.4; }
         
         /* Footer signatures */

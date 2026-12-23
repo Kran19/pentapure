@@ -296,7 +296,7 @@ html.dark-mode .action-search-item.active-item {
             ${o.dueDate ? `<span style="color:#0284c7; font-weight:600;">Due: ${escapeActionHtml(o.dueDate)}</span>` : ''}
           </div>
           ${o.notes ? `
-            <div style="margin-top:4px; background:#dc2626; color:#ffffff; font-weight:700; font-size:0.74rem; padding:3px 8px; border-radius:4px; border-left:3px solid #7f1d1d; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            <div style="margin-top:4px; background:#fef2f2; color:#dc2626; font-weight:800; font-size:0.74rem; padding:3px 8px; border-radius:4px; border:1px solid #fecaca; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
               📝 SALES NOTE: ${escapeActionHtml(o.notes)}
             </div>
           ` : ''}

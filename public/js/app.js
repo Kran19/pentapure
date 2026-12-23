@@ -74,15 +74,15 @@ const app = {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
-    const pad = compact ? '8px 12px' : '12px 15px';
+    const pad = compact ? '6px 10px' : '10px 14px';
     const mb = compact ? '10px' : '16px';
     return `
-      <div class="sales-note-banner ${compact ? 'sales-note-banner-compact' : ''}" style="margin-bottom:${mb}; padding:${pad}; background:#dc2626 !important; background-color:#dc2626 !important; border:1.5px solid #991b1b !important; border-left:4px solid #7f1d1d !important; border-radius:8px; color:#ffffff !important; font-weight:700 !important; box-shadow:0 2px 6px rgba(220, 38, 38, 0.25);">
-        <div class="sales-note-banner-label" style="display:flex; align-items:center; gap:7px; color:#ffffff !important; -webkit-text-fill-color:#ffffff !important; font-size:0.75rem; text-transform:uppercase; margin-bottom:4px; font-weight:800 !important; letter-spacing:0.4px;">
+      <div class="sales-note-banner ${compact ? 'sales-note-banner-compact' : ''}" style="margin-bottom:${mb}; padding:${pad}; background:#fef2f2; background-color:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#dc2626; font-weight:800;">
+        <div class="sales-note-banner-label" style="display:flex; align-items:center; gap:7px; color:#dc2626; font-size:0.75rem; text-transform:uppercase; margin-bottom:3px; font-weight:800; letter-spacing:0.35px;">
           <span>📝</span>
           <span>${esc(label)}</span>
         </div>
-        <div class="sales-note-banner-text" style="font-size:${compact ? '0.85rem' : '0.94rem'}; color:#ffffff !important; -webkit-text-fill-color:#ffffff !important; font-weight:700 !important; line-height:1.5; word-break:break-word; overflow-wrap:anywhere; white-space:pre-wrap;">${esc(clean)}</div>
+        <div class="sales-note-banner-text" style="font-size:${compact ? '0.84rem' : '0.9rem'}; color:#dc2626; font-weight:800; line-height:1.45; word-break:break-word; overflow-wrap:anywhere; white-space:pre-wrap;">${esc(clean)}</div>
       </div>
     `;
   },

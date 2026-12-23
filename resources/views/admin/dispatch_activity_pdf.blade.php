@@ -167,7 +167,7 @@
                         @endforeach
                         </ul>
                         @if($order->notes)
-                            <div style="font-size:10px; font-weight:bold; margin-top:6px; background-color:#dc2626; color:#ffffff; padding:5px 7px; border-radius:4px; border:1px solid #991b1b;">Sales Note: {{ $order->notes }}</div>
+                            <div style="font-size:10px; font-weight:bold; margin-top:6px; background-color:#fef2f2; color:#dc2626; padding:5px 7px; border-radius:4px; border:1px solid #fecaca;">Sales Note: {{ $order->notes }}</div>
                         @endif
                     </td>
                     <td>
