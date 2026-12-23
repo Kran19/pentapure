@@ -1032,6 +1032,114 @@ namespace Tests\Feature;
             $pdfResp->assertStatus(200);
             $pdfResp->assertHeader('Content-Type', 'application/pdf');
         }
+
+        public function test_sales_action_sorts_companies_alphabetically_and_renders_smart_search(): void
+        {
+            $zebra = Company::create([
+                'name' => 'Zebra Foods',
+                'gst' => '24ZZZZZ0000Z1Z9',
+                'contact' => '+91 9000000003',
+                'address' => 'Rajkot Road',
+                'pincode' => '360001',
+            ]);
+            $alpha = Company::create([
+                'name' => 'alpha Traders',
+                'gst' => '24AAAAA0000A1Z1',
+                'contact' => '+91 9000000001',
+                'address' => 'Ahmedabad Ring',
+                'pincode' => '380001',
+            ]);
+            $mango = Company::create([
+                'name' => 'Mango Spices',
+                'gst' => '24MMMMM0000M1Z5',
+                'contact' => '+91 9000000002',
+                'address' => 'Unjha Highway',
+                'pincode' => '384170',
+            ]);
+
+            $session = ['auth_user' => [
+                'id' => $this->salesUser->id,
+                'name' => $this->salesUser->name,
+                'role' => 'SALES',
+            ]];
+
+            foreach (['/sales3/action', '/sales/action'] as $uri) {
+                $response = $this->withSession($session)->get($uri);
+                $response->assertStatus(200);
+                $response->assertSee('-- Select Company --');
+                $response->assertSee('🔍 Smart Search (A–Z)', false);
+                $response->assertSee('initSalesSmartSelect2', false);
+                $response->assertSee('initSalesActionSmartDropdowns', false);
+
+                $html = $response->getContent();
+
+                $this->assertSame(1, preg_match('/<select[^>]*id="order-company"[\s\S]*?<\/select>/i', $html, $selectMatch));
+                $selectHtml = $selectMatch[0];
+                $posSelectAcme = stripos($selectHtml, 'ACME CORP');
+                $posSelectAlpha = stripos($selectHtml, 'alpha Traders');
+                $posSelectMango = stripos($selectHtml, 'Mango Spices');
+                $posSelectZebra = stripos($selectHtml, 'Zebra Foods');
+                $this->assertNotFalse($posSelectAcme);
+                $this->assertNotFalse($posSelectAlpha);
+                $this->assertNotFalse($posSelectMango);
+                $this->assertNotFalse($posSelectZebra);
+                $this->assertTrue($posSelectAcme < $posSelectAlpha && $posSelectAlpha < $posSelectMango && $posSelectMango < $posSelectZebra);
+                $this->assertStringContainsString('data-search=', $selectHtml);
+                $this->assertStringContainsString('380001', $selectHtml);
+                $this->assertStringContainsString('24MMMMM0000M1Z5', $selectHtml);
+
+                $this->assertSame(1, preg_match('/<tbody[^>]*id="action-companies-tbody"[\s\S]*?<\/tbody>/i', $html, $tbodyMatch));
+                $tbodyHtml = $tbodyMatch[0];
+                $posRowAcme = stripos($tbodyHtml, 'ACME CORP');
+                $posRowAlpha = stripos($tbodyHtml, 'alpha Traders');
+                $posRowMango = stripos($tbodyHtml, 'Mango Spices');
+                $posRowZebra = stripos($tbodyHtml, 'Zebra Foods');
+                $this->assertNotFalse($posRowAcme);
+                $this->assertNotFalse($posRowAlpha);
+                $this->assertNotFalse($posRowMango);
+                $this->assertNotFalse($posRowZebra);
+                $this->assertTrue($posRowAcme < $posRowAlpha && $posRowAlpha < $posRowMango && $posRowMango < $posRowZebra);
+            }
+
+            // Sales Home and Sales History also receive companies in A-Z order
+            $homeResp = $this->withSession($session)->get('/sales3/home');
+            $homeResp->assertStatus(200);
+
+            $histResp = $this->withSession($session)->get('/sales3/history');
+            $histResp->assertStatus(200);
+            $histHtml = $histResp->getContent();
+            $this->assertSame(1, preg_match('/<select[^>]*id="sales-history-company-select"[\s\S]*?<\/select>/i', $histHtml, $histSelectMatch));
+            $histSelect = $histSelectMatch[0];
+            $this->assertTrue(
+                stripos($histSelect, 'ACME CORP') < stripos($histSelect, 'alpha Traders')
+                && stripos($histSelect, 'alpha Traders') < stripos($histSelect, 'Mango Spices')
+                && stripos($histSelect, 'Mango Spices') < stripos($histSelect, 'Zebra Foods')
+            );
+
+            // Edit mode preserves pre-selected company and triggers Select2 sync
+            $order = Order::create([
+                'created_by' => $this->salesUser->id,
+                'company_id' => $mango->id,
+                'transporter_id' => $this->transporter->id,
+                'total' => 500,
+                'status' => 'PENDING',
+                'dispatch_status' => 'PENDING',
+            ]);
+            OrderItem::create([
+                'order_id' => $order->id,
+                'product_id' => $this->product->id,
+                'grade' => 'GRADE-A',
+                'quantity' => 5,
+                'dispatched_qty' => 0,
+                'price' => 100,
+            ]);
+
+            $editResp = $this->withSession($session)->get('/sales3/action?edit=' . $order->id);
+            $editResp->assertStatus(200);
+            $editResp->assertSee("change.select2", false);
+            $editResp->assertSee(strtoupper($mango->name));
+            $editResp->assertSee('"company_id":' . $mango->id, false);
+        }
     }
 
 

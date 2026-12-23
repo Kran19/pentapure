@@ -249,9 +249,124 @@ html.dark-mode .order-prod-select2-dropdown .select2-results__option[aria-select
 }
 
 html.dark-mode .order-prod-select2-dropdown .select2-results__option--highlighted,
-html.dark-mode .order-prod-select2-dropdown .select2-results__option:hover {
+html.dark-mode .order-prod-select2-dropdown .select2-results__option:hover,
+html.dark-mode .sales-select2-dropdown .select2-results__option--highlighted,
+html.dark-mode .sales-select2-dropdown .select2-results__option:hover {
   background-color: #fef08a !important;
   color: #000000 !important;
+}
+
+/* Sales Company & Transport Smart Search Select2 Styles */
+.sales-select2-field .select2-container {
+  width: 100% !important;
+  max-width: 100% !important;
+  display: block !important;
+}
+.sales-select2-field .select2-container .select2-selection--single {
+  height: 44px !important;
+  min-height: 44px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--border-soft, #DDCFAF) !important;
+  background: var(--input-bg, transparent) !important;
+  color: var(--text-main, #333) !important;
+  display: flex !important;
+  align-items: center !important;
+  padding: 0 0.5rem !important;
+  box-sizing: border-box !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+.sales-select2-field .select2-container--default.select2-container--focus .select2-selection--single,
+.sales-select2-field .select2-container--default.select2-container--open .select2-selection--single {
+  border-color: var(--primary, #D88A00) !important;
+  box-shadow: 0 0 0 2px rgba(216, 138, 0, 0.25) !important;
+  outline: none !important;
+}
+.sales-select2-field .select2-container .select2-selection--single .select2-selection__rendered {
+  color: var(--text-main, #333) !important;
+  font-size: 0.92rem !important;
+  font-weight: 600 !important;
+  line-height: 42px !important;
+  padding-left: 0.35rem !important;
+  padding-right: 2rem !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+.sales-select2-field .select2-container--default .select2-selection--single .select2-selection__placeholder {
+  color: var(--text-muted, #64748b) !important;
+  font-weight: 600 !important;
+}
+.sales-select2-field .select2-container--default .select2-selection--single .select2-selection__arrow {
+  height: 42px !important;
+  right: 8px !important;
+}
+.sales-select2-dropdown.select2-dropdown {
+  background: #ffffff !important;
+  border: 1.5px solid var(--primary, #D88A00) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16) !important;
+  overflow: hidden !important;
+  z-index: 99999 !important;
+}
+.sales-select2-dropdown .select2-search--dropdown {
+  padding: 8px !important;
+  background: #fffbeb !important;
+  border-bottom: 1px solid #fde68a !important;
+}
+.sales-select2-dropdown .select2-search--dropdown .select2-search__field {
+  border-radius: 6px !important;
+  border: 1px solid #f59e0b !important;
+  padding: 8px 10px !important;
+  font-size: 0.9rem !important;
+  font-weight: 600 !important;
+  color: #111827 !important;
+  background: #ffffff !important;
+  outline: none !important;
+}
+.sales-select2-dropdown .select2-results__options {
+  max-height: 290px !important;
+}
+.sales-select2-dropdown .select2-results__option {
+  padding: 9px 12px !important;
+  font-size: 0.88rem !important;
+  font-weight: 600 !important;
+  color: #1f2937 !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.04) !important;
+}
+.sales-select2-dropdown .select2-results__option[aria-selected="true"] {
+  background-color: #fef9c3 !important;
+  color: #854d0e !important;
+}
+html.dark-mode .sales-select2-field .select2-container .select2-selection--single {
+  background: var(--input-bg, #1e293b) !important;
+  border-color: var(--border-soft, #475569) !important;
+  color: var(--text-main, #f8fafc) !important;
+}
+html.dark-mode .sales-select2-field .select2-container .select2-selection--single .select2-selection__rendered {
+  color: var(--text-main, #f8fafc) !important;
+}
+html.dark-mode .sales-select2-dropdown.select2-dropdown {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+html.dark-mode .sales-select2-dropdown .select2-search--dropdown {
+  background: #0f172a !important;
+  border-color: #334155 !important;
+}
+html.dark-mode .sales-select2-dropdown .select2-search--dropdown .select2-search__field {
+  background: #1e293b !important;
+  border-color: #475569 !important;
+  color: #f8fafc !important;
+}
+html.dark-mode .sales-select2-dropdown .select2-results__option {
+  background-color: #1e293b !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
+}
+html.dark-mode .sales-select2-dropdown .select2-results__option[aria-selected="true"] {
+  background-color: #3b3518 !important;
+  color: #fef08a !important;
 }
 
 html.dark-mode .order-prod-select2-dropdown .select2-results__option--highlighted .prod-name,
@@ -758,16 +873,20 @@ html.dark-mode .sales-btn-delete-disabled {
         </div>
       @endif
 
-      <div class="form-group">
-        <label>Select Company *</label>
+      <div class="form-group sales-select2-field">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; flex-wrap:wrap; gap:6px;">
+          <label for="order-company" style="margin-bottom:0;">Select Company *</label>
+          <span style="font-size:0.74rem; color:#64748b; font-weight:600;">🔍 Smart Search (A–Z)</span>
+        </div>
         <select id="order-company" onchange="app.onSalesCompanySelect(this.value)">
           <option value="" disabled {{ empty($pageData['editOrder']) ? 'selected' : '' }}>-- Select Company --</option>
           @foreach($pageData['companies'] as $c)
             @php
               $gstClean = trim((string)($c['gst'] ?? ''));
               $hasGst = $gstClean !== '' && !in_array(strtoupper($gstClean), ['N/A', 'NA']);
+              $compSearch = strtoupper(trim(($c['name'] ?? '') . ' ' . ($c['gst'] ?? '') . ' ' . ($c['contact'] ?? '') . ' ' . ($c['address'] ?? '') . ' ' . ($c['pincode'] ?? '')));
             @endphp
-            <option value="{{ $c['id'] }}" {{ (!empty($pageData['editOrder']) && $pageData['editOrder']->company_id == $c['id']) ? 'selected' : '' }}>
+            <option value="{{ $c['id'] }}" data-search="{{ $compSearch }}" {{ (!empty($pageData['editOrder']) && $pageData['editOrder']->company_id == $c['id']) ? 'selected' : '' }}>
               {{ $c['name'] }}{{ $hasGst ? ' ('.$gstClean.')' : '' }}
             </option>
           @endforeach
@@ -775,9 +894,9 @@ html.dark-mode .sales-btn-delete-disabled {
         <div id="company-details" class="info-preview-box" style="display:none;"></div>
       </div>
 
-      <div class="form-group">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-          <label style="margin-bottom:0;">Select Transport</label>
+      <div class="form-group sales-select2-field">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; flex-wrap:wrap; gap:6px;">
+          <label for="order-transport" style="margin-bottom:0;">Select Transport <span style="font-size:0.72rem; color:#64748b; font-weight:500;">(🔍 Smart Search)</span></label>
           @if(empty($isReadOnly))
           <button type="button" class="btn btn-sm" onclick="app.openAddTransportModal()" style="padding:0.35rem 0.8rem; font-size:0.78rem; font-weight:700; width:auto; border-radius:6px; letter-spacing:0.3px;">+ ADD TRANSPORT</button>
           @endif
@@ -785,7 +904,10 @@ html.dark-mode .sales-btn-delete-disabled {
         <select id="order-transport" onchange="app.onSalesTransportSelect(this.value)">
           <option value="" {{ (empty($pageData['editOrder']) || empty($pageData['editOrder']->transporter_id)) ? 'selected' : '' }}>NA</option>
           @foreach($pageData['transportCompanies'] as $t)
-            <option value="{{ $t['id'] }}" {{ (!empty($pageData['editOrder']) && $pageData['editOrder']->transporter_id == $t['id']) ? 'selected' : '' }}>
+            @php
+              $transSearch = strtoupper(trim(($t['name'] ?? '') . ' ' . ($t['gst'] ?? '') . ' ' . ($t['contact'] ?? '') . ' ' . ($t['vehicles'] ?? '')));
+            @endphp
+            <option value="{{ $t['id'] }}" data-search="{{ $transSearch }}" {{ (!empty($pageData['editOrder']) && $pageData['editOrder']->transporter_id == $t['id']) ? 'selected' : '' }}>
               {{ $t['name'] }}
             </option>
           @endforeach
@@ -1151,20 +1273,78 @@ html.dark-mode .sales-btn-delete-disabled {
   }
 
   function filterActionCompaniesTable(input) {
-    const q = (input.value || '').trim().toUpperCase();
+    const raw = (input.value || '').trim().toUpperCase();
+    const tokens = raw ? raw.split(/\s+/).filter(Boolean) : [];
     const rows = document.querySelectorAll('#action-companies-tbody tr');
     rows.forEach(tr => {
       const text = tr.innerText.toUpperCase();
-      tr.style.display = (!q || text.indexOf(q) > -1) ? '' : 'none';
+      tr.style.display = (!tokens.length || tokens.every(tok => text.indexOf(tok) > -1)) ? '' : 'none';
     });
   }
 
   function filterActionTransportersTable(input) {
-    const q = (input.value || '').trim().toUpperCase();
+    const raw = (input.value || '').trim().toUpperCase();
+    const tokens = raw ? raw.split(/\s+/).filter(Boolean) : [];
     const rows = document.querySelectorAll('#action-transporters-tbody tr');
     rows.forEach(tr => {
       const text = tr.innerText.toUpperCase();
-      tr.style.display = (!q || text.indexOf(q) > -1) ? '' : 'none';
+      tr.style.display = (!tokens.length || tokens.every(tok => text.indexOf(tok) > -1)) ? '' : 'none';
+    });
+  }
+
+  function initSalesSmartSelect2(selector, config) {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    if (typeof window.jQuery === 'undefined' || typeof jQuery.fn.select2 === 'undefined') {
+      setTimeout(() => initSalesSmartSelect2(selector, config), 60);
+      return;
+    }
+    const $el = jQuery(el);
+    if ($el.hasClass('select2-hidden-accessible')) {
+      try { $el.select2('destroy'); } catch (e) {}
+    }
+    $el.select2({
+      width: '100%',
+      placeholder: config.placeholder || '-- Select --',
+      allowClear: !!config.allowClear,
+      dropdownCssClass: 'sales-select2-dropdown',
+      matcher: function(params, data) {
+        if (jQuery.trim(params.term || '') === '') return data;
+        if (!data.id) return null;
+        const rawTokens = String(params.term || '').toUpperCase().trim().split(/\s+/).filter(Boolean);
+        const optSearch = data.element ? (data.element.getAttribute('data-search') || '') : '';
+        const haystack = (String(data.text || '') + ' ' + optSearch).toUpperCase();
+        return rawTokens.every(tok => haystack.indexOf(tok) > -1) ? data : null;
+      }
+    });
+    $el.off('select2:select.salesSmart').on('select2:select.salesSmart', function() {
+      if (typeof config.onChange === 'function') config.onChange(this.value);
+    });
+    $el.off('change.salesSmart').on('change.salesSmart', function() {
+      if (typeof config.onChange === 'function') config.onChange(this.value);
+    });
+    $el.off('select2:open.salesSmartFocus').on('select2:open.salesSmartFocus', function() {
+      setTimeout(() => {
+        const searchField = document.querySelector('.sales-select2-dropdown .select2-search__field, .select2-container--open .select2-search__field');
+        if (searchField) searchField.focus();
+      }, 25);
+    });
+  }
+
+  function initSalesActionSmartDropdowns() {
+    initSalesSmartSelect2('#order-company', {
+      placeholder: '-- Select Company --',
+      allowClear: false,
+      onChange: (val) => {
+        if (window.app && typeof app.onSalesCompanySelect === 'function') app.onSalesCompanySelect(val);
+      }
+    });
+    initSalesSmartSelect2('#order-transport', {
+      placeholder: 'NA',
+      allowClear: false,
+      onChange: (val) => {
+        if (window.app && typeof app.onSalesTransportSelect === 'function') app.onSalesTransportSelect(val);
+      }
     });
   }
 
@@ -1406,6 +1586,7 @@ html.dark-mode .sales-btn-delete-disabled {
         app.addOrderProductRow();
       }
     @endif
+    initSalesActionSmartDropdowns();
   });
 </script>
 
@@ -1415,11 +1596,19 @@ html.dark-mode .sales-btn-delete-disabled {
     const compVal = "{{ $pageData['editOrder']->company_id }}";
     const transVal = "{{ $pageData['editOrder']->transporter_id }}";
     if (compVal) {
-      document.getElementById('order-company').value = compVal;
+      const compEl = document.getElementById('order-company');
+      if (compEl) compEl.value = compVal;
+      if (window.jQuery && jQuery.fn.select2 && jQuery('#order-company').hasClass('select2-hidden-accessible')) {
+        jQuery('#order-company').trigger('change.select2');
+      }
       app.onSalesCompanySelect(compVal);
     }
     if (transVal) {
-      document.getElementById('order-transport').value = transVal;
+      const transEl = document.getElementById('order-transport');
+      if (transEl) transEl.value = transVal;
+      if (window.jQuery && jQuery.fn.select2 && jQuery('#order-transport').hasClass('select2-hidden-accessible')) {
+        jQuery('#order-transport').trigger('change.select2');
+      }
       app.onSalesTransportSelect(transVal);
     }
 

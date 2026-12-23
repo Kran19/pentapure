@@ -1022,6 +1022,10 @@ const app = {
                 window.serverPageData.transportCompanies.push(d.transporter);
               }
 
+              if (window.jQuery && jQuery.fn.select2 && jQuery(selectEl).hasClass('select2-hidden-accessible')) {
+                jQuery(selectEl).trigger('change.select2');
+              }
+
               this.onSalesTransportSelect(d.transporter.id);
             }
 

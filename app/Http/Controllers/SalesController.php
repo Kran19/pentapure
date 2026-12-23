@@ -264,7 +264,7 @@ class SalesController extends Controller
             'pendingOrdersList'  => $dueTodayPendingList->map($mapOrderFn),
             'partialOrdersList'  => $dueTodayPartialList->map($mapOrderFn),
             'dueTodayOrders'     => $dueTodayOpenOrders->map($mapOrderFn),
-            'companies'          => Company::orderByDesc('id')->get()->map(fn($c)=>[
+            'companies'          => Company::orderByRaw('LOWER(name) ASC')->orderBy('name')->get()->map(fn($c)=>[
                 'id'=>$c->id,'name'=>strtoupper($c->name ?? ''),'gst'=>$c->gst,'address'=>$c->address,'pincode'=>$c->pincode,'contact'=>$c->contact,'date'=>$c->created_at->toISOString()
             ]),
             'transportCompanies' => self::getTransportCompanies(),
@@ -285,7 +285,7 @@ class SalesController extends Controller
 
     public function action(Request $request)
     {
-        $companies = Company::withCount('orders')->orderByDesc('id')->get()->map(fn($c)=>[
+        $companies = Company::withCount('orders')->orderByRaw('LOWER(name) ASC')->orderBy('name')->get()->map(fn($c)=>[
             'id'=>$c->id,'name'=>strtoupper($c->name ?? ''),'gst'=>$c->gst,'address'=>$c->address,'pincode'=>$c->pincode,'contact'=>$c->contact,'date'=>$c->created_at ? $c->created_at->toISOString() : now()->toISOString(),'orders_count'=>(int)$c->orders_count,'is_used'=>($c->orders_count > 0)
         ]);
         $transportCompanies = self::getTransportCompanies();
@@ -697,7 +697,7 @@ class SalesController extends Controller
             $query->where('created_by', $user['id']);
         }
         $orders = $query->orderByDesc('created_at')->get();
-        $companies = Company::orderBy('name')->get();
+        $companies = Company::orderByRaw('LOWER(name) ASC')->orderBy('name')->get();
         $transporters = Transporter::orderBy('name')->get();
 
         // Sync order items dispatched quantities for data consistency
