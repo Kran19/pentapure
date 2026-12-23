@@ -360,11 +360,31 @@ class HistoryPdfController extends Controller
 
         $query = DispatchLog::with(['order.company', 'dispatchItems'])->whereBetween('created_at', [$from, $to]);
         if ($q) {
-            $query->where(function($sub) use ($q) {
-                $sub->whereHas('order.company', function($qc) use ($q) {
-                    $qc->where('name', 'like', "%{$q}%");
-                })->orWhere('order_id', 'like', "%{$q}%");
-            });
+            $normalizedQ = preg_replace('/\b(order|ord|dsp)\s*[-#:]?\s*(\d+)/i', '$1#$2', trim((string) $q));
+            $tokens = array_values(array_filter(preg_split('/\s+/', (string) $normalizedQ)));
+            foreach ($tokens as $tok) {
+                $cleanTok = ltrim($tok, '#');
+                $digits = preg_match('/^(?:dsp|ord|order)?[-#]*(\d+)$/i', $tok, $m) ? $m[1] : null;
+                $query->where(function($sub) use ($cleanTok, $digits) {
+                    $like = '%' . $cleanTok . '%';
+                    $sub->whereHas('order.company', function($qc) use ($like) {
+                        $qc->where('name', 'like', $like);
+                    })->orWhere('order_id', 'like', $like)
+                      ->orWhere('id', 'like', $like)
+                      ->orWhere('lr_no', 'like', $like)
+                      ->orWhere('driver_no', 'like', $like)
+                      ->orWhere('vehicle_no', 'like', $like)
+                      ->orWhereHas('transporter', function($qt) use ($like) {
+                          $qt->where('name', 'like', $like);
+                      })
+                      ->orWhereHas('dispatchItems.orderItem.product', function($qp) use ($like) {
+                          $qp->where('name', 'like', $like);
+                      });
+                    if ($digits !== null) {
+                        $sub->orWhere('id', (int) $digits)->orWhere('order_id', (int) $digits);
+                    }
+                });
+            }
         }
         if ($companyId) {
             $query->whereHas('order', function($qo) use ($companyId) {
@@ -768,17 +788,43 @@ class HistoryPdfController extends Controller
 
         $q = $request->q;
         if ($q) {
-            $query->where(function($sub) use ($q) {
-                $sub->whereHas('company', function($qc) use ($q) {
-                    $qc->where('name', 'like', "%{$q}%");
-                })->orWhere('id', 'like', "%{$q}%")
-                  ->orWhereHas('creator', function($qu) use ($q) {
-                      $qu->where('name', 'like', "%{$q}%");
-                  })
-                  ->orWhereHas('items.product', function($qp) use ($q) {
-                      $qp->where('name', 'like', "%{$q}%");
-                  });
-            });
+            $normalizedQ = preg_replace('/\b(order|ord|dsp)\s*[-#:]?\s*(\d+)/i', '$1#$2', trim((string) $q));
+            $tokens = array_values(array_filter(preg_split('/\s+/', (string) $normalizedQ)));
+            foreach ($tokens as $tok) {
+                $cleanTok = ltrim($tok, '#');
+                $digits = preg_match('/^(?:dsp|ord|order)?[-#]*(\d+)$/i', $tok, $m) ? $m[1] : null;
+                $query->where(function($sub) use ($cleanTok, $digits) {
+                    $like = '%' . $cleanTok . '%';
+                    $sub->whereHas('company', function($qc) use ($like) {
+                        $qc->where('name', 'like', $like);
+                    })->orWhere('id', 'like', $like)
+                      ->orWhere('notes', 'like', $like)
+                      ->orWhereHas('creator', function($qu) use ($like) {
+                          $qu->where('name', 'like', $like);
+                      })
+                      ->orWhereHas('transporter', function($qt) use ($like) {
+                          $qt->where('name', 'like', $like);
+                      })
+                      ->orWhereHas('items', function($qi) use ($like) {
+                          $qi->where('grade', 'like', $like)
+                             ->orWhereHas('product', function($qp) use ($like) {
+                                 $qp->where('name', 'like', $like);
+                             });
+                      })
+                      ->orWhereHas('dispatchLogs', function($qdl) use ($like, $digits) {
+                          $qdl->where('id', 'like', $like)
+                              ->orWhere('lr_no', 'like', $like)
+                              ->orWhere('driver_no', 'like', $like)
+                              ->orWhere('vehicle_no', 'like', $like);
+                          if ($digits !== null) {
+                              $qdl->orWhere('id', (int) $digits);
+                          }
+                      });
+                    if ($digits !== null) {
+                        $sub->orWhere('id', (int) $digits);
+                    }
+                });
+            }
         }
         $companyId = $request->company_id;
         if ($companyId) {

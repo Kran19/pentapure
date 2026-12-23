@@ -1154,4 +1154,123 @@ class DispatchTest extends TestCase
         $this->assertStringContainsString('PARTIAL DISPATCH', $reportHtml);
         $this->assertStringContainsString('NOT DISPATCHED', $reportHtml);
     }
+
+    public function test_dispatch_history_smart_search_supports_multi_token_dsp_id_lr_no_and_vehicle_search(): void
+    {
+        $salesUser = User::create([
+            'name'     => 'Kiran Sales',
+            'email'    => 'kiransales@example.com',
+            'password' => 'password123',
+            'role'     => 'SALES',
+            'status'   => 'ACTIVE',
+        ]);
+        $companyA = Company::create(['name' => 'Jalaram Gruh Udyog']);
+        $companyB = Company::create(['name' => 'Vasant Masala Co']);
+        $prodA = Product::create(['name' => 'Tomato Powder SD', 'type' => 'FINISHED', 'unit' => 'kg', 'is_active' => true]);
+        $prodB = Product::create(['name' => 'Turmeric Pure', 'type' => 'FINISHED', 'unit' => 'kg', 'is_active' => true]);
+
+        $orderA = Order::create([
+            'created_by'      => $salesUser->id,
+            'company_id'      => $companyA->id,
+            'transporter_id'  => $this->transporter->id,
+            'total'           => 10000,
+            'status'          => 'CLOSED',
+            'dispatch_status' => 'DONE',
+        ]);
+        $itemA = OrderItem::create([
+            'order_id'       => $orderA->id,
+            'product_id'     => $prodA->id,
+            'grade'          => 'GOLD',
+            'quantity'       => 100,
+            'dispatched_qty' => 100,
+            'price'          => 100,
+        ]);
+        $logA = DispatchLog::create([
+            'order_id'       => $orderA->id,
+            'user_id'        => $this->dispatchUser->id,
+            'transporter_id' => $this->transporter->id,
+            'lr_no'          => 'LRSMART99',
+            'vehicle_no'     => 'GJ05XY9090',
+        ]);
+        \App\Models\DispatchLogItem::create([
+            'dispatch_log_id' => $logA->id,
+            'order_item_id'   => $itemA->id,
+            'quantity'        => 100,
+        ]);
+
+        $orderB = Order::create([
+            'created_by'      => $salesUser->id,
+            'company_id'      => $companyB->id,
+            'transporter_id'  => $this->transporter->id,
+            'total'           => 8000,
+            'status'          => 'OPEN',
+            'dispatch_status' => 'PARTIAL',
+        ]);
+        $itemB = OrderItem::create([
+            'order_id'       => $orderB->id,
+            'product_id'     => $prodB->id,
+            'grade'          => 'NONE',
+            'quantity'       => 100,
+            'dispatched_qty' => 50,
+            'price'          => 80,
+        ]);
+        $logB = DispatchLog::create([
+            'order_id'       => $orderB->id,
+            'user_id'        => $this->dispatchUser->id,
+            'transporter_id' => $this->transporter->id,
+            'lr_no'          => 'LROTHER11',
+            'vehicle_no'     => 'MH12AB1111',
+        ]);
+        \App\Models\DispatchLogItem::create([
+            'dispatch_log_id' => $logB->id,
+            'order_item_id'   => $itemB->id,
+            'quantity'        => 50,
+        ]);
+
+        $session = ['auth_user' => [
+            'id'   => $this->dispatchUser->id,
+            'name' => $this->dispatchUser->name,
+            'role' => 'DISPATCH',
+        ]];
+
+        // 1. Page renders Smart Search controls & Select2 Company filter
+        $page = $this->withSession($session)->get('/dispatch/history');
+        $page->assertStatus(200);
+        $page->assertSee('history-smart-search');
+        $page->assertSee('Smart Search');
+        $page->assertSee('initHistoryCompanySelect2');
+        $page->assertSee('LRSMART99');
+        $page->assertSee('GJ05XY9090');
+
+        // 2. Smart search by "DSP #<id>" narrows cleanly to exact card
+        $byDsp = $this->withSession($session)->get('/dispatch/history?q=' . urlencode("DSP #{$logA->id}"));
+        $byDsp->assertStatus(200);
+        $byDsp->assertSee("Order #{$orderA->id}");
+        $byDsp->assertSee("DSP #{$logA->id}");
+        $byDsp->assertDontSee("Order #{$orderB->id}");
+        $byDsp->assertDontSee("DSP #{$logB->id}");
+
+        // 3. Multi-token cross-field search ("jalaram tomato gold") matches accurately
+        $byTokens = $this->withSession($session)->get('/dispatch/history?q=' . urlencode('jalaram tomato gold'));
+        $byTokens->assertStatus(200);
+        $byTokens->assertSee("Order #{$orderA->id}");
+        $byTokens->assertDontSee("Order #{$orderB->id}");
+        $byTokens->assertDontSee("DSP #{$logB->id}");
+
+        // 4. Search by LR number or Vehicle number finds the matching dispatch
+        $byLr = $this->withSession($session)->get('/dispatch/history?q=LRSMART99');
+        $byLr->assertStatus(200);
+        $byLr->assertSee("Order #{$orderA->id}");
+        $byLr->assertDontSee("Order #{$orderB->id}");
+
+        $byVeh = $this->withSession($session)->get('/dispatch/history?q=GJ05XY9090');
+        $byVeh->assertStatus(200);
+        $byVeh->assertSee("Order #{$orderA->id}");
+        $byVeh->assertDontSee("Order #{$orderB->id}");
+
+        // 5. PDF export with Smart Search multi-token / DSP query succeeds cleanly
+        $pdfRes = $this->withSession($session)->get('/dispatch/history/pdf?range=all&q=' . urlencode("DSP #{$logA->id}"));
+        $pdfRes->assertStatus(200);
+        $pdfRes->assertHeader('Content-Type', 'application/pdf');
+    }
 }
