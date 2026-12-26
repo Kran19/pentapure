@@ -494,6 +494,9 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
     justify-content: center;
   }
 }
+.dispatch-history-card {
+  border: 1.5px solid #000000 !important;
+}
 </style>
 @php
   $missingLrCount = collect($pageData['dispatchLogs'] ?? [])->filter(fn($row) => empty($row['hasPhysicalLr']) && !empty($row['hasRecordLr']))->count();
@@ -662,7 +665,7 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
         $statusBadge = '<span class="badge badge-pending" style="font-size:0.65rem; background:#ef4444; color:#ffffff !important; padding:3px 8px; border-radius:4px; font-weight:700;">PENDING</span>';
       }
     @endphp
-    <div class="card dispatch-history-card" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1px solid var(--border-soft, #e5e7eb); background:#ffffff; box-shadow:0 1px 3px rgba(0,0,0,0.04); transition:all 0.2s ease;">
+    <div class="card dispatch-history-card" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1.5px solid #000000; background:#ffffff; box-shadow:0 1px 3px rgba(0,0,0,0.04); transition:all 0.2s ease;">
       <!-- Clickable Header Row -->
       <div onclick="toggleHistoryAccordion('disp-acc-{{ $d['id'] }}', this)" class="disp-card-header" style="cursor:pointer; padding:1.1rem; display:flex; justify-content:space-between; align-items:center; user-select:none; background:#ffffff;">
         <div class="disp-card-header-main" style="display:flex; align-items:center; flex:1; padding-right:15px;">

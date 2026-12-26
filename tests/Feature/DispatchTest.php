@@ -1241,6 +1241,11 @@ class DispatchTest extends TestCase
         $page->assertSee('initHistoryCompanySelect2');
         $page->assertSee('LRSMART99');
         $page->assertSee('GJ05XY9090');
+        $page->assertSee('border: 1.5px solid #000000 !important;', false);
+        $this->assertGreaterThanOrEqual(
+            2,
+            substr_count($page->getContent(), 'class="card dispatch-history-card" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1.5px solid #000000;')
+        );
 
         // 2. Smart search by "DSP #<id>" narrows cleanly to exact card
         $byDsp = $this->withSession($session)->get('/dispatch/history?q=' . urlencode("DSP #{$logA->id}"));
