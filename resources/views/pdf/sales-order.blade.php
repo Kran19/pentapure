@@ -57,8 +57,8 @@
         .lr-empty { padding-top: 30px; color: #667085; font-style: italic; }
         
         /* Remarks Section */
-        .remarks-header { background: #fee2e2; color: #dc2626; padding: 5px 8px; font-weight: bold; font-size: 10px; border-radius: 4px 4px 0 0; text-transform: uppercase; border: 1px solid #fecaca; }
-        .remarks-box { border: 1px solid #fecaca; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: 45px; color: #dc2626; font-weight: bold; font-size: 10.5px; background: #fef2f2; line-height: 1.45; }
+        .remarks-header { background: #fee2e2; color: #000000; padding: 5px 8px; font-weight: bold; font-size: 10px; border-radius: 4px 4px 0 0; text-transform: uppercase; border: 1px solid #fecaca; }
+        .remarks-box { border: 1px solid #fecaca; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: 45px; color: #dc2626; font-weight: bold; font-size: 10.5px; background: #ffffff; line-height: 1.45; }
         .remarks-box-empty { border: 1px solid #d0d5dd; border-top: none; border-radius: 0 0 4px 4px; padding: 8px 10px; min-height: 36px; color: #667085; font-size: 10px; background: #f9fafb; line-height: 1.4; }
         
         /* Footer signatures */
@@ -277,7 +277,7 @@
 
 
         <!-- Remarks -->
-        <div class="remarks-header">💬 Remarks / Special Instructions</div>
+        <div class="remarks-header">Remarks / Special Instructions</div>
         @if(!empty(trim((string)($remarks ?? ''))))
           <div class="remarks-box">
             {!! nl2br(e($remarks)) !!}

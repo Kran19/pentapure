@@ -197,8 +197,10 @@ class SalesNoteHighlightTest extends TestCase
         ];
         $salesOrderHtml = view('pdf.sales-order', $salesOrderData)->render();
         $this->assertStringContainsString($noteText, $salesOrderHtml);
-        $this->assertStringContainsString('background: #fef2f2', $salesOrderHtml);
+        $this->assertStringContainsString('color: #000000', $salesOrderHtml);
+        $this->assertStringContainsString('background: #ffffff', $salesOrderHtml);
         $this->assertStringContainsString('color: #dc2626; font-weight: bold', $salesOrderHtml);
+        $this->assertStringNotContainsString('💬', $salesOrderHtml);
         $this->withSession($salesSession)->get("/sales/order/pdf/{$closedOrder->id}")
             ->assertStatus(200)
             ->assertHeader('Content-Type', 'application/pdf');
