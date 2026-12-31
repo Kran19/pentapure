@@ -1,0 +1,238 @@
+@php
+  $nameColHeader = $nameColHeader ?? 'Document Name';
+  $issuerColHeader = $issuerColHeader ?? 'Purchase From';
+  $issuerDetailLabel = $issuerDetailLabel ?? $issuerColHeader;
+  $sectionCategoryId = $sectionCategoryId ?? null;
+  $emptyLabel = $emptyLabel ?? 'documents';
+  $isInsuranceSection = !empty($isInsuranceSection);
+@endphp
+
+@if($documents->isEmpty())
+  <div class="vm-empty-state">
+    <div class="vm-empty-icon">{{ $isInsuranceSection ? '🛡️' : '📄' }}</div>
+    <div class="vm-empty-title">No {{ $emptyLabel }} found</div>
+    <div class="vm-empty-desc">
+      @if(request()->filled('search') || request()->filled('status'))
+        No {{ $emptyLabel }} match the active search or status filter.
+      @else
+        No records have been added to this section yet.
+      @endif
+    </div>
+  </div>
+@else
+  <div class="vm-table-wrap">
+    <table class="vm-table no-filter" data-filterable="false">
+      <thead>
+        <tr>
+          <th style="width:94px;">Trn Date</th>
+          <th>{{ $nameColHeader }}</th>
+          <th style="width:20%;">{{ $issuerColHeader }}</th>
+          <th style="width:175px;">Issue &amp; Expiry</th>
+          <th style="width:120px;">Status</th>
+          <th style="width:122px; min-width:122px; text-align:right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach($documents as $doc)
+          @php
+            $statusKey = $doc->computed_status;
+            $isExpired = $statusKey === 'EXPIRED';
+            $isExpiring = $statusKey === 'EXPIRING_SOON';
+            $isStopped = $doc->is_stopped;
+            $isIns = $doc->is_insurance;
+            $ver = max(1, (int) ($doc->current_version ?: 1));
+            $txDateStr = $doc->transaction_date?->format('d M Y') ?? $doc->created_at?->timezone('Asia/Kolkata')->format('d M Y');
+            $isImg = $doc->file_mime && str_starts_with($doc->file_mime, 'image/');
+            $days = $doc->days_remaining;
+            $countdownText = null;
+            if (!$isStopped && !$doc->is_lifetime && $days !== null) {
+                if ($days < 0) {
+                    $countdownText = abs($days) === 1 ? 'Expired 1d ago' : 'Expired ' . abs($days) . 'd ago';
+                } elseif ($days === 0) {
+                    $countdownText = 'Expires today';
+                } elseif ($days <= \App\Models\VaultDocument::EXPIRING_SOON_DAYS) {
+                    $countdownText = $days === 1 ? '1 day left' : "{$days} days left";
+                }
+            }
+
+            $rowClass = $isExpired
+                ? 'vm-row-expired'
+                : ($isExpiring ? 'vm-row-expiring' : ($isStopped ? 'vm-row-stopped' : ''));
+
+            $badgeClass = match ($statusKey) {
+                'EXPIRED' => 'vm-badge-expired-solid',
+                'EXPIRING_SOON' => 'cv-badge-expiring',
+                'STOPPED' => 'cv-badge-stopped',
+                'PERMANENT' => 'cv-badge-permanent',
+                default => 'cv-badge-active',
+            };
+          @endphp
+
+          <tr class="vm-doc-row {{ $rowClass }}">
+            <td class="vm-td-trn" data-label="Trn Date">
+              <span class="vm-mobile-lbl">Trn Date</span>
+              <span class="vm-trn-val {{ $isExpired ? 'is-expired-sub' : '' }}">{{ $txDateStr }}</span>
+            </td>
+
+            <td class="vm-td-name" data-label="{{ $nameColHeader }}">
+              <div class="vm-doc-title-cell">
+                <span class="vm-doc-icon {{ $isExpired ? 'is-expired-icon' : ($isImg ? 'is-img-icon' : 'is-pdf-icon') }}" title="{{ $isImg ? 'Image' : 'PDF Document' }}">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                </span>
+                <div class="vm-doc-title-meta">
+                  <div class="vm-doc-title-line">
+                    <button type="button" class="vm-doc-title-btn {{ $isExpired ? 'is-expired-title' : '' }}" onclick="cvToggleDocRow({{ $doc->id }}, document.getElementById('cv-chev-{{ $doc->id }}'))">
+                      {{ $doc->title }}
+                    </button>
+                    <span class="cv-badge-ver">v{{ $ver }}</span>
+                  </div>
+                  @if(!empty($doc->document_number))
+                    <div class="vm-doc-ref {{ $isExpired ? 'is-expired-sub' : '' }}">
+                      Ref: {{ $doc->document_number }}
+                    </div>
+                  @endif
+                </div>
+              </div>
+            </td>
+
+            <td class="vm-td-issuer" data-label="{{ $issuerColHeader }}">
+              <span class="vm-mobile-lbl">{{ $issuerColHeader }}</span>
+              <span class="vm-issuer-val {{ $isExpired ? 'is-expired-sub' : '' }}">{{ $doc->issuer_display }}</span>
+            </td>
+
+            <td class="vm-td-dates" data-label="Issue &amp; Expiry">
+              <span class="vm-mobile-lbl">Issue &amp; Expiry</span>
+              <div class="vm-date-stack">
+                <div class="vm-date-issued {{ $isExpired ? 'is-expired-sub' : '' }}">
+                  Issued: {{ $doc->issue_date?->format('d M Y') ?? '—' }}
+                </div>
+                @if($isStopped)
+                  <div class="vm-date-muted">
+                    Stopped{{ $doc->stopped_at ? ' ' . $doc->stopped_at->timezone('Asia/Kolkata')->format('d M Y') : '' }}
+                  </div>
+                @elseif($doc->is_lifetime)
+                  <div class="vm-date-perm">No Expiry (Permanent)</div>
+                @else
+                  <div class="vm-date-expiry {{ $isExpired ? 'is-exp' : ($isExpiring ? 'is-warn' : '') }}">
+                    Expires: {{ $doc->expiry_date?->format('d M Y') ?? '—' }}
+                  </div>
+                  @if($countdownText)
+                    <div class="vm-countdown-wrap">
+                      <span class="vm-countdown-pill {{ $isExpired ? 'is-exp' : 'is-warn' }}">{{ $countdownText }}</span>
+                    </div>
+                  @endif
+                @endif
+              </div>
+            </td>
+
+            <td class="vm-td-status" data-label="Status">
+              <span class="cv-badge {{ $badgeClass }}">{{ $doc->computed_status_label }}</span>
+            </td>
+
+            <td class="vm-td-actions" data-label="Actions">
+              <div class="vm-action-group">
+                <button type="button" class="vm-icon-btn" onclick="cvOpenPreviewModal({{ $doc->id }})" title="Preview Document" aria-label="Preview {{ $doc->title }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+                @if($doc->file_path)
+                  <a href="{{ url($vaultBasePath . '/document/' . $doc->id . '/file?download=1') }}" class="vm-icon-btn" title="Download Current Version" aria-label="Download {{ $doc->title }}">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  </a>
+                @endif
+                <button type="button" id="cv-chev-{{ $doc->id }}" class="vm-icon-btn chevron" onclick="cvToggleDocRow({{ $doc->id }}, this)" title="Expand Details &amp; Version History" aria-label="Expand {{ $doc->title }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+
+          {{-- EXPANDABLE DETAILS & FULL VERSION HISTORY (VIEW-ONLY) --}}
+          <tr id="cv-expand-{{ $doc->id }}" class="cv-expand-row">
+            <td colspan="6" class="vm-expand-td">
+              <div class="vm-nested-box {{ $isExpired ? 'vm-nested-expired' : '' }}">
+                <div class="vm-nested-meta">
+                  <div class="vm-meta-cols">
+                    <div>
+                      <div class="vm-meta-lbl">{{ $issuerDetailLabel }}</div>
+                      <div class="vm-meta-val">{{ $doc->issuer_display }}</div>
+                    </div>
+                    <div>
+                      <div class="vm-meta-lbl">Payment Mode</div>
+                      <div class="vm-meta-val">{{ $doc->payment_mode ?: 'N/A (No Payment)' }}</div>
+                    </div>
+                    <div>
+                      <div class="vm-meta-lbl">Remark / Notes</div>
+                      <div class="vm-meta-val vm-meta-notes">{{ $doc->notes ?: '—' }}</div>
+                    </div>
+                  </div>
+                </div>
+
+                @if($isStopped)
+                  <div class="vm-stopped-banner">
+                    <span class="cv-badge cv-badge-stopped">Stopped</span>
+                    <span>
+                      Discontinued{{ $doc->stopped_at ? ' on ' . $doc->stopped_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') : '' }}{{ $doc->stoppedByUser ? ' by ' . $doc->stoppedByUser->name : '' }}.
+                      @if($doc->stopped_reason)
+                        <strong>Reason: {{ $doc->stopped_reason }}</strong>
+                      @endif
+                    </span>
+                  </div>
+                @endif
+
+                <div class="vm-versions-list">
+                  <div class="vm-versions-heading">All Versions (History)</div>
+                  @forelse($doc->versions as $v)
+                    @php
+                      $vStatusText = $v->is_current
+                          ? ($v->version_number > 1 && $v->is_lifetime ? 'Updated' : $doc->computed_status_label)
+                          : ($v->version_status === 'RENEWED' ? 'Expired / Renewed' : 'Archived');
+                      $vBadgeCls = match (true) {
+                          $v->is_current && $statusKey === 'STOPPED' => 'cv-badge-stopped',
+                          $v->is_current && $statusKey === 'ACTIVE' => 'cv-badge-active',
+                          $v->is_current && $statusKey === 'EXPIRING_SOON' => 'cv-badge-expiring',
+                          $v->is_current && $statusKey === 'EXPIRED' => 'vm-badge-expired-solid',
+                          $v->version_status === 'RENEWED' => 'cv-badge-expired',
+                          default => 'cv-badge-permanent',
+                      };
+                      $vDateSpan = $v->is_lifetime
+                          ? 'Issued ' . ($v->issue_date?->format('d M Y') ?? '—')
+                          : ($v->issue_date?->format('d M Y') ?? '—') . ' – ' . ($v->expiry_date?->format('d M Y') ?? '—');
+                    @endphp
+                    <div class="vm-version-line">
+                      <div class="vm-version-info">
+                        <strong>v{{ $v->version_number }}</strong>
+                        <span>&bull;</span>
+                        <span>{{ $v->file_original_name ?: $v->document_name }}</span>
+                        <span class="vm-ver-dates">({{ $vDateSpan }})</span>
+                        <span class="cv-badge {{ $vBadgeCls }}">{{ $vStatusText }}</span>
+                      </div>
+                      <div class="vm-version-links">
+                        @if($v->file_path)
+                          <button type="button" class="vm-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }})">View</button>
+                          <a href="{{ url($vaultBasePath . '/version/' . $v->id . '/file?download=1') }}" class="vm-inline-link">Download</a>
+                        @else
+                          <span class="vm-ver-nofile">No file attached</span>
+                        @endif
+                      </div>
+                    </div>
+                  @empty
+                    <div class="vm-version-line">
+                      <span>v{{ $ver }} &bull; {{ $doc->title }}</span>
+                    </div>
+                  @endforelse
+                </div>
+              </div>
+            </td>
+          </tr>
+        @endforeach
+      </tbody>
+    </table>
+  </div>
+
+  @if($documents->total() > 0 && $documents->hasPages())
+    <div class="vm-table-footer">
+      <span>Showing {{ $documents->firstItem() }}–{{ $documents->lastItem() }} of {{ $documents->total() }}</span>
+      <div>{{ $documents->links() }}</div>
+    </div>
+  @endif
+@endif

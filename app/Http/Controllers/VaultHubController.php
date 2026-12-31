@@ -114,6 +114,239 @@ class VaultHubController extends Controller
     }
 
     /**
+     * ADMIN 1-PAGE VAULT MANAGEMENT (All Vault Sections + Red Expired Highlighting Inside Admin Layout)
+     */
+    public function adminManagement(Request $request)
+    {
+        $this->notificationService->syncExpiryMilestones();
+
+        $user = $this->authUser();
+        $isAdmin = strtoupper((string) ($user['role'] ?? '')) === 'ADMIN';
+        $rawPerms = is_array($user['permissions'] ?? null) ? $user['permissions'] : [];
+        $perms = array_map(fn ($p) => strtolower((string) $p), $rawPerms);
+        $hasGranular = false;
+        foreach ($perms as $p) {
+            if (str_starts_with($p, 'view_') || str_starts_with($p, 'edit_')) {
+                $hasGranular = true;
+                break;
+            }
+        }
+        $hasEditKey = function (array $keys) use ($isAdmin, $perms, $hasGranular): bool {
+            if ($isAdmin || in_array('can_manage', $perms, true)) {
+                return true;
+            }
+            foreach ($keys as $k) {
+                if (
+                    in_array('edit_' . $k, $perms, true)
+                    || in_array('edit_module_' . $k, $perms, true)
+                    || (!$hasGranular && (in_array($k, $perms, true) || in_array('module_' . $k, $perms, true)))
+                ) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        $hasViewKey = function (array $keys) use ($hasEditKey, $perms): bool {
+            if ($hasEditKey($keys)) {
+                return true;
+            }
+            foreach ($keys as $k) {
+                if (
+                    in_array('view_' . $k, $perms, true)
+                    || in_array('view_module_' . $k, $perms, true)
+                    || in_array('module_' . $k, $perms, true)
+                    || in_array($k, $perms, true)
+                ) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        $fullVaultKeys = ['vault_hub_home', 'vault_hub_documents', 'admin_company_vault'];
+        // Admin 1-page Vault Management is strictly View-Only (monitoring, preview & download only — no edit/upload/renew/stop/delete)
+        $sectionPerms = [
+            'insurance'     => [
+                'view' => $hasViewKey(array_merge(['vault_hub_insurance'], $fullVaultKeys)),
+                'edit' => false,
+            ],
+            'certificates'  => [
+                'view' => $hasViewKey(array_merge(['vault_hub_certificates'], $fullVaultKeys)),
+                'edit' => false,
+            ],
+            'other'         => [
+                'view' => $hasViewKey(array_merge(['vault_hub_other_documents'], $fullVaultKeys)),
+                'edit' => false,
+            ],
+            'notifications' => [
+                'view' => $hasViewKey(array_merge(['vault_hub_notifications', 'vault_hub_reminders'], $fullVaultKeys)),
+                'edit' => false,
+            ],
+            'activity'      => [
+                'view' => $hasViewKey(array_merge(['vault_hub_activity_log'], $fullVaultKeys)),
+                'edit' => false,
+            ],
+        ];
+
+        $allowedSlugs = [];
+        if ($sectionPerms['insurance']['view']) {
+            $allowedSlugs[] = VaultDocument::VAULT_INSURANCE;
+        }
+        if ($sectionPerms['certificates']['view']) {
+            $allowedSlugs[] = VaultDocument::VAULT_CERTIFICATES;
+        }
+        if ($sectionPerms['other']['view']) {
+            $allowedSlugs[] = VaultDocument::VAULT_OTHER;
+        }
+
+        $scopeAllowed = function (Builder $q) use ($allowedSlugs): Builder {
+            if (empty($allowedSlugs)) {
+                return $q->whereRaw('1 = 0');
+            }
+            return $q->whereHas('category', fn ($cq) => $cq->whereIn('slug', $allowedSlugs));
+        };
+
+        $basePath = $this->resolveBasePath($request);
+        $seg1 = (string) ($request->segment(1) === 'public' ? $request->segment(2) : $request->segment(1));
+        if ($seg1 === '') {
+            $seg1 = strtolower((string) ($user['login_slug'] ?? 'admin'));
+        }
+        $managementUrl = '/' . $seg1 . '/vault-management';
+
+        $search = trim((string) $request->query('search', ''));
+        $statusFilter = trim((string) $request->query('status', ''));
+        $categories = $this->canonicalCategories()
+            ->filter(fn ($c) => in_array($c->slug, $allowedSlugs, true))
+            ->values();
+        $catBySlug = $categories->keyBy('slug');
+
+        // Live database KPIs across permitted vaults
+        $kpis = [
+            'totalDocuments'     => $scopeAllowed(VaultDocument::notArchived())->count(),
+            'expiredDocuments'   => $scopeAllowed(VaultDocument::expired())->count(),
+            'expiringIn15Days'   => $scopeAllowed(VaultDocument::expiringInDays(VaultDocument::EXPIRING_SOON_DAYS))->count(),
+            'activeDocuments'    => $scopeAllowed(VaultDocument::validOnly())->count(),
+            'permanentDocuments' => $scopeAllowed(VaultDocument::lifetimeOnly())->count(),
+            'stoppedDocuments'   => $scopeAllowed(VaultDocument::stoppedOnly())->count(),
+            'uploadedThisMonth'  => $scopeAllowed(VaultDocument::uploadedThisMonth())->count(),
+        ];
+
+        // Urgent Expired + Expiring Soon (<= 15 days), Expired sorted first
+        $todayStr = VaultDocument::todayIst()->toDateString();
+        $remQuery = $scopeAllowed(
+            VaultDocument::with(['category', 'versions.uploader'])
+                ->needsAttention(VaultDocument::EXPIRING_SOON_DAYS)
+        );
+        if ($search !== '') {
+            $this->applySearchFilter($remQuery, $search);
+        }
+        $urgentDocuments = in_array(strtolower($statusFilter), ['permanent', 'lifetime', 'active', 'valid', 'stopped'], true)
+            ? collect()
+            : $remQuery
+                ->orderByRaw("CASE WHEN expiry_date < ? THEN 0 ELSE 1 END ASC", [$todayStr])
+                ->orderBy('expiry_date', 'asc')
+                ->limit(25)
+                ->get();
+
+        // Build each dedicated vault section with Expired rows prioritized at the top
+        $buildSection = function (string $slug, string $pageParam, bool $allowed) use ($search, $statusFilter, $todayStr) {
+            if (!$allowed) {
+                return null;
+            }
+            $baseQuery = VaultDocument::with(['category', 'versions.uploader', 'creator', 'stoppedByUser'])
+                ->inVault($slug)
+                ->notArchived();
+
+            if ($statusFilter !== '') {
+                $this->applyStatusFilter($baseQuery, $statusFilter);
+            }
+            $this->applySearchFilter($baseQuery, $search);
+
+            $docs = $baseQuery
+                ->orderByRaw("CASE
+                    WHEN status = 'STOPPED' THEN 4
+                    WHEN is_lifetime = 1 OR expiry_date IS NULL THEN 3
+                    WHEN expiry_date < ? THEN 0
+                    WHEN expiry_date <= ? THEN 1
+                    ELSE 2
+                END ASC", [$todayStr, VaultDocument::todayIst()->addDays(VaultDocument::EXPIRING_SOON_DAYS)->toDateString()])
+                ->orderBy('expiry_date', 'asc')
+                ->orderByDesc('updated_at')
+                ->paginate(15, ['*'], $pageParam)
+                ->withQueryString();
+
+            return [
+                'documents'     => $docs,
+                'totalAll'      => VaultDocument::inVault($slug)->notArchived()->count(),
+                'expiredCount'  => VaultDocument::inVault($slug)->expired()->count(),
+                'expiringCount' => VaultDocument::inVault($slug)->expiringInDays(VaultDocument::EXPIRING_SOON_DAYS)->count(),
+            ];
+        };
+
+        $insuranceSection    = $buildSection(VaultDocument::VAULT_INSURANCE, 'ins_page', $sectionPerms['insurance']['view']);
+        $certificatesSection = $buildSection(VaultDocument::VAULT_CERTIFICATES, 'cert_page', $sectionPerms['certificates']['view']);
+        $otherSection        = $buildSection(VaultDocument::VAULT_OTHER, 'other_page', $sectionPerms['other']['view']);
+
+        $recentNotifications = $sectionPerms['notifications']['view']
+            ? VaultNotification::with(['document.category'])
+                ->when($search !== '', function (Builder $q) use ($search) {
+                    $like = '%' . $search . '%';
+                    $q->where(function (Builder $sub) use ($like) {
+                        $sub->where('title', 'like', $like)
+                            ->orWhere('message', 'like', $like)
+                            ->orWhereHas('document', fn ($dq) => $dq->where('title', 'like', $like));
+                    });
+                })
+                ->orderBy('is_read', 'asc')
+                ->orderByDesc('created_at')
+                ->limit(15)
+                ->get()
+            : collect();
+
+        $recentActivities = $sectionPerms['activity']['view']
+            ? VaultActivityLog::with(['user', 'document.category'])
+                ->when($search !== '', function (Builder $q) use ($search) {
+                    $like = '%' . $search . '%';
+                    $q->where(function (Builder $sub) use ($like) {
+                        $sub->where('document_name', 'like', $like)
+                            ->orWhere('category_name', 'like', $like)
+                            ->orWhere('description', 'like', $like)
+                            ->orWhere('user_name', 'like', $like);
+                    });
+                })
+                ->orderByDesc('created_at')
+                ->limit(15)
+                ->get()
+            : collect();
+
+        $unreadNotifCount = $sectionPerms['notifications']['view']
+            ? VaultNotification::where('is_read', false)->count()
+            : 0;
+
+        return view('admin.vault_management', [
+            'vaultBasePath'        => $basePath,
+            'managementUrl'        => $managementUrl,
+            'categories'           => $categories,
+            'catBySlug'            => $catBySlug,
+            'sectionPerms'         => $sectionPerms,
+            'canUploadAny'         => false,
+            'isReadOnly'           => true,
+            'kpis'                 => $kpis,
+            'urgentDocuments'      => $urgentDocuments,
+            'insuranceSection'     => $insuranceSection,
+            'certificatesSection'  => $certificatesSection,
+            'otherSection'         => $otherSection,
+            'recentNotifications'  => $recentNotifications,
+            'recentActivities'     => $recentActivities,
+            'unreadNotifCount'     => $unreadNotifCount,
+            'filters'              => [
+                'search' => $search,
+                'status' => $statusFilter,
+            ],
+        ]);
+    }
+
+    /**
      * PAGE 1 — DASHBOARD
      */
     public function home(Request $request)

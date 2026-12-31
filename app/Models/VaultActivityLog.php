@@ -61,6 +61,14 @@ class VaultActivityLog extends Model
         return $this->belongsTo(VaultCategory::class, 'vault_category_id');
     }
 
+    public function getActivityLabelAttribute(): string
+    {
+        $labels = self::labels();
+        $type = (string) ($this->activity_type ?? '');
+
+        return $labels[$type] ?? ucwords(strtolower(str_replace('_', ' ', $type)));
+    }
+
     public static function labels(): array
     {
         return [

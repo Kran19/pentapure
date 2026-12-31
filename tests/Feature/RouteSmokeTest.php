@@ -40,6 +40,7 @@ class RouteSmokeTest extends TestCase
             '/admin/categories',
             '/admin/dispatch-activity',
             '/admin/cashier-overview',
+            '/admin/vault-management',
         ];
 
         foreach ($routes as $uri) {

@@ -524,8 +524,9 @@ foreach ($adminSlugs as $slug) {
     Route::get('/cashier-overview',   'cashierOverview')->name($slug.'.cashier_overview');
     Route::match(['get', 'post'], '/cashier-overview/pdf', 'overviewPdf')->name($slug.'.cashier_overview.pdf');
 
-    // ── BUILT-IN COMPANY VAULT (6-Page Document Portal) ────────────────────
-    Route::get('/company-vault',                         fn () => redirect("/{$slug}/vault-hub/home"))->name($slug.'.company_vault');
+    // ── BUILT-IN COMPANY VAULT (Admin 1-Page Vault Management + 6-Page Portal) ──
+    Route::get('/vault-management',                      [VaultHubController::class, 'adminManagement'])->name($slug.'.vault_management');
+    Route::get('/company-vault',                         fn () => redirect("/{$slug}/vault-management"))->name($slug.'.company_vault');
     Route::get('/vault-hub',                             fn () => redirect("/{$slug}/vault-hub/home"));
     Route::get('/vault-hub/home',                        [VaultHubController::class, 'home'])->name($slug.'.vault_hub.home');
     Route::get('/vault-hub/dashboard',                   [VaultHubController::class, 'home'])->name($slug.'.vault_hub.dashboard');

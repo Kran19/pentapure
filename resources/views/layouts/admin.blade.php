@@ -477,12 +477,21 @@
             </div>
             @endif
 
-            {{-- Company Vault Panel Group (Exact 6 Pages) --}}
+            {{-- Company Vault Panel Group --}}
             @if($hasVaultHubPanel)
             <div class="sidebar-panel-group">
               <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted); padding:0.6rem 0.8rem 0.2rem; margin-top:0.4rem; display:flex; align-items:center; gap:6px; border-top:1px solid var(--glass-border);">
                 <span>Company Vault</span>
               </div>
+
+              <a href="{{ url($activeSlug . '/vault-management') }}" class="nav-item {{ $seg=='vault-management' ? 'active' : '' }}">
+                <span>Vault Management</span>
+                @if(($sidebarVaultAttentionCount ?? 0) > 0)
+                  <span class="sidebar-badge badge-danger" title="{{ $sidebarVaultAttentionCount }} expired or expiring vault document(s)">{{ $sidebarVaultAttentionCount }}</span>
+                @elseif(($vaultUnreadNotifCount ?? 0) > 0)
+                  <span class="sidebar-badge badge-danger" title="{{ $vaultUnreadNotifCount }} unread vault notification(s)">{{ $vaultUnreadNotifCount }}</span>
+                @endif
+              </a>
 
               @if($can('vault_hub_home') || $can('admin_company_vault'))
               <a href="{{ url($activeSlug . '/vault-hub/home') }}" class="nav-item {{ $activeSeg2=='vault-hub' && ($activeSeg3=='home' || $activeSeg3=='dashboard' || $activeSeg3=='') ? 'active' : '' }}">
@@ -763,56 +772,16 @@
             </a>
             @endif
 
-            <!-- Company Vault Accordion for Admin (Exact 6 Pages) -->
+            <!-- Vault Management (1-Page All-in-One Vault Overview for Admin) -->
             @if($can('vault_hub_home') || $can('vault_hub_certificates') || $can('vault_hub_insurance') || $can('vault_hub_other_documents') || $can('vault_hub_notifications') || $can('vault_hub_activity_log') || $can('admin_company_vault'))
-            <div>
-              <div class="nav-item" id="vault-toggle" onclick="toggleVaultMenu()"
-                style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
-                <span>Company Vault</span>
-                <div style="display:flex; align-items:center; gap:6px;">
-                  @if(($vaultUnreadNotifCount ?? 0) > 0)
-                    <span class="sidebar-badge badge-danger" title="{{ $vaultUnreadNotifCount }} unread vault notification(s)">{{ $vaultUnreadNotifCount }}</span>
-                  @endif
-                  <svg id="vault-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    style="transition:transform 0.3s;"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                </div>
-              </div>
-              <div id="vault-submenu" style="display:none; padding-left:1rem; border-left:2px solid var(--primary);">
-                @if($can('vault_hub_home') || $can('admin_company_vault'))
-                <a href="{{ url($activeSlug . '/vault-hub/home') }}" class="nav-item {{ $activeSeg2=='vault-hub' && ($activeSeg3=='home' || $activeSeg3=='dashboard' || $activeSeg3=='') ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
-                  Dashboard
-                </a>
-                @endif
-                @if($can('vault_hub_certificates') || $can('vault_hub_documents') || $can('admin_company_vault'))
-                <a href="{{ url($activeSlug . '/vault-hub/certificates') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='certificates' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
-                  Certificates &amp; Licenses
-                </a>
-                @endif
-                @if($can('vault_hub_insurance') || $can('vault_hub_documents') || $can('admin_company_vault'))
-                <a href="{{ url($activeSlug . '/vault-hub/insurance') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='insurance' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
-                  Insurance
-                </a>
-                @endif
-                @if($can('vault_hub_other_documents') || $can('vault_hub_documents') || $can('admin_company_vault'))
-                <a href="{{ url($activeSlug . '/vault-hub/other-documents') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='other-documents' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
-                  Other Documents
-                </a>
-                @endif
-                @if($can('vault_hub_notifications') || $can('vault_hub_reminders') || $can('admin_company_vault'))
-                <a href="{{ url($activeSlug . '/vault-hub/notifications') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='notifications' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
-                  <span>Notifications</span>
-                  @if(($vaultUnreadNotifCount ?? 0) > 0)
-                    <span class="sidebar-badge badge-danger" title="{{ $vaultUnreadNotifCount }} unread vault notification(s)">{{ $vaultUnreadNotifCount }}</span>
-                  @endif
-                </a>
-                @endif
-                @if($can('vault_hub_activity_log') || $can('admin_company_vault'))
-                <a href="{{ url($activeSlug . '/vault-hub/activity-log') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='activity-log' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
-                  Activity Log
-                </a>
-                @endif
-              </div>
-            </div>
+            <a href="{{ url($activeSlug . '/vault-management') }}" class="nav-item {{ ($seg=='vault-management' || $activeSeg2=='vault-hub') ? 'active' : '' }}">
+              <span>Vault Management</span>
+              @if(($sidebarVaultAttentionCount ?? 0) > 0)
+                <span class="sidebar-badge badge-danger" title="{{ $sidebarVaultAttentionCount }} expired or expiring vault document(s)">{{ $sidebarVaultAttentionCount }}</span>
+              @elseif(($vaultUnreadNotifCount ?? 0) > 0)
+                <span class="sidebar-badge badge-danger" title="{{ $vaultUnreadNotifCount }} unread vault notification(s)">{{ $vaultUnreadNotifCount }}</span>
+              @endif
+            </a>
             @endif
 
             <!-- Attendance Accordion for Admin -->

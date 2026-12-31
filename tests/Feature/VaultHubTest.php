@@ -781,4 +781,147 @@ class VaultHubTest extends TestCase
             ->assertStatus(422)
             ->assertJson(['success' => false]);
     }
+
+    public function test_admin_vault_management_one_page_shows_all_sections_highlights_expired_in_red_and_enforces_rbac(): void
+    {
+        Storage::fake('local');
+        $admin = $this->createUser('ADMIN', ['username' => 'admin_vm_tester']);
+        $vaultUser = $this->createUser('VAULT_HUB', ['username' => 'vault_vm_seeder']);
+        $subInsViewer = $this->createUser('SUB_ADMIN', [
+            'username' => 'sub_vm_ins_viewer',
+            'permissions' => ['view_vault_hub_insurance'],
+        ]);
+        $subNoVault = $this->createUser('SUB_ADMIN', [
+            'username' => 'sub_vm_no_vault',
+            'permissions' => ['view_admin_dashboard'],
+        ]);
+
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $otherCat = VaultCategory::where('slug', VaultDocument::VAULT_OTHER)->firstOrFail();
+        $today = Carbon::now('Asia/Kolkata');
+
+        // 1. Seed Expired Insurance Policy, Expiring Certificate, and Permanent Other Document via VAULT_HUB user
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson('/vault_hub/upload', [
+                'vault_category_id' => $insCat->id,
+                'document_name' => 'Factory Fire & Burglary Policy',
+                'purchase_from' => 'New India Assurance',
+                'issue_date' => $today->copy()->subYear()->toDateString(),
+                'expiry_date' => $today->copy()->subDays(6)->toDateString(),
+                'payment_mode' => 'Bank',
+                'remarks' => 'Expired factory cover needing urgent renewal',
+                'document_file' => $this->fakeValidPdf('fire_ins.pdf', 'ins1'),
+            ])
+            ->assertStatus(201);
+
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson('/vault_hub/upload', [
+                'vault_category_id' => $certCat->id,
+                'document_name' => 'Pollution Control NOC',
+                'purchase_from' => 'GPCB Gujarat',
+                'issue_date' => $today->copy()->subMonths(11)->toDateString(),
+                'expiry_date' => $today->copy()->addDays(9)->toDateString(),
+                'payment_mode' => 'Bank',
+                'document_file' => $this->fakeValidPdf('gpcb_noc.pdf', 'cert1'),
+            ])
+            ->assertStatus(201);
+
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson('/vault_hub/upload', [
+                'vault_category_id' => $otherCat->id,
+                'document_name' => 'Company Incorporation Deed',
+                'purchase_from' => 'ROC Ahmedabad',
+                'issue_date' => $today->copy()->subYears(3)->toDateString(),
+                'is_lifetime' => '1',
+                'payment_mode' => 'N/A (No Payment)',
+                'document_file' => $this->fakeValidPdf('incorp.pdf', 'oth1'),
+            ])
+            ->assertStatus(201);
+
+        // 2. Legacy /admin/company-vault redirects cleanly to /admin/vault-management
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/company-vault')
+            ->assertRedirect('/admin/vault-management');
+
+        // 3. /admin/vault-management shows ALL sections on ONE page + bold red expired highlighting in strict View-Only mode
+        $res = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/vault-management');
+        $res->assertStatus(200)
+            ->assertSee('Vault Management')
+            ->assertSee('View Only')
+            ->assertSee('Insurance Policies')
+            ->assertSee('Certificates &amp; Licenses', false)
+            ->assertSee('Other Documents')
+            ->assertSee('Recent Vault Alerts')
+            ->assertSee('Recent Vault Activity')
+            ->assertSee('Document Uploaded')
+            ->assertSee('data-filterable="false"', false)
+            ->assertSee('Factory Fire &amp; Burglary Policy', false)
+            ->assertSee('Pollution Control NOC')
+            ->assertSee('Company Incorporation Deed')
+            ->assertSee('is-expired-alert')
+            ->assertSee('vm-row-expired')
+            ->assertSee('vm-badge-expired-solid')
+            ->assertSee('is-expired-title')
+            ->assertSee('Expired 6d ago')
+            ->assertSee('cvOpenPreviewModal(', false)
+            ->assertDontSee('+ Upload Document')
+            ->assertDontSee('+ Add Insurance Policy')
+            ->assertDontSee('+ Add Certificate / License')
+            ->assertDontSee('+ Add Other Document')
+            ->assertDontSee('Full Vault Portal')
+            ->assertDontSee('cvOpenUploadModal(', false)
+            ->assertDontSee('cvOpenUpdateVersionModal(', false)
+            ->assertDontSee('cvOpenRenewModal(', false)
+            ->assertDontSee('cvOpenStopModal(', false)
+            ->assertDontSee('cvResumeDocument(', false)
+            ->assertDontSee('Mark All Read')
+            ->assertDontSee('Stop Policy')
+            ->assertDontSee('Update Version')
+            ->assertDontSee('cv-upload-modal');
+
+        // 4. Server-side ?status=expired isolates only the expired policy inside the document sections
+        $expRes = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/vault-management?status=expired');
+        $expRes->assertStatus(200)
+            ->assertSee('Factory Fire &amp; Burglary Policy', false)
+            ->assertSee('No certificates or licenses found')
+            ->assertSee('No other documents found');
+        $expHtml = $expRes->getContent();
+        $otherPos = strpos($expHtml, 'id="section-other"');
+        $monPos = strpos($expHtml, 'id="section-monitoring"');
+        $this->assertNotFalse($otherPos);
+        $this->assertNotFalse($monPos);
+        $otherSectionHtml = substr($expHtml, $otherPos, $monPos - $otherPos);
+        $this->assertStringNotContainsString('Company Incorporation Deed', $otherSectionHtml);
+
+        // 5. Server-side ?search= filters accurately across sections & monitoring
+        $searchRes = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/vault-management?search=Pollution');
+        $searchRes->assertStatus(200)
+            ->assertSee('Pollution Control NOC')
+            ->assertDontSee('Factory Fire &amp; Burglary Policy', false)
+            ->assertDontSee('Company Incorporation Deed');
+
+        // 6. Restricted SUB_ADMIN (view_vault_hub_insurance only) sees ONLY Insurance in strict read-only mode
+        $subRes = $this->withSession(['auth_user' => $subInsViewer->toArray()])
+            ->get('/sub_admin/vault-management');
+        $subRes->assertStatus(200)
+            ->assertSee('Insurance Policies')
+            ->assertSee('Factory Fire &amp; Burglary Policy', false)
+            ->assertDontSee('id="section-certificates"', false)
+            ->assertDontSee('id="section-other"', false)
+            ->assertDontSee('Pollution Control NOC')
+            ->assertDontSee('Company Incorporation Deed')
+            ->assertDontSee('+ Upload Document')
+            ->assertDontSee('+ Add Insurance Policy')
+            ->assertDontSee('onclick="cvOpenStopModal(', false)
+            ->assertDontSee('onclick="cvOpenRenewModal(', false);
+
+        // 7. SUB_ADMIN without any vault permission is rejected with 403
+        $this->withSession(['auth_user' => $subNoVault->toArray()])
+            ->get('/sub_admin/vault-management')
+            ->assertStatus(403);
+    }
 }

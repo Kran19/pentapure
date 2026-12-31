@@ -430,7 +430,8 @@ class AuthMiddleware
         }
 
         // 5b. Vault Hub / Company Vault panel routes
-        if (in_array($section, ['vault-hub', 'vault_hub', 'company-vault']) || $prefix === 'vault_hub') {
+        if (in_array($section, ['vault-hub', 'vault_hub', 'company-vault', 'vault-management']) || $prefix === 'vault_hub') {
+            if ($section === 'vault-management') return 'vault_hub_document_read';
             $vhSub = in_array($section, ['vault-hub', 'vault_hub']) ? $action : $section;
             if (in_array($vhSub, ['home', 'dashboard', '', 'company-vault', 'documents'])) return 'vault_hub_home';
             if (in_array($vhSub, ['certificates'])) return 'vault_hub_certificates';
