@@ -50,6 +50,26 @@
     $searchAction = in_array($active, ['certificates', 'insurance', 'other-documents'], true)
         ? url($base . '/' . $active)
         : url($base . '/home');
+
+    $rawVaultPerms = $vaultUser['permissions'] ?? [];
+    if (is_string($rawVaultPerms)) {
+        $rawVaultPerms = json_decode($rawVaultPerms, true) ?: [];
+    }
+    $normVaultPerms = is_array($rawVaultPerms)
+        ? array_map(fn ($p) => is_string($p) ? strtolower(trim($p)) : $p, $rawVaultPerms)
+        : [];
+    $hasGranularVaultPerms = in_array($userRoleRaw, ['SUB_ADMIN', 'VAULT_HUB'], true)
+        && !empty($normVaultPerms)
+        && !in_array('can_manage', $normVaultPerms, true);
+    $canVaultPage = function (string $key) use ($userRoleRaw, $hasGranularVaultPerms, $normVaultPerms): bool {
+        if ($userRoleRaw === 'ADMIN' || !$hasGranularVaultPerms) {
+            return true;
+        }
+        return in_array('view_' . $key, $normVaultPerms, true)
+            || in_array('edit_' . $key, $normVaultPerms, true)
+            || in_array($key, $normVaultPerms, true)
+            || in_array('admin_company_vault', $normVaultPerms, true);
+    };
   @endphp
 
   <div class="cv-toast-wrap" id="cv-toast-wrap" aria-live="polite"></div>
@@ -70,6 +90,7 @@
       </div>
 
       <nav class="cv-nav">
+        @if($canVaultPage('vault_hub_home'))
         <div class="cv-nav-group">
           <div class="cv-nav-group-label">Overview</div>
           <a href="{{ url($base . '/home') }}" class="cv-nav-link {{ $active === 'dashboard' ? 'active' : '' }}" title="Dashboard">
@@ -77,25 +98,36 @@
             <span class="cv-nav-label">Dashboard</span>
           </a>
         </div>
+        @endif
 
+        @if($canVaultPage('vault_hub_certificates') || $canVaultPage('vault_hub_insurance') || $canVaultPage('vault_hub_other_documents'))
         <div class="cv-nav-group">
           <div class="cv-nav-group-label">Document Vaults</div>
+          @if($canVaultPage('vault_hub_certificates'))
           <a href="{{ url($base . '/certificates') }}" class="cv-nav-link {{ $active === 'certificates' ? 'active' : '' }}" title="Certificates & Licenses">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="7" y1="9" x2="17" y2="9"></line><line x1="7" y1="13" x2="13" y2="13"></line></svg>
             <span class="cv-nav-label">Certificates &amp; Licenses</span>
           </a>
+          @endif
+          @if($canVaultPage('vault_hub_insurance'))
           <a href="{{ url($base . '/insurance') }}" class="cv-nav-link {{ $active === 'insurance' ? 'active' : '' }}" title="Insurance">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
             <span class="cv-nav-label">Insurance</span>
           </a>
+          @endif
+          @if($canVaultPage('vault_hub_other_documents'))
           <a href="{{ url($base . '/other-documents') }}" class="cv-nav-link {{ $active === 'other-documents' ? 'active' : '' }}" title="Other Documents">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
             <span class="cv-nav-label">Other Documents</span>
           </a>
+          @endif
         </div>
+        @endif
 
+        @if($canVaultPage('vault_hub_notifications') || $canVaultPage('vault_hub_activity_log'))
         <div class="cv-nav-group">
           <div class="cv-nav-group-label">Monitoring</div>
+          @if($canVaultPage('vault_hub_notifications'))
           <a href="{{ url($base . '/notifications') }}" class="cv-nav-link {{ $active === 'notifications' ? 'active' : '' }}" title="Notifications">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
             <span class="cv-nav-label">Notifications</span>
@@ -103,11 +135,15 @@
               <span class="cv-nav-badge" id="cv-sidebar-notif-badge">{{ $unreadCount }}</span>
             @endif
           </a>
+          @endif
+          @if($canVaultPage('vault_hub_activity_log'))
           <a href="{{ url($base . '/activity-log') }}" class="cv-nav-link {{ $active === 'activity-log' ? 'active' : '' }}" title="Activity Log">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
             <span class="cv-nav-label">Activity Log</span>
           </a>
+          @endif
         </div>
+        @endif
       </nav>
 
       <div class="cv-sidebar-footer">

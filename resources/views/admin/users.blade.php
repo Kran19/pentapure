@@ -218,8 +218,8 @@
     <div id="permissions-container" style="display:none; margin-top:1rem; border:1px solid #cbd5e1; padding:1.2rem; border-radius:10px; background:#f8fafc;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; padding-bottom:0.8rem; border-bottom:1px solid #cbd5e1;">
         <div>
-          <h4 style="margin:0; color:#1e293b; font-size:1.1rem; font-weight:700;">Sub-Admin / Stock Manager Page Permissions</h4>
-          <div style="font-size:0.85rem; color:#64748b; margin-top:2px;">Configure View (Read) & Edit (Write) permissions for each page across all panels.</div>
+          <h4 style="margin:0; color:#1e293b; font-size:1.1rem; font-weight:700;">Page Permissions (Sub-Admin / Stock Manager / Vault Hub)</h4>
+          <div style="font-size:0.85rem; color:#64748b; margin-top:2px;">Configure View (Read) & Edit (Write) permissions for each page across assigned panels.</div>
         </div>
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
           <button type="button" onclick="toggleAllPerms('view', true)" style="padding:0.35rem 0.8rem; font-size:0.8rem; font-weight:600; background:#2563eb; color:#fff; border:none; border-radius:6px; cursor:pointer;">Select All View</button>
@@ -375,7 +375,7 @@
                 <div style="font-size:0.72rem; color:{{ $vcCount > 0 ? '#10b981' : 'var(--text-muted)' }}; margin-top:2px; font-weight:600;">
                   👁️ {{ $vcCount }} visible cashier{{ $vcCount === 1 ? '' : 's' }}
                 </div>
-              @elseif(in_array($user['role'], ['SUB_ADMIN', 'STOCK_MANAGER']))
+              @elseif(in_array($user['role'], ['SUB_ADMIN', 'STOCK_MANAGER', 'VAULT_HUB']))
                 @php
                   $uPerms = $user['permissions'] ?? [];
                   if (is_string($uPerms)) $uPerms = json_decode($uPerms, true) ?? [];
@@ -395,14 +395,19 @@
                       }
                     }
                   }
-                  if (in_array('can_manage', $uPerms, true)) {
-                    $editCount = 'All';
-                    $viewCount = 'All';
+                  if (in_array('can_manage', $uPerms, true) || ($user['role'] === 'VAULT_HUB' && $viewCount === 0 && $editCount === 0)) {
+                    $editCount = $user['role'] === 'VAULT_HUB' ? 6 : 'All';
+                    $viewCount = $user['role'] === 'VAULT_HUB' ? 6 : 'All';
                   }
                 @endphp
                 <div style="font-size:0.72rem; color:#2563eb; margin-top:3px; font-weight:600;">
                   🔑 {{ $viewCount }} View | {{ $editCount }} Edit
                 </div>
+                @if($user['role'] === 'VAULT_HUB' && (($user['vault_documents_count'] ?? 0) > 0))
+                  <div style="font-size:0.72rem; color:#b45309; margin-top:2px; font-weight:600;">
+                    📄 {{ $user['vault_documents_count'] }} Vault Doc{{ $user['vault_documents_count'] === 1 ? '' : 's' }}
+                  </div>
+                @endif
                 @if($user['role'] === 'SUB_ADMIN')
                   @if(!empty($uDeptIds))
                     @php
@@ -475,6 +480,7 @@
                         + ($userObj->production_logs_count ?? 0) 
                         + ($userObj->purchase_orders_count ?? 0) 
                         + ($userObj->attendance_submissions_count ?? 0) 
+                        + ($userObj->vault_documents_count ?? 0)
                         + ($userObj->subordinates_count ?? 0);
                     @endphp
                     @if($dataCount > 0)
@@ -715,16 +721,14 @@ function toggleRoleFields(role) {
     document.getElementById('u-branch').value = '';
   }
   
-  if (role === 'SUB_ADMIN' || role === 'STOCK_MANAGER') {
+  if (role === 'SUB_ADMIN' || role === 'STOCK_MANAGER' || role === 'VAULT_HUB') {
     permContainer.style.display = 'block';
 
     document.querySelectorAll('.perm-group-card').forEach(card => {
       if (role === 'STOCK_MANAGER') {
-        if (card.id === 'perm-group-stock-manager-panel') {
-          card.style.display = 'block';
-        } else {
-          card.style.display = 'none';
-        }
+        card.style.display = (card.id === 'perm-group-stock-manager-panel') ? 'block' : 'none';
+      } else if (role === 'VAULT_HUB') {
+        card.style.display = (card.id === 'perm-group-company-vault-panel') ? 'block' : 'none';
       } else {
         card.style.display = 'block';
       }
@@ -733,12 +737,31 @@ function toggleRoleFields(role) {
     if (role === 'STOCK_MANAGER' && !editingUserId) {
       document.querySelectorAll('.perm-view-cb, .perm-edit-cb').forEach(cb => {
         const modKey = cb.dataset.module;
-        if (modKey && modKey.startsWith('stock_manager_')) {
-          cb.checked = true;
-        } else {
-          cb.checked = false;
-        }
+        cb.checked = Boolean(modKey && modKey.startsWith('stock_manager_'));
       });
+      const smCard = document.getElementById('perm-group-stock-manager-panel');
+      if (smCard) {
+        const body = smCard.querySelector('.perm-group-body');
+        const icon = smCard.querySelector('.drawer-toggle-icon');
+        if (body) body.style.display = 'grid';
+        if (icon) icon.style.transform = 'rotate(180deg)';
+      }
+      document.querySelectorAll('.group-select-all-cb').forEach(cb => {
+        const groupSlug = cb.dataset.group;
+        if (groupSlug) syncGroupSelectAll(groupSlug);
+      });
+    } else if (role === 'VAULT_HUB' && !editingUserId) {
+      document.querySelectorAll('.perm-view-cb, .perm-edit-cb').forEach(cb => {
+        const modKey = cb.dataset.module;
+        cb.checked = Boolean(modKey && modKey.startsWith('vault_hub_'));
+      });
+      const vhCard = document.getElementById('perm-group-company-vault-panel');
+      if (vhCard) {
+        const body = vhCard.querySelector('.perm-group-body');
+        const icon = vhCard.querySelector('.drawer-toggle-icon');
+        if (body) body.style.display = 'grid';
+        if (icon) icon.style.transform = 'rotate(180deg)';
+      }
       document.querySelectorAll('.group-select-all-cb').forEach(cb => {
         const groupSlug = cb.dataset.group;
         if (groupSlug) syncGroupSelectAll(groupSlug);
@@ -803,12 +826,14 @@ function adminEditUser(user) {
   }
   const permsArr = Array.isArray(perms) ? perms : [];
   const normalizedPerms = permsArr.map(p => typeof p === 'string' ? p.toLowerCase().trim() : p);
+  const isLegacyFullVaultHub = (String(user.role || '').toUpperCase() === 'VAULT_HUB' && normalizedPerms.length === 0);
   const hasGranular = normalizedPerms.some(p => typeof p === 'string' && (p.startsWith('view_') || p.startsWith('edit_')));
 
   document.querySelectorAll('.perm-view-cb').forEach(cb => {
     const modKey = (cb.dataset.module || '').toLowerCase().trim();
     const val = (cb.value || '').toLowerCase().trim();
-    const hasModPerm = normalizedPerms.includes(val) 
+    const hasModPerm = (isLegacyFullVaultHub && modKey.startsWith('vault_hub_'))
+      || normalizedPerms.includes(val) 
       || normalizedPerms.includes('view_' + modKey) 
       || normalizedPerms.includes('edit_' + modKey) 
       || normalizedPerms.includes('module_' + modKey)
@@ -819,7 +844,8 @@ function adminEditUser(user) {
   document.querySelectorAll('.perm-edit-cb').forEach(cb => {
     const modKey = (cb.dataset.module || '').toLowerCase().trim();
     const val = (cb.value || '').toLowerCase().trim();
-    const hasModEdit = normalizedPerms.includes(val) 
+    const hasModEdit = (isLegacyFullVaultHub && modKey.startsWith('vault_hub_'))
+      || normalizedPerms.includes(val) 
       || normalizedPerms.includes('edit_' + modKey) 
       || normalizedPerms.includes('edit_module_' + modKey)
       || (!hasGranular && (normalizedPerms.includes(modKey) || normalizedPerms.includes('module_' + modKey)))
@@ -891,7 +917,7 @@ function adminSaveUser() {
   }
   const perms = [];
   const selectedRole = document.getElementById('u-role').value;
-  if (selectedRole === 'SUB_ADMIN' || selectedRole === 'STOCK_MANAGER') {
+  if (selectedRole === 'SUB_ADMIN' || selectedRole === 'STOCK_MANAGER' || selectedRole === 'VAULT_HUB') {
     document.querySelectorAll('.perm-view-cb:checked').forEach(cb => {
       const card = cb.closest('.perm-group-card');
       if (card && card.style.display === 'none') return;

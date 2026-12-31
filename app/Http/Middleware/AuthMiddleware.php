@@ -44,8 +44,8 @@ class AuthMiddleware
             }
         }
 
-        // Granular permission check for SUB_ADMIN and STOCK_MANAGER
-        if (in_array($userRoleUpper, ['SUB_ADMIN', 'STOCK_MANAGER'])) {
+        // Granular permission check for SUB_ADMIN, STOCK_MANAGER, and VAULT_HUB
+        if (in_array($userRoleUpper, ['SUB_ADMIN', 'STOCK_MANAGER', 'VAULT_HUB'])) {
             $pathLower = strtolower($request->path());
             $isExport = str_ends_with($pathLower, '/pdf')
                 || str_ends_with($pathLower, '/csv')
@@ -208,6 +208,10 @@ class AuthMiddleware
                 if ($user['role'] === 'STOCK_MANAGER' && !$hasConfiguredPerms && (str_starts_with($moduleKey, 'stock_manager_') || in_array($moduleKey, ['admin_categories', 'cashier_categories']))) {
                     $hasView = true;
                     $hasEdit = true;
+                } elseif ($user['role'] === 'VAULT_HUB' && str_starts_with($moduleKey, 'vault_hub_')) {
+                    // Legacy / default VAULT_HUB accounts without custom restrictions retain full 6-page access
+                    $hasView = true;
+                    $hasEdit = true;
                 } elseif ($user['role'] === 'SUB_ADMIN' && !$hasConfiguredPerms && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home'])) {
                     $hasView = true;
                     $hasEdit = false;
@@ -217,7 +221,7 @@ class AuthMiddleware
             // Deny if no View access
             if (!$hasView) {
                 // If hitting the home/dashboard without view permission, redirect to their first permitted page
-                if ($request->isMethod('GET') && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home'])) {
+                if ($request->isMethod('GET') && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home', 'vault_hub_home'])) {
                     $firstUrl = $this->getFirstPermittedUrl($user, $normalizedPerms, $request);
                     if ($firstUrl && $firstUrl !== $request->url()) {
                         return redirect($firstUrl);
@@ -481,6 +485,7 @@ class AuthMiddleware
     {
         $slug = $user['login_slug'] ?? ($request?->segment(1) ?: strtolower($user['role'] ?? 'sub_admin'));
         $isSubAdmin = ($user['role'] === 'SUB_ADMIN');
+        $vaultPrefix = $isSubAdmin ? '/' . $slug . '/vault-hub' : '/' . ($user['role'] === 'VAULT_HUB' ? $slug : 'vault_hub');
 
         $routeMap = [
             'admin_dashboard'         => '/' . $slug . '/dashboard',
@@ -500,13 +505,13 @@ class AuthMiddleware
             'admin_categories'        => '/' . $slug . '/categories',
             'admin_logs'              => '/' . $slug . '/logs',
             'admin_notifications'     => '/' . $slug . '/notifications',
-            'vault_hub_home'            => $isSubAdmin ? '/' . $slug . '/vault-hub/home' : '/vault_hub/home',
-            'vault_hub_certificates'    => $isSubAdmin ? '/' . $slug . '/vault-hub/certificates' : '/vault_hub/certificates',
-            'vault_hub_insurance'       => $isSubAdmin ? '/' . $slug . '/vault-hub/insurance' : '/vault_hub/insurance',
-            'vault_hub_other_documents' => $isSubAdmin ? '/' . $slug . '/vault-hub/other-documents' : '/vault_hub/other-documents',
-            'vault_hub_notifications'   => $isSubAdmin ? '/' . $slug . '/vault-hub/notifications' : '/vault_hub/notifications',
-            'vault_hub_activity_log'    => $isSubAdmin ? '/' . $slug . '/vault-hub/activity-log' : '/vault_hub/activity-log',
-            'admin_company_vault'       => '/' . $slug . '/vault-hub/home',
+            'vault_hub_home'            => $vaultPrefix . '/home',
+            'vault_hub_certificates'    => $vaultPrefix . '/certificates',
+            'vault_hub_insurance'       => $vaultPrefix . '/insurance',
+            'vault_hub_other_documents' => $vaultPrefix . '/other-documents',
+            'vault_hub_notifications'   => $vaultPrefix . '/notifications',
+            'vault_hub_activity_log'    => $vaultPrefix . '/activity-log',
+            'admin_company_vault'       => $vaultPrefix . '/home',
             'cashier_action'          => $isSubAdmin ? '/' . $slug . '/cashier/action' : '/cashier2/action',
             'cashier_history'         => $isSubAdmin ? '/' . $slug . '/cashier/history' : '/cashier2/history',
             'cashier_ledger'          => $isSubAdmin ? '/' . $slug . '/cashier/ledger' : '/cashier2/ledger',

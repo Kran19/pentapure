@@ -119,18 +119,22 @@ class AdminController extends Controller
     {
         $search = trim((string)$request->query('search', ''));
 
-        $query = User::with('parent')
-            ->withCount([
-                'stocks',
-                'transactions',
-                'transactionLogs',
-                'dispatchLogs',
-                'orders',
-                'productionLogs',
-                'purchaseOrders',
-                'attendanceSubmissions',
-                'subordinates'
-            ]);
+        $counts = [
+            'stocks',
+            'transactions',
+            'transactionLogs',
+            'dispatchLogs',
+            'orders',
+            'productionLogs',
+            'purchaseOrders',
+            'attendanceSubmissions',
+            'subordinates',
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasTable('vault_documents')) {
+            $counts[] = 'vaultDocuments';
+        }
+
+        $query = User::with('parent')->withCount($counts);
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -210,7 +214,7 @@ class AdminController extends Controller
             return $s !== '' ? $s : null;
         }, $permissions), fn ($v) => $v !== null)));
 
-        if (!in_array($request->role, ['SUB_ADMIN', 'STOCK_MANAGER', 'ATTENDANCE'])) {
+        if (!in_array($request->role, ['SUB_ADMIN', 'STOCK_MANAGER', 'ATTENDANCE', 'VAULT_HUB'])) {
             $permissions = [];
         }
 
@@ -224,6 +228,17 @@ class AdminController extends Controller
                 'view_stock_manager_products', 'edit_stock_manager_products',
                 'view_stock_manager_grades', 'edit_stock_manager_grades',
                 'view_stock_manager_locations', 'edit_stock_manager_locations'
+            ];
+        }
+
+        if ($request->role === 'VAULT_HUB' && !$request->user_id && !$request->exists('permissions')) {
+            $permissions = [
+                'view_vault_hub_home', 'edit_vault_hub_home',
+                'view_vault_hub_certificates', 'edit_vault_hub_certificates',
+                'view_vault_hub_insurance', 'edit_vault_hub_insurance',
+                'view_vault_hub_other_documents', 'edit_vault_hub_other_documents',
+                'view_vault_hub_notifications', 'edit_vault_hub_notifications',
+                'view_vault_hub_activity_log', 'edit_vault_hub_activity_log',
             ];
         }
         

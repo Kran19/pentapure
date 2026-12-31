@@ -686,4 +686,99 @@ class VaultHubTest extends TestCase
         $this->artisan('vault:send-expiry-reminders --force')
             ->assertExitCode(0);
     }
+
+    public function test_admin_users_panel_creates_edits_and_enforces_granular_vault_hub_permissions(): void
+    {
+        Storage::fake('local');
+        $admin = $this->createUser('ADMIN', ['username' => 'admin_users_vault']);
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $today = Carbon::now('Asia/Kolkata');
+
+        // 1. /admin/users renders VAULT HUB role option, Company Vault Panel permissions, and existing default vaulthub row
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/users')
+            ->assertStatus(200)
+            ->assertSee('VAULT HUB')
+            ->assertSee('Company Vault Panel')
+            ->assertSee('vaulthub');
+
+        // 2. Admin creates a restricted View-Only Insurance VAULT_HUB user via /admin/users
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'name' => 'Insurance Auditor',
+                'username' => 'vault_ins_viewer',
+                'phone' => '+91 9825099887',
+                'role' => 'VAULT_HUB',
+                'password' => 'auditor123',
+                'permissions' => ['view_vault_hub_insurance'],
+            ])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $auditor = User::where('username', 'vault_ins_viewer')->firstOrFail();
+        $this->assertSame(['view_vault_hub_insurance'], $auditor->permissions);
+
+        // 3. Login as restricted Insurance Auditor -> redirected to /vault_hub2/home -> auto-redirected to /vault_hub2/insurance
+        $this->post('/login', [
+            'username' => 'vault_ins_viewer',
+            'password' => 'auditor123',
+        ])->assertRedirect('/vault_hub2/home');
+
+        $this->get('/vault_hub2/home')->assertRedirect('/vault_hub2/insurance');
+
+        $insRes = $this->get('/vault_hub2/insurance');
+        $insRes->assertStatus(200);
+        $this->assertSame(1, substr_count($insRes->getContent(), 'class="cv-nav-link'), 'Restricted Vault user only sees permitted sidebar page');
+        $this->assertStringContainsString('window.isReadOnly = true;', $insRes->getContent());
+        $this->assertStringNotContainsString('onclick="cvOpenUploadModal(', $insRes->getContent());
+
+        // Blocked from unpermitted Certificates page (403), Admin panel (403), and upload write (403)
+        $this->get('/vault_hub2/certificates')->assertStatus(403);
+        $this->get('/admin/users')->assertStatus(403);
+        $this->postJson('/vault_hub2/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'Blocked Auditor Upload',
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addMonths(6)->toDateString(),
+            'document_file' => $this->fakeValidPdf(),
+        ])->assertStatus(403);
+
+        // 4. Admin updates auditor to grant edit_vault_hub_insurance + view_vault_hub_home via /admin/users
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'user_id' => $auditor->id,
+                'name' => 'Insurance Auditor',
+                'username' => 'vault_ins_viewer',
+                'phone' => '+91 9825099887',
+                'role' => 'VAULT_HUB',
+                'permissions' => ['view_vault_hub_home', 'view_vault_hub_insurance', 'edit_vault_hub_insurance'],
+            ])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        // Auditor now uploads an insurance policy cleanly -> delete protection activates in /admin/users
+        $auditor->refresh();
+        $this->withSession(['auth_user' => array_merge($auditor->toArray(), ['login_slug' => 'vault_hub2'])])
+            ->postJson('/vault_hub2/upload', [
+                'vault_category_id' => $insCat->id,
+                'document_name' => 'Fleet Policy Uploaded by Auditor',
+                'issue_date' => $today->toDateString(),
+                'expiry_date' => $today->copy()->addMonths(6)->toDateString(),
+                'document_file' => $this->fakeValidPdf('fleet.pdf'),
+            ])
+            ->assertStatus(201)
+            ->assertJson(['success' => true]);
+
+        // Admin cannot delete auditor while they own uploaded Vault documents (422 + disabled button counter in UI)
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/users?search=vault_ins_viewer')
+            ->assertStatus(200)
+            ->assertSee('1 Vault Doc')
+            ->assertSee('Cannot delete: User has 1 associated record(s)');
+
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->deleteJson("/admin/users/{$auditor->id}")
+            ->assertStatus(422)
+            ->assertJson(['success' => false]);
+    }
 }
