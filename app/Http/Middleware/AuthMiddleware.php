@@ -435,6 +435,7 @@ class AuthMiddleware
         if (in_array($section, ['cashier-overview'])) return 'admin_cashier_overview';
         if (in_array($section, ['categories'])) return 'admin_categories';
         if (in_array($section, ['notifications'])) return 'admin_notifications';
+        if (in_array($section, ['company-vault'])) return 'admin_company_vault';
 
         return null;
     }
@@ -465,6 +466,7 @@ class AuthMiddleware
             'admin_categories'        => '/' . $slug . '/categories',
             'admin_logs'              => '/' . $slug . '/logs',
             'admin_notifications'     => '/' . $slug . '/notifications',
+            'admin_company_vault'     => '/' . $slug . '/company-vault',
             'cashier_action'          => $isSubAdmin ? '/' . $slug . '/cashier/action' : '/cashier2/action',
             'cashier_history'         => $isSubAdmin ? '/' . $slug . '/cashier/history' : '/cashier2/history',
             'cashier_ledger'          => $isSubAdmin ? '/' . $slug . '/cashier/ledger' : '/cashier2/ledger',

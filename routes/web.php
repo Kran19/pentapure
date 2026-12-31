@@ -23,6 +23,9 @@ Route::get('/cashier', fn () => redirect('/cashier/home'));
 Route::get('/attendance', fn () => redirect('/attendance/dashboard'));
 Route::get('/login', [\App\Http\Controllers\AuthController::class, 'showLogin'])->name('global.login');
 Route::post('/login', [\App\Http\Controllers\AuthController::class, 'login'])->name('global.login.post');
+Route::post('/api/vault-auth/verify', [\App\Http\Controllers\AuthController::class, 'verifyForVault'])
+    ->middleware('throttle:30,1')
+    ->name('api.vault_auth.verify');
 Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name('logout');
 Route::match(['get', 'post'], '/global/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name('global.logout');
 
@@ -518,6 +521,9 @@ foreach ($adminSlugs as $slug) {
     // ── CASHIER OVERVIEW ───────────────────────────────────────────────────
     Route::get('/cashier-overview',   'cashierOverview')->name($slug.'.cashier_overview');
     Route::match(['get', 'post'], '/cashier-overview/pdf', 'overviewPdf')->name($slug.'.cashier_overview.pdf');
+
+    // ── COMPANY VAULT PORTAL SSO ───────────────────────────────────────────
+    Route::get('/company-vault',      'openCompanyVault')->name($slug.'.company_vault');
     Route::get('/cashier-logs',       'cashierActivityLogs')->name($slug.'.cashier.logs');
 
     // Admin Attendance sub-pages (read + full access)

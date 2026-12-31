@@ -257,4 +257,116 @@ class AuthController extends Controller
     {
         return $this->redirectToRole();
     }
+
+    /**
+     * Server-to-server HMAC-SHA256 authenticated credential check for standalone Company Vault.
+     */
+    public function verifyForVault(Request $request)
+    {
+        $secret = (string) config('services.company_vault.sso_secret');
+        if ($secret === '') {
+            return response()->json(['ok' => false, 'message' => 'SSO bridge not configured.'], 503);
+        }
+
+        $timestamp = (string) $request->header('X-Vault-Timestamp', '');
+        $signature = (string) $request->header('X-Vault-Signature', '');
+        $rawBody = (string) $request->getContent();
+
+        if (! ctype_digit($timestamp) || abs(time() - (int) $timestamp) > 60) {
+            return response()->json(['ok' => false, 'message' => 'Request timestamp expired.'], 401);
+        }
+
+        $expected = hash_hmac('sha256', "{$timestamp}|{$rawBody}", $secret);
+        if (! hash_equals($expected, $signature)) {
+            return response()->json(['ok' => false, 'message' => 'Invalid signature.'], 401);
+        }
+
+        $payload = json_decode($rawBody, true);
+        if (! is_array($payload)) {
+            return response()->json(['ok' => false, 'message' => 'Malformed payload.'], 400);
+        }
+
+        $loginId = trim((string) ($payload['login_id'] ?? ''));
+        $password = (string) ($payload['password'] ?? '');
+        if ($loginId === '' || $password === '') {
+            return response()->json(['ok' => false, 'message' => 'Credentials required.'], 422);
+        }
+
+        $hasUsernameCol = \Illuminate\Support\Facades\Schema::hasColumn('users', 'username');
+        $norm = strtolower($loginId);
+        $user = User::query()
+            ->where(function ($q) use ($hasUsernameCol, $norm) {
+                if ($hasUsernameCol) {
+                    $q->whereRaw('LOWER(username) = ?', [$norm]);
+                } else {
+                    $q->whereRaw('LOWER(name) = ?', [$norm]);
+                }
+                $q->orWhereRaw('LOWER(email) = ?', [$norm]);
+            })
+            ->first();
+
+        if (! $user || strtoupper((string) $user->status) === 'BLOCKED') {
+            return response()->json(['ok' => false, 'message' => 'Invalid credentials.'], 401);
+        }
+
+        $roleUpper = strtoupper((string) $user->role);
+        if (in_array($roleUpper, ['RAW', 'SEMI', 'FINISHED'], true)) {
+            return response()->json(['ok' => false, 'message' => 'Account disabled.'], 403);
+        }
+
+        $validPassword = Hash::check($password, $user->password)
+            || Hash::check(strtolower($password), $user->password)
+            || Hash::check(strtoupper($password), $user->password);
+
+        if (! $validPassword) {
+            return response()->json(['ok' => false, 'message' => 'Invalid credentials.'], 401);
+        }
+
+        $perms = $user->permissions ?? [];
+        if (is_string($perms)) {
+            $perms = json_decode($perms, true) ?: [];
+        }
+        $normPerms = is_array($perms) ? array_map(fn ($p) => is_string($p) ? strtolower(trim($p)) : $p, $perms) : [];
+
+        $vaultRole = 'viewer';
+        if ($roleUpper === 'ADMIN') {
+            $vaultRole = 'admin';
+        } elseif ($roleUpper === 'SUB_ADMIN') {
+            $canEditVault = in_array('can_manage', $normPerms, true)
+                || in_array('edit_admin_company_vault', $normPerms, true)
+                || in_array('admin_company_vault', $normPerms, true)
+                || in_array('module_admin_company_vault', $normPerms, true);
+            $canViewVault = $canEditVault || in_array('view_admin_company_vault', $normPerms, true);
+            if (! $canViewVault) {
+                return response()->json(['ok' => false, 'message' => 'Company Vault permission required.'], 403);
+            }
+            $vaultRole = $canEditVault ? 'document_manager' : 'viewer';
+        } elseif ($roleUpper === 'STOCK_MANAGER') {
+            $canEditVault = in_array('edit_admin_company_vault', $normPerms, true)
+                || in_array('admin_company_vault', $normPerms, true);
+            $canViewVault = $canEditVault || in_array('view_admin_company_vault', $normPerms, true);
+            if (! $canViewVault) {
+                return response()->json(['ok' => false, 'message' => 'Company Vault permission required.'], 403);
+            }
+            $vaultRole = $canEditVault ? 'document_manager' : 'viewer';
+        } else {
+            return response()->json(['ok' => false, 'message' => 'Role does not have Company Vault access.'], 403);
+        }
+
+        $username = $hasUsernameCol && ! empty($user->username)
+            ? strtolower(trim((string) $user->username))
+            : strtolower(trim((string) $user->name));
+
+        return response()->json([
+            'ok' => true,
+            'user' => [
+                'username' => $username,
+                'name' => $user->name,
+                'email' => $user->email ?: null,
+                'pentapure_role' => $roleUpper,
+                'vault_role' => $vaultRole,
+                'status' => $user->status ?: 'ACTIVE',
+            ],
+        ]);
+    }
 }

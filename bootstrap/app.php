@@ -18,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'logout',
             '*/logout',
             'global/logout',
+            'api/vault-auth/verify',
         ]);
         $middleware->web(prepend: [
             \App\Http\Middleware\ScopeSessionBySlug::class,

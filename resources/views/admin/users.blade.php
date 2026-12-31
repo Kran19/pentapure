@@ -170,6 +170,7 @@
             ['key' => 'admin_dispatch_activity', 'name' => 'Dispatch Overview', 'url' => '/admin/dispatch-activity'],
             ['key' => 'admin_cashier_overview', 'name' => 'Cashier Overview', 'url' => '/admin/cashier-overview'],
             ['key' => 'admin_notifications', 'name' => 'Notifications', 'url' => '/admin/notifications'],
+            ['key' => 'admin_company_vault', 'name' => 'Company Vault', 'url' => '/admin/company-vault'],
         ],
         'Cashier Panel' => [
             ['key' => 'cashier_action', 'name' => 'Cashier Action / Entry', 'url' => '/cashier2/action'],

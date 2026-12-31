@@ -282,7 +282,7 @@
               $hasAdminPanel = $can('admin_dashboard') || $can('admin_users') || $can('admin_products') || 
                                $can('admin_stock') || $can('admin_po') || $can('admin_logs') || 
                                $can('admin_grades') || $can('admin_locations') || $can('admin_dispatch_activity') || 
-                               $can('admin_cashier_overview') || $can('admin_notifications');
+                               $can('admin_cashier_overview') || $can('admin_notifications') || $can('admin_company_vault');
 
               $hasCashierPanel = $can('cashier_action') || $can('cashier_history') || $can('cashier_ledger');
 
@@ -446,6 +446,12 @@
                 @if(($sidebarUnreadNotifCount ?? 0) > 0)
                   <span class="sidebar-badge badge-danger" title="{{ $sidebarUnreadNotifCount }} unread notification(s)">{{ $sidebarUnreadNotifCount }}</span>
                 @endif
+              </a>
+              @endif
+
+              @if($can('admin_company_vault') && !empty(config('services.company_vault.url')))
+              <a href="{{ url(request()->segment(1) . '/company-vault') }}" class="nav-item {{ $seg=='company-vault'?'active':'' }}">
+                Company Vault
               </a>
               @endif
             </div>
@@ -664,6 +670,12 @@
               @if(($sidebarUnreadNotifCount ?? 0) > 0)
                 <span class="sidebar-badge badge-danger" title="{{ $sidebarUnreadNotifCount }} unread notification(s)">{{ $sidebarUnreadNotifCount }}</span>
               @endif
+            </a>
+            @endif
+
+            @if($can('admin_company_vault') && !empty(config('services.company_vault.url')))
+            <a href="{{ url(request()->segment(1) . '/company-vault') }}" class="nav-item {{ $seg=='company-vault'?'active':'' }}">
+              Company Vault
             </a>
             @endif
 
