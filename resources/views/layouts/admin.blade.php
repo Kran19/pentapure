@@ -388,19 +388,52 @@
               </a>
               @endif
 
-              @if($can('admin_products'))
-              <a href="{{ url(request()->segment(1) . '/products') }}" class="nav-item {{ $seg=='products' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}">
-                Products Master
-              </a>
-              @endif
+              @if($can('admin_stock') || $can('admin_products') || $can('admin_grades') || $can('admin_locations'))
+              @php
+                $isSubStockMgmtActive = in_array($seg, ['stock', 'products', 'grades', 'locations'], true)
+                    && !in_array($subSeg2, ['stock-manager', 'stock_manager'], true);
+              @endphp
+              <div>
+                <div class="nav-item" id="sub-stock-mgmt-toggle" onclick="toggleSubStockMgmtMenu()"
+                  style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+                  <span>Stock Management</span>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    @if(($sidebarLowStockCount ?? 0) > 0 && $can('admin_stock'))
+                      <span class="sidebar-badge badge-warning" title="{{ $sidebarLowStockCount }} low stock alert(s)">{{ $sidebarLowStockCount }}</span>
+                    @endif
+                    <svg id="sub-stock-mgmt-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                      style="transition:transform 0.3s; {{ $isSubStockMgmtActive ? 'transform:rotate(180deg);' : '' }}"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </div>
+                </div>
+                <div id="sub-stock-mgmt-submenu" style="display:{{ $isSubStockMgmtActive ? 'block' : 'none' }}; padding-left:1rem; border-left:2px solid var(--primary);">
+                  @if($can('admin_stock'))
+                  <a href="{{ url(request()->segment(1) . '/stock') }}" class="nav-item {{ $seg=='stock' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    <span>Live Stock</span>
+                    @if(($sidebarLowStockCount ?? 0) > 0)
+                      <span class="sidebar-badge badge-warning" title="{{ $sidebarLowStockCount }} low stock alert(s)">{{ $sidebarLowStockCount }}</span>
+                    @endif
+                  </a>
+                  @endif
 
-              @if($can('admin_stock'))
-              <a href="{{ url(request()->segment(1) . '/stock') }}" class="nav-item {{ $seg=='stock' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}">
-                <span>Live Stock</span>
-                @if(($sidebarLowStockCount ?? 0) > 0)
-                  <span class="sidebar-badge badge-warning" title="{{ $sidebarLowStockCount }} low stock alert(s)">{{ $sidebarLowStockCount }}</span>
-                @endif
-              </a>
+                  @if($can('admin_products'))
+                  <a href="{{ url(request()->segment(1) . '/products') }}" class="nav-item {{ $seg=='products' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Products Master
+                  </a>
+                  @endif
+
+                  @if($can('admin_grades'))
+                  <a href="{{ url(request()->segment(1) . '/grades') }}" class="nav-item {{ $seg=='grades' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Grades Master
+                  </a>
+                  @endif
+
+                  @if($can('admin_locations'))
+                  <a href="{{ url(request()->segment(1) . '/locations') }}" class="nav-item {{ $seg=='locations' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Storage Location
+                  </a>
+                  @endif
+                </div>
+              </div>
               @endif
 
               @if($can('admin_po'))
@@ -415,18 +448,6 @@
               @if($can('admin_logs'))
               <a href="{{ url(request()->segment(1) . '/logs') }}" class="nav-item {{ $seg=='logs'?'active':'' }}">
                 Activity Logs
-              </a>
-              @endif
-
-              @if($can('admin_grades'))
-              <a href="{{ url(request()->segment(1) . '/grades') }}" class="nav-item {{ $seg=='grades' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}">
-                Grades Master
-              </a>
-              @endif
-
-              @if($can('admin_locations'))
-              <a href="{{ url(request()->segment(1) . '/locations') }}" class="nav-item {{ $seg=='locations' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}">
-                Storage Location
               </a>
               @endif
 
@@ -654,31 +675,53 @@
             </a>
             @endif
 
-            @if($can('admin_stock'))
-            <a href="{{ url(request()->segment(1) . '/stock') }}" class="nav-item {{ ($seg=='stock' || (request()->segment(2)=='stock-manager' && request()->segment(3)=='stock')) ? 'active' : '' }}">
-              <span>Live Stock</span>
-              @if(($sidebarLowStockCount ?? 0) > 0)
-                <span class="sidebar-badge badge-warning" title="{{ $sidebarLowStockCount }} low stock alert(s)">{{ $sidebarLowStockCount }}</span>
-              @endif
-            </a>
-            @endif
+            <!-- Stock Management Accordion for Admin -->
+            @if($can('admin_stock') || $can('admin_products') || $can('admin_grades') || $can('admin_locations'))
+            @php
+              $isStockMgmtActive = in_array($seg, ['stock', 'products', 'grades', 'locations'], true)
+                  || (request()->segment(2) == 'stock-manager' && in_array(request()->segment(3), ['stock', 'products', 'grades', 'locations'], true));
+            @endphp
+            <div>
+              <div class="nav-item" id="stock-mgmt-toggle" onclick="toggleStockMgmtMenu()"
+                style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+                <span>Stock Management</span>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  @if(($sidebarLowStockCount ?? 0) > 0 && $can('admin_stock'))
+                    <span class="sidebar-badge badge-warning" title="{{ $sidebarLowStockCount }} low stock alert(s)">{{ $sidebarLowStockCount }}</span>
+                  @endif
+                  <svg id="stock-mgmt-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    style="transition:transform 0.3s; {{ $isStockMgmtActive ? 'transform:rotate(180deg);' : '' }}"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </div>
+              </div>
+              <div id="stock-mgmt-submenu" style="display:{{ $isStockMgmtActive ? 'block' : 'none' }}; padding-left:1rem; border-left:2px solid var(--primary);">
+                @if($can('admin_stock'))
+                <a href="{{ url(request()->segment(1) . '/stock') }}" class="nav-item {{ ($seg=='stock' || (request()->segment(2)=='stock-manager' && request()->segment(3)=='stock')) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <span>Live Stock</span>
+                  @if(($sidebarLowStockCount ?? 0) > 0)
+                    <span class="sidebar-badge badge-warning" title="{{ $sidebarLowStockCount }} low stock alert(s)">{{ $sidebarLowStockCount }}</span>
+                  @endif
+                </a>
+                @endif
 
-            @if($can('admin_products'))
-            <a href="{{ url(request()->segment(1) . '/products') }}" class="nav-item {{ ($seg=='products' || (request()->segment(2)=='stock-manager' && request()->segment(3)=='products')) ? 'active' : '' }}">
-              Products Master
-            </a>
-            @endif
+                @if($can('admin_products'))
+                <a href="{{ url(request()->segment(1) . '/products') }}" class="nav-item {{ ($seg=='products' || (request()->segment(2)=='stock-manager' && request()->segment(3)=='products')) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  Products Master
+                </a>
+                @endif
 
-            @if($can('admin_grades'))
-            <a href="{{ url(request()->segment(1) . '/grades') }}" class="nav-item {{ ($seg=='grades' || (request()->segment(2)=='stock-manager' && request()->segment(3)=='grades')) ? 'active' : '' }}">
-              Grades Master
-            </a>
-            @endif
+                @if($can('admin_grades'))
+                <a href="{{ url(request()->segment(1) . '/grades') }}" class="nav-item {{ ($seg=='grades' || (request()->segment(2)=='stock-manager' && request()->segment(3)=='grades')) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  Grades Master
+                </a>
+                @endif
 
-            @if($can('admin_locations'))
-            <a href="{{ url(request()->segment(1) . '/locations') }}" class="nav-item {{ ($seg=='locations' || (request()->segment(2)=='stock-manager' && request()->segment(3)=='locations')) ? 'active' : '' }}">
-              Storage Location
-            </a>
+                @if($can('admin_locations'))
+                <a href="{{ url(request()->segment(1) . '/locations') }}" class="nav-item {{ ($seg=='locations' || (request()->segment(2)=='stock-manager' && request()->segment(3)=='locations')) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  Storage Location
+                </a>
+                @endif
+              </div>
+            </div>
             @endif
 
             @if($can('admin_po'))
@@ -953,6 +996,22 @@
     function toggleAttMenu() {
       const menu = document.getElementById('att-submenu');
       const arrow = document.getElementById('att-arrow');
+      const isOpen = menu.style.display !== 'none';
+      menu.style.display = isOpen ? 'none' : 'block';
+      arrow.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+    }
+    function toggleStockMgmtMenu() {
+      const menu = document.getElementById('stock-mgmt-submenu');
+      const arrow = document.getElementById('stock-mgmt-arrow');
+      if (!menu || !arrow) return;
+      const isOpen = menu.style.display !== 'none';
+      menu.style.display = isOpen ? 'none' : 'block';
+      arrow.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+    }
+    function toggleSubStockMgmtMenu() {
+      const menu = document.getElementById('sub-stock-mgmt-submenu');
+      const arrow = document.getElementById('sub-stock-mgmt-arrow');
+      if (!menu || !arrow) return;
       const isOpen = menu.style.display !== 'none';
       menu.style.display = isOpen ? 'none' : 'block';
       arrow.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
