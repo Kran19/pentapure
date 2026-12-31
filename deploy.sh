@@ -17,12 +17,12 @@ composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev -
 # npm install
 # npm run build
 
-# 4. Clear and cache Laravel configurations
-echo "Caching configuration, routes, and views..."
+# 4. Clear and cache Laravel configurations (never route:cache — dynamic role slugs & closures in routes/web.php)
+echo "Clearing stale route cache and caching config & views..."
+php artisan route:clear
 php artisan view:clear
 php artisan cache:clear
 php artisan config:cache
-php artisan route:cache
 php artisan view:cache
 
 # 5. Run database migrations (will not prompt for confirmation because of --force)

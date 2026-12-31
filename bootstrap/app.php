@@ -5,6 +5,13 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Session\TokenMismatchException;
 
+// Clear any stale compiled route cache: routes/web.php uses dynamic role slugs and closures,
+// so a leftover bootstrap/cache/routes-v7.php freezes newly added routes to 404 after deploys.
+$cachedRoutesPath = __DIR__ . '/cache/routes-v7.php';
+if (is_file($cachedRoutesPath)) {
+    @unlink($cachedRoutesPath);
+}
+
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
