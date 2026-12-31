@@ -9,31 +9,33 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('vault_document_versions', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('vault_document_id')->constrained('vault_documents')->cascadeOnDelete();
-            $table->unsignedInteger('version_number');
-            $table->boolean('is_current')->default(true)->index();
-            $table->string('version_status', 30)->default('CURRENT'); // CURRENT, SUPERSEDED, RENEWED
-            $table->date('transaction_date')->nullable();
-            $table->string('document_name', 180);
-            $table->string('purchase_from', 180)->nullable();
-            $table->date('issue_date')->nullable();
-            $table->date('expiry_date')->nullable();
-            $table->boolean('is_lifetime')->default(false);
-            $table->string('payment_mode', 60)->nullable();
-            $table->text('remarks')->nullable();
-            $table->string('file_path', 255)->nullable();
-            $table->string('file_original_name', 255)->nullable();
-            $table->string('file_mime', 100)->nullable();
-            $table->unsignedBigInteger('file_size')->nullable();
-            $table->string('file_checksum', 64)->nullable();
-            $table->foreignId('uploaded_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->timestamps();
+        if (! Schema::hasTable('vault_document_versions')) {
+            Schema::create('vault_document_versions', function (Blueprint $table) {
+                $table->id();
+                $table->foreignId('vault_document_id')->constrained('vault_documents')->cascadeOnDelete();
+                $table->unsignedInteger('version_number');
+                $table->boolean('is_current')->default(true)->index();
+                $table->string('version_status', 30)->default('CURRENT'); // CURRENT, SUPERSEDED, RENEWED
+                $table->date('transaction_date')->nullable();
+                $table->string('document_name', 180);
+                $table->string('purchase_from', 180)->nullable();
+                $table->date('issue_date')->nullable();
+                $table->date('expiry_date')->nullable();
+                $table->boolean('is_lifetime')->default(false);
+                $table->string('payment_mode', 60)->nullable();
+                $table->text('remarks')->nullable();
+                $table->string('file_path', 255)->nullable();
+                $table->string('file_original_name', 255)->nullable();
+                $table->string('file_mime', 100)->nullable();
+                $table->unsignedBigInteger('file_size')->nullable();
+                $table->string('file_checksum', 64)->nullable();
+                $table->foreignId('uploaded_by')->nullable()->constrained('users')->nullOnDelete();
+                $table->timestamps();
 
-            $table->unique(['vault_document_id', 'version_number'], 'vault_doc_ver_unique');
-            $table->index(['vault_document_id', 'is_current'], 'vault_doc_ver_current_idx');
-        });
+                $table->unique(['vault_document_id', 'version_number'], 'vault_doc_ver_unique');
+                $table->index(['vault_document_id', 'is_current'], 'vault_doc_ver_current_idx');
+            });
+        }
 
         // Backfill version 1 for any pre-existing vault_documents so history is 100% intact
         $existingDocs = DB::table('vault_documents')->whereNull('deleted_at')->get();

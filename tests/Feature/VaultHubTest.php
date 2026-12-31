@@ -50,6 +50,14 @@ class VaultHubTest extends TestCase
 
     public function test_login_access_dashboard_and_all_six_sidebar_pages_render_cleanly(): void
     {
+        // 1. Default migration-provisioned VAULT_HUB account logs into /vault_hub/home
+        $this->post('/login', [
+            'username' => 'vaulthub',
+            'password' => (string) env('VAULT_DEFAULT_PASSWORD', 'vault@123'),
+        ])->assertRedirect('/vault_hub/home');
+        $this->post('/logout')->assertRedirect('/login');
+
+        // 2. Admin creates an additional VAULT_HUB user (automatically allocated /vault_hub2)
         $admin = $this->createUser('ADMIN', ['username' => 'admin_vault_creator']);
 
         $this->withSession(['auth_user' => $admin->toArray()])
@@ -63,11 +71,11 @@ class VaultHubTest extends TestCase
             ->assertStatus(200)
             ->assertJson(['success' => true]);
 
-        // Login with credentials logs USER_LOGIN activity and redirects to /vault_hub/home
+        // Login with credentials logs USER_LOGIN activity and redirects to /vault_hub2/home
         $this->post('/login', [
             'username' => 'vault_officer',
             'password' => 'vaultpass123',
-        ])->assertRedirect('/vault_hub/home');
+        ])->assertRedirect('/vault_hub2/home');
 
         $this->assertTrue(
             VaultActivityLog::where('activity_type', VaultActivityLog::TYPE_USER_LOGIN)
@@ -77,12 +85,12 @@ class VaultHubTest extends TestCase
 
         // Verify ALL SIX main sidebar pages return HTTP 200 and show the global Upload Document button
         $sixPages = [
-            '/vault_hub/home',
-            '/vault_hub/certificates',
-            '/vault_hub/insurance',
-            '/vault_hub/other-documents',
-            '/vault_hub/notifications',
-            '/vault_hub/activity-log',
+            '/vault_hub2/home',
+            '/vault_hub2/certificates',
+            '/vault_hub2/insurance',
+            '/vault_hub2/other-documents',
+            '/vault_hub2/notifications',
+            '/vault_hub2/activity-log',
         ];
 
         foreach ($sixPages as $uri) {
