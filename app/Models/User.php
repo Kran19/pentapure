@@ -94,6 +94,11 @@ class User extends Authenticatable
         return $this->hasMany(AttendanceSubmission::class, 'created_by');
     }
 
+    public function vaultDocuments(): HasMany
+    {
+        return $this->hasMany(VaultDocument::class, 'created_by');
+    }
+
     public function getAssociatedDataSummary(): array
     {
         $items = [];
@@ -121,6 +126,9 @@ class User extends Authenticatable
         $attendanceSubmissions = $this->attendanceSubmissions()->count();
         if ($attendanceSubmissions > 0) $items['Attendance Submissions'] = $attendanceSubmissions;
 
+        $vaultDocs = $this->vaultDocuments()->count();
+        if ($vaultDocs > 0) $items['Vault Documents'] = $vaultDocs;
+
         $subordinates = $this->subordinates()->count();
         if ($subordinates > 0) $items['Subordinate Users'] = $subordinates;
 
@@ -137,6 +145,7 @@ class User extends Authenticatable
             || $this->productionLogs()->exists()
             || $this->purchaseOrders()->exists()
             || $this->attendanceSubmissions()->exists()
+            || $this->vaultDocuments()->exists()
             || $this->subordinates()->exists();
     }
 

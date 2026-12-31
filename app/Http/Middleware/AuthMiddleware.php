@@ -126,6 +126,21 @@ class AuthMiddleware
                 'attendance_departments' => ['attendance_departments', 'attendance_department', 'departments'],
                 'attendance_workers' => ['attendance_workers', 'attendance_worker', 'workers', 'team'],
                 'attendance_reports' => ['attendance_reports', 'attendance_history', 'reports', 'history'],
+                'vault_hub_home' => ['vault_hub_home', 'vault_hub_documents', 'admin_company_vault'],
+                'vault_hub_certificates' => ['vault_hub_certificates', 'vault_hub_documents', 'admin_company_vault'],
+                'vault_hub_insurance' => ['vault_hub_insurance', 'vault_hub_documents', 'admin_company_vault'],
+                'vault_hub_other_documents' => ['vault_hub_other_documents', 'vault_hub_documents', 'admin_company_vault'],
+                'vault_hub_notifications' => ['vault_hub_notifications', 'vault_hub_reminders', 'admin_company_vault'],
+                'vault_hub_activity_log' => ['vault_hub_activity_log', 'admin_company_vault'],
+                'vault_hub_document_read' => [
+                    'vault_hub_home', 'vault_hub_certificates', 'vault_hub_insurance', 'vault_hub_other_documents',
+                    'vault_hub_notifications', 'vault_hub_documents', 'vault_hub_reminders', 'vault_hub_action', 'admin_company_vault',
+                ],
+                'vault_hub_document_write' => [
+                    'vault_hub_home', 'vault_hub_certificates', 'vault_hub_insurance', 'vault_hub_other_documents',
+                    'vault_hub_documents', 'vault_hub_action', 'admin_company_vault',
+                ],
+                'admin_company_vault' => ['admin_company_vault', 'vault_hub_home', 'vault_hub_certificates'],
             ];
             $keysToCheck = $moduleEquivalents[$moduleKey] ?? [$moduleKey];
 
@@ -266,13 +281,14 @@ class AuthMiddleware
             }
         }
 
-        // Check if $seg1 is a role or user slug prefix (e.g. admin, sub_admin, sub_admin2, cashier, etc.)
-        $isRoleSlug = preg_match('/^(admin|sub_admin|subadmin|stock_manager|stockmanager|cashier|sales|dispatch|attendance|raw|semi|finished)\d*$/i', $seg1);
+        // Check if $seg1 is a role or user slug prefix (e.g. admin, sub_admin, sub_admin2, cashier, vault_hub, etc.)
+        $isRoleSlug = preg_match('/^(admin|sub_admin|subadmin|stock_manager|stockmanager|cashier|sales|dispatch|attendance|vault_hub|vaulthub|raw|semi|finished)\d*$/i', $seg1);
 
         if ($isRoleSlug) {
             $prefix = preg_replace('/\d+$/', '', $seg1);
             if ($prefix === 'subadmin') $prefix = 'sub_admin';
             if ($prefix === 'stockmanager') $prefix = 'stock_manager';
+            if ($prefix === 'vaulthub') $prefix = 'vault_hub';
             $section = $seg2;
             $action = $seg3;
             $subaction = $seg4;
@@ -409,6 +425,25 @@ class AuthMiddleware
             return 'stock_manager_home';
         }
 
+        // 5b. Vault Hub / Company Vault panel routes
+        if (in_array($section, ['vault-hub', 'vault_hub', 'company-vault']) || $prefix === 'vault_hub') {
+            $vhSub = in_array($section, ['vault-hub', 'vault_hub']) ? $action : $section;
+            if (in_array($vhSub, ['home', 'dashboard', '', 'company-vault', 'documents'])) return 'vault_hub_home';
+            if (in_array($vhSub, ['certificates'])) return 'vault_hub_certificates';
+            if (in_array($vhSub, ['insurance'])) return 'vault_hub_insurance';
+            if (in_array($vhSub, ['other-documents'])) return 'vault_hub_other_documents';
+            if (in_array($vhSub, ['notifications', 'reminders'])) return 'vault_hub_notifications';
+            if (in_array($vhSub, ['activity-log'])) return 'vault_hub_activity_log';
+            if (in_array($vhSub, ['upload', 'action'])) return 'vault_hub_document_write';
+            if (in_array($vhSub, ['document', 'version', 'renewal'])) {
+                if ($request->isMethod('GET')) {
+                    return 'vault_hub_document_read';
+                }
+                return 'vault_hub_document_write';
+            }
+            return 'vault_hub_home';
+        }
+
         // 6. Admin Panel routes (or under admin / sub_admin prefix)
         if (in_array($section, ['home', 'dashboard', ''])) {
             if ($prefix === 'sub_admin' && in_array($section, ['home', ''])) {
@@ -435,7 +470,6 @@ class AuthMiddleware
         if (in_array($section, ['cashier-overview'])) return 'admin_cashier_overview';
         if (in_array($section, ['categories'])) return 'admin_categories';
         if (in_array($section, ['notifications'])) return 'admin_notifications';
-        if (in_array($section, ['company-vault'])) return 'admin_company_vault';
 
         return null;
     }
@@ -466,7 +500,13 @@ class AuthMiddleware
             'admin_categories'        => '/' . $slug . '/categories',
             'admin_logs'              => '/' . $slug . '/logs',
             'admin_notifications'     => '/' . $slug . '/notifications',
-            'admin_company_vault'     => '/' . $slug . '/company-vault',
+            'vault_hub_home'            => $isSubAdmin ? '/' . $slug . '/vault-hub/home' : '/vault_hub/home',
+            'vault_hub_certificates'    => $isSubAdmin ? '/' . $slug . '/vault-hub/certificates' : '/vault_hub/certificates',
+            'vault_hub_insurance'       => $isSubAdmin ? '/' . $slug . '/vault-hub/insurance' : '/vault_hub/insurance',
+            'vault_hub_other_documents' => $isSubAdmin ? '/' . $slug . '/vault-hub/other-documents' : '/vault_hub/other-documents',
+            'vault_hub_notifications'   => $isSubAdmin ? '/' . $slug . '/vault-hub/notifications' : '/vault_hub/notifications',
+            'vault_hub_activity_log'    => $isSubAdmin ? '/' . $slug . '/vault-hub/activity-log' : '/vault_hub/activity-log',
+            'admin_company_vault'       => '/' . $slug . '/vault-hub/home',
             'cashier_action'          => $isSubAdmin ? '/' . $slug . '/cashier/action' : '/cashier2/action',
             'cashier_history'         => $isSubAdmin ? '/' . $slug . '/cashier/history' : '/cashier2/history',
             'cashier_ledger'          => $isSubAdmin ? '/' . $slug . '/cashier/ledger' : '/cashier2/ledger',

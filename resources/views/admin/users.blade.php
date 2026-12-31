@@ -87,8 +87,8 @@
         <label>Role <span class="required-star" style="color:#dc2626 !important; font-weight:700;">*</span></label>
         <select id="u-role" onchange="toggleRoleFields(this.value)">
           <option value="">-- Select Role --</option>
-          @foreach([/*'RAW','SEMI','FINISHED',*/'CASHIER','SALES','DISPATCH','ATTENDANCE','ADMIN','SUB_ADMIN','STOCK_MANAGER'] as $r)
-            <option value="{{ $r }}">{{ $r }}</option>
+          @foreach([/*'RAW','SEMI','FINISHED',*/'CASHIER','SALES','DISPATCH','ATTENDANCE','VAULT_HUB','ADMIN','SUB_ADMIN','STOCK_MANAGER'] as $r)
+            <option value="{{ $r }}">{{ $r === 'VAULT_HUB' ? 'VAULT HUB' : ($r === 'STOCK_MANAGER' ? 'STOCK MANAGER' : ($r === 'SUB_ADMIN' ? 'SUB ADMIN' : $r)) }}</option>
           @endforeach
         </select>
       </div>
@@ -170,7 +170,14 @@
             ['key' => 'admin_dispatch_activity', 'name' => 'Dispatch Overview', 'url' => '/admin/dispatch-activity'],
             ['key' => 'admin_cashier_overview', 'name' => 'Cashier Overview', 'url' => '/admin/cashier-overview'],
             ['key' => 'admin_notifications', 'name' => 'Notifications', 'url' => '/admin/notifications'],
-            ['key' => 'admin_company_vault', 'name' => 'Company Vault', 'url' => '/admin/company-vault'],
+        ],
+        'Company Vault Panel' => [
+            ['key' => 'vault_hub_home', 'name' => 'Dashboard', 'url' => '/vault_hub/home'],
+            ['key' => 'vault_hub_certificates', 'name' => 'Certificates & Licenses', 'url' => '/vault_hub/certificates'],
+            ['key' => 'vault_hub_insurance', 'name' => 'Insurance', 'url' => '/vault_hub/insurance'],
+            ['key' => 'vault_hub_other_documents', 'name' => 'Other Documents', 'url' => '/vault_hub/other-documents'],
+            ['key' => 'vault_hub_notifications', 'name' => 'Notifications', 'url' => '/vault_hub/notifications'],
+            ['key' => 'vault_hub_activity_log', 'name' => 'Activity Log', 'url' => '/vault_hub/activity-log'],
         ],
         'Cashier Panel' => [
             ['key' => 'cashier_action', 'name' => 'Cashier Action / Entry', 'url' => '/cashier2/action'],

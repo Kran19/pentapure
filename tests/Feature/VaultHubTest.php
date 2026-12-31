@@ -1,0 +1,681 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Models\VaultActivityLog;
+use App\Models\VaultCategory;
+use App\Models\VaultDocument;
+use App\Models\VaultDocumentVersion;
+use App\Models\VaultNotification;
+use App\Services\VaultNotificationService;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class VaultHubTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createUser(string $role, array $overrides = []): User
+    {
+        return User::create(array_merge([
+            'name' => "Test {$role}",
+            'username' => strtolower($role) . '_' . uniqid(),
+            'email' => strtolower($role) . '_' . uniqid() . '@example.com',
+            'phone' => '+91 9898001234',
+            'password' => Hash::make('password123'),
+            'role' => $role,
+            'status' => 'ACTIVE',
+            'permissions' => [],
+        ], $overrides));
+    }
+
+    private function fakeValidPdf(string $filename = 'certificate.pdf', string $salt = 'v1'): UploadedFile
+    {
+        $pdfBytes = "%PDF-1.4\n% {$salt}\n1 0 obj <<>> endobj\ntrailer <<>>\n%%EOF\n";
+
+        return UploadedFile::fake()->createWithContent($filename, $pdfBytes);
+    }
+
+    private function fakeValidJpg(string $filename = 'policy.jpg', string $salt = 'v1'): UploadedFile
+    {
+        $jpgBytes = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" . $salt . "\xFF\xD9";
+
+        return UploadedFile::fake()->createWithContent($filename, $jpgBytes);
+    }
+
+    public function test_login_access_dashboard_and_all_six_sidebar_pages_render_cleanly(): void
+    {
+        $admin = $this->createUser('ADMIN', ['username' => 'admin_vault_creator']);
+
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'name' => 'Compliance Officer',
+                'username' => 'vault_officer',
+                'phone' => '+91 9825011122',
+                'role' => 'VAULT_HUB',
+                'password' => 'vaultpass123',
+            ])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        // Login with credentials logs USER_LOGIN activity and redirects to /vault_hub/home
+        $this->post('/login', [
+            'username' => 'vault_officer',
+            'password' => 'vaultpass123',
+        ])->assertRedirect('/vault_hub/home');
+
+        $this->assertTrue(
+            VaultActivityLog::where('activity_type', VaultActivityLog::TYPE_USER_LOGIN)
+                ->where('user_name', 'Compliance Officer')
+                ->exists()
+        );
+
+        // Verify ALL SIX main sidebar pages return HTTP 200 and show the global Upload Document button
+        $sixPages = [
+            '/vault_hub/home',
+            '/vault_hub/certificates',
+            '/vault_hub/insurance',
+            '/vault_hub/other-documents',
+            '/vault_hub/notifications',
+            '/vault_hub/activity-log',
+        ];
+
+        foreach ($sixPages as $uri) {
+            $res = $this->get($uri);
+            $res->assertStatus(200);
+            $html = $res->getContent();
+
+            // Exactly 6 sidebar nav links
+            $this->assertSame(6, substr_count($html, 'class="cv-nav-link'), "Expected exactly 6 sidebar links on {$uri}");
+            $this->assertStringContainsString('cvOpenUploadModal', $html);
+            $this->assertStringContainsString('Certificates &amp; Licenses', $html);
+            $this->assertStringContainsString('Insurance', $html);
+            $this->assertStringContainsString('Other Documents', $html);
+            $this->assertStringContainsString('Notifications', $html);
+            $this->assertStringContainsString('Activity Log', $html);
+        }
+
+        // Logout logs USER_LOGOUT
+        $this->post('/logout')->assertRedirect('/login');
+        $this->assertTrue(
+            VaultActivityLog::where('activity_type', VaultActivityLog::TYPE_USER_LOGOUT)
+                ->where('user_name', 'Compliance Officer')
+                ->exists()
+        );
+    }
+
+    public function test_upload_certificate_insurance_other_view_download_update_version_and_renew_policy(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Vault Lead']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $otherCat = VaultCategory::where('slug', VaultDocument::VAULT_OTHER)->firstOrFail();
+
+        $today = Carbon::now('Asia/Kolkata');
+
+        // 1. Upload permanent certificate (No Expiry)
+        $certPdf = $this->fakeValidPdf('gst-certificate.pdf', 'cert-v1');
+        $certRes = $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'GST Registration Certificate',
+            'purchase_from' => 'GST Department',
+            'issue_date' => $today->copy()->subYear()->toDateString(),
+            'is_lifetime' => '1',
+            'payment_mode' => 'N/A (No Payment)',
+            'remarks' => 'Primary company GSTIN',
+            'document_file' => $certPdf,
+        ]);
+        $certRes->assertStatus(201)->assertJson(['success' => true]);
+
+        $certDoc = VaultDocument::where('title', 'GST Registration Certificate')->firstOrFail();
+        $this->assertTrue($certDoc->is_lifetime);
+        $this->assertSame('PERMANENT', $certDoc->computed_status);
+        $this->assertNotEmpty($certDoc->file_checksum);
+        $this->assertSame(64, strlen($certDoc->file_checksum));
+        $this->assertSame(1, $certDoc->current_version);
+        $this->assertSame(1, $certDoc->versions()->count());
+
+        // 2. Upload expiring Insurance Policy (5 days remaining -> Expiring Soon)
+        $insPdfV1 = $this->fakeValidPdf('fire-policy-2026.pdf', 'ins-v1');
+        $insRes = $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'Factory Fire Insurance Policy',
+            'purchase_from' => 'HDFC Ergo',
+            'issue_date' => $today->copy()->subMonths(11)->toDateString(),
+            'expiry_date' => $today->copy()->addDays(5)->toDateString(),
+            'payment_mode' => 'Bank',
+            'remarks' => 'Main factory block coverage',
+            'document_file' => $insPdfV1,
+        ]);
+        $insRes->assertStatus(201)->assertJson(['success' => true]);
+
+        $insDoc = VaultDocument::where('title', 'Factory Fire Insurance Policy')->firstOrFail();
+        $this->assertSame('EXPIRING_SOON', $insDoc->computed_status);
+        $insV1Path = $insDoc->file_path;
+        $insV1Record = VaultDocumentVersion::where('vault_document_id', $insDoc->id)->where('version_number', 1)->firstOrFail();
+
+        // 3. Upload Other Document (JPG, active > 15 days)
+        $otherJpg = $this->fakeValidJpg('office-lease.jpg', 'other-v1');
+        $otherRes = $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $otherCat->id,
+            'document_name' => 'Office Rent Agreement',
+            'purchase_from' => 'Shreeji Estates',
+            'issue_date' => $today->copy()->subMonth()->toDateString(),
+            'expiry_date' => $today->copy()->addDays(180)->toDateString(),
+            'payment_mode' => 'G Pay',
+            'remarks' => '11-month agreement',
+            'document_file' => $otherJpg,
+        ]);
+        $otherRes->assertStatus(201)->assertJson(['success' => true]);
+        $otherDoc = VaultDocument::where('title', 'Office Rent Agreement')->firstOrFail();
+        $this->assertSame('ACTIVE', $otherDoc->computed_status);
+
+        // 4. Preview & Download current document + verify Activity Log entries
+        $this->withSession($session)
+            ->get("/vault_hub/document/{$certDoc->id}/file?preview=1")
+            ->assertStatus(200)
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $this->withSession($session)
+            ->get("/vault_hub/document/{$certDoc->id}/file?download=1")
+            ->assertStatus(200)
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $this->assertTrue(VaultActivityLog::where('activity_type', VaultActivityLog::TYPE_DOCUMENT_PREVIEWED)->exists());
+        $this->assertTrue(VaultActivityLog::where('activity_type', VaultActivityLog::TYPE_DOCUMENT_DOWNLOADED)->exists());
+
+        // 5. Update Document Version on Other Document -> v2 created, v1 preserved
+        $otherPdfV2 = $this->fakeValidPdf('office-lease-amended.pdf', 'other-v2');
+        $oldOtherPath = $otherDoc->file_path;
+
+        $this->withSession($session)->postJson("/vault_hub/document/{$otherDoc->id}/version", [
+            'document_name' => 'Office Rent Agreement (Amended)',
+            'purchase_from' => 'Shreeji Estates',
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(330)->toDateString(),
+            'payment_mode' => 'Bank',
+            'remarks' => 'Updated addendum clause',
+            'document_file' => $otherPdfV2,
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $otherDoc->refresh();
+        $this->assertSame(2, $otherDoc->current_version);
+        $this->assertSame(2, $otherDoc->versions()->count());
+        Storage::disk('local')->assertExists($oldOtherPath);
+        Storage::disk('local')->assertExists($otherDoc->file_path);
+
+        // Verify previous version v1 is still downloadable via /version/{id}/file
+        $otherV1 = VaultDocumentVersion::where('vault_document_id', $otherDoc->id)->where('version_number', 1)->firstOrFail();
+        $this->assertFalse($otherV1->is_current);
+        $this->withSession($session)
+            ->get("/vault_hub/version/{$otherV1->id}/file?download=1")
+            ->assertStatus(200);
+
+        // 6. Renew Insurance Policy -> creates v2, preserves v1 policy file forever, resolves old expiry notifications
+        $insPdfV2 = $this->fakeValidPdf('fire-policy-2027.pdf', 'ins-v2');
+        $this->withSession($session)->postJson("/vault_hub/document/{$insDoc->id}/renew", [
+            'document_name' => 'Factory Fire Insurance Policy',
+            'purchase_from' => 'HDFC Ergo',
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(365)->toDateString(),
+            'payment_mode' => 'Bank',
+            'remarks' => 'Renewed for 2027-2028',
+            'document_file' => $insPdfV2,
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $insDoc->refresh();
+        $this->assertSame(2, $insDoc->current_version);
+        $this->assertSame('ACTIVE', $insDoc->computed_status);
+        $this->assertSame(2, $insDoc->versions()->count());
+        Storage::disk('local')->assertExists($insV1Path);
+        Storage::disk('local')->assertExists($insDoc->file_path);
+
+        // Previous policy version v1 remains viewable & downloadable
+        $this->withSession($session)
+            ->get("/vault_hub/version/{$insV1Record->id}/file?download=1")
+            ->assertStatus(200);
+
+        // Old expiry notifications for insurance policy were resolved after renewal
+        $this->assertSame(
+            0,
+            VaultNotification::where('vault_document_id', $insDoc->id)
+                ->whereIn('type', [VaultNotification::TYPE_EXPIRING_SOON, VaultNotification::TYPE_EXPIRED])
+                ->where('is_resolved', false)
+                ->count()
+        );
+
+        // Activity log recorded uploads, version creation, and renewal
+        $this->assertTrue(VaultActivityLog::where('activity_type', VaultActivityLog::TYPE_DOCUMENT_UPLOADED)->exists());
+        $this->assertTrue(VaultActivityLog::where('activity_type', VaultActivityLog::TYPE_VERSION_CREATED)->exists());
+        $this->assertTrue(VaultActivityLog::where('activity_type', VaultActivityLog::TYPE_POLICY_RENEWED)->exists());
+    }
+
+    public function test_notification_milestones_duplicate_prevention_permanent_exclusion_and_mark_read(): void
+    {
+        $vaultUser = $this->createUser('VAULT_HUB');
+        $session = ['auth_user' => $vaultUser->toArray()];
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $today = Carbon::now('Asia/Kolkata');
+
+        $expiredDoc = VaultDocument::create([
+            'vault_category_id' => $certCat->id,
+            'title' => 'Expired Trade License',
+            'purchase_from' => 'Municipal Corp',
+            'issue_date' => $today->copy()->subYear()->toDateString(),
+            'expiry_date' => $today->copy()->subDays(3)->toDateString(),
+            'is_lifetime' => false,
+            'current_version' => 1,
+            'status' => VaultDocument::STATUS_ACTIVE,
+        ]);
+
+        $soonDoc = VaultDocument::create([
+            'vault_category_id' => $certCat->id,
+            'title' => 'Factory Boiler Certificate',
+            'purchase_from' => 'Boiler Inspectorate',
+            'issue_date' => $today->copy()->subMonths(11)->toDateString(),
+            'expiry_date' => $today->copy()->addDays(7)->toDateString(),
+            'is_lifetime' => false,
+            'current_version' => 1,
+            'status' => VaultDocument::STATUS_ACTIVE,
+        ]);
+
+        $permDoc = VaultDocument::create([
+            'vault_category_id' => $certCat->id,
+            'title' => 'Company PAN Card',
+            'purchase_from' => 'Income Tax Dept',
+            'issue_date' => $today->copy()->subYears(3)->toDateString(),
+            'expiry_date' => null,
+            'is_lifetime' => true,
+            'current_version' => 1,
+            'status' => VaultDocument::STATUS_ACTIVE,
+        ]);
+
+        $notifService = app(VaultNotificationService::class);
+        $firstRun = $notifService->syncExpiryMilestones();
+        $secondRun = $notifService->syncExpiryMilestones();
+
+        $this->assertSame(2, $firstRun['created']);
+        $this->assertSame(0, $secondRun['created'], 'Duplicate milestone notifications must not be created');
+
+        // Permanent document NEVER gets expiry notifications
+        $this->assertSame(0, VaultNotification::where('vault_document_id', $permDoc->id)->count());
+        $this->assertSame('PERMANENT', $permDoc->computed_status);
+        $this->assertSame('EXPIRED', $expiredDoc->computed_status);
+        $this->assertSame('EXPIRING_SOON', $soonDoc->computed_status);
+
+        // Mark single notification as read and mark all as read
+        $notif = VaultNotification::where('vault_document_id', $expiredDoc->id)->firstOrFail();
+        $this->withSession($session)
+            ->postJson("/vault_hub/notifications/{$notif->id}/read")
+            ->assertStatus(200)
+            ->assertJson(['success' => true, 'unread_count' => 1]);
+
+        $this->withSession($session)
+            ->postJson('/vault_hub/notifications/read-all')
+            ->assertStatus(200)
+            ->assertJson(['success' => true, 'unread_count' => 0]);
+
+        // Search & filter on Dashboard & Vault pages
+        $this->withSession($session)
+            ->get('/vault_hub/home?search=Boiler')
+            ->assertStatus(200)
+            ->assertSee('Factory Boiler Certificate')
+            ->assertDontSee('Expired Trade License');
+
+        $this->withSession($session)
+            ->get('/vault_hub/certificates?status=permanent')
+            ->assertStatus(200)
+            ->assertSee('Company PAN Card')
+            ->assertDontSee('Expired Trade License');
+    }
+
+    public function test_upload_validation_blocks_spoofed_files_and_bad_dates_and_enforces_rbac(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB');
+        $salesUser = $this->createUser('SALES');
+        $viewerSub = $this->createUser('SUB_ADMIN', [
+            'permissions' => ['view_vault_hub_home', 'view_vault_hub_certificates'],
+        ]);
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $today = Carbon::now('Asia/Kolkata');
+
+        // Reject spoofed PHP renamed to .pdf
+        $spoof = UploadedFile::fake()->createWithContent('bad.pdf', '<?php system("id"); ?>');
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson('/vault_hub/upload', [
+                'vault_category_id' => $certCat->id,
+                'document_name' => 'Bad File',
+                'issue_date' => $today->toDateString(),
+                'expiry_date' => $today->copy()->addDays(30)->toDateString(),
+                'document_file' => $spoof,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('document_file');
+
+        // Reject expiry date earlier than issue date
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson('/vault_hub/upload', [
+                'vault_category_id' => $certCat->id,
+                'document_name' => 'Invalid Dates',
+                'issue_date' => $today->toDateString(),
+                'expiry_date' => $today->copy()->subDays(2)->toDateString(),
+                'document_file' => $this->fakeValidPdf(),
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('expiry_date');
+
+        // Reject unauthorized SALES role across Vault Hub pages
+        $this->withSession(['auth_user' => $salesUser->toArray()])
+            ->get('/vault_hub/home')
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $salesUser->toArray()])
+            ->get('/vault_hub/activity-log')
+            ->assertStatus(403);
+
+        // View-Only SUB_ADMIN can read Certificates (200) but cannot upload (403)
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->get('/sub_admin/vault-hub/certificates')
+            ->assertStatus(200);
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->postJson('/sub_admin/vault-hub/upload', [
+                'vault_category_id' => $certCat->id,
+                'document_name' => 'Blocked Upload',
+                'issue_date' => $today->toDateString(),
+                'is_lifetime' => '1',
+                'document_file' => $this->fakeValidPdf(),
+            ])
+            ->assertStatus(403);
+
+        // External SSO endpoint stays removed
+        $this->postJson('/api/vault-auth/verify', ['login_id' => 'admin', 'password' => 'x'])
+            ->assertStatus(404);
+    }
+
+    public function test_stop_and_resume_policy_and_documents_across_all_three_vaults(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB');
+        $viewerSub = $this->createUser('SUB_ADMIN', [
+            'permissions' => ['view_vault_hub_home', 'view_vault_hub_insurance', 'view_vault_hub_certificates', 'view_vault_hub_other_documents'],
+        ]);
+
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $otherCat = VaultCategory::where('slug', VaultDocument::VAULT_OTHER)->firstOrFail();
+        $today = Carbon::now('Asia/Kolkata');
+
+        // Upload 1 expiring/overdue document in each of the 3 vaults
+        $uploads = [
+            [$certCat->id, 'Old Trade License', $today->copy()->subDays(4)->toDateString()],
+            [$insCat->id, 'Truck Commercial Insurance', $today->copy()->addDays(6)->toDateString()],
+            [$otherCat->id, 'Old Warehouse Lease', $today->copy()->addDays(9)->toDateString()],
+        ];
+
+        $docIds = [];
+        foreach ($uploads as [$catId, $name, $expDate]) {
+            $res = $this->withSession(['auth_user' => $vaultUser->toArray()])
+                ->postJson('/vault_hub/upload', [
+                    'vault_category_id' => $catId,
+                    'document_name' => $name,
+                    'purchase_from' => 'Test Vendor',
+                    'issue_date' => $today->copy()->subYear()->toDateString(),
+                    'expiry_date' => $expDate,
+                    'payment_mode' => 'Bank',
+                    'document_file' => $this->fakeValidPdf(strtolower(str_replace(' ', '_', $name)) . '.pdf'),
+                ]);
+            $res->assertStatus(201)->assertJson(['success' => true]);
+            $docIds[] = (int) $res->json('document.id');
+        }
+
+        [$certId, $insId, $otherId] = $docIds;
+        $this->assertEquals(3, VaultDocument::needsAttention()->count());
+
+        // View-Only SUB_ADMIN is blocked from stopping or resuming (403)
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->postJson("/sub_admin/vault-hub/document/{$insId}/stop", ['reason' => 'Unauthorized attempt'])
+            ->assertStatus(403);
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->postJson("/sub_admin/vault-hub/document/{$insId}/resume")
+            ->assertStatus(403);
+
+        // Stop all 3 documents (Certificates, Insurance, Other)
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson("/vault_hub/document/{$insId}/stop", ['reason' => 'Truck sold in Dec 2026'])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson("/vault_hub/document/{$certId}/stop", ['reason' => 'Branch closed'])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson("/vault_hub/document/{$otherId}/stop", ['reason' => 'Lease ended'])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        // Verify backend status, exclusion from urgent reminders/expired/expiring counts, and preserved files/versions
+        $insDoc = VaultDocument::with('versions')->findOrFail($insId);
+        $this->assertTrue($insDoc->is_stopped);
+        $this->assertEquals('STOPPED', $insDoc->computed_status);
+        $this->assertEquals('Truck sold in Dec 2026', $insDoc->stopped_reason);
+        $this->assertNotNull($insDoc->stopped_at);
+        $this->assertCount(1, $insDoc->versions);
+
+        // None of the 3 stopped docs trigger expiry attention, expired, or expiring soon counts
+        $this->assertEquals(0, VaultDocument::needsAttention()->count());
+        $this->assertEquals(0, VaultDocument::expired()->count());
+        $this->assertEquals(0, VaultDocument::expiringInDays(15)->count());
+        $this->assertEquals(3, VaultDocument::stoppedOnly()->count());
+
+        // Stale expiry notifications for stopped docs were resolved
+        $this->assertEquals(
+            0,
+            VaultNotification::whereIn('vault_document_id', $docIds)
+                ->whereIn('type', [VaultNotification::TYPE_EXPIRING_SOON, VaultNotification::TYPE_EXPIRED])
+                ->where('is_resolved', false)
+                ->count()
+        );
+
+        // Stopped filter works cleanly across Dashboard + all 3 vaults, and files stay downloadable
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get('/vault_hub/insurance?status=stopped')
+            ->assertStatus(200)
+            ->assertSee('Truck Commercial Insurance')
+            ->assertSee('Stopped')
+            ->assertSee('Resume Policy');
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get('/vault_hub/certificates?status=stopped')
+            ->assertStatus(200)
+            ->assertSee('Old Trade License')
+            ->assertSee('Resume Document');
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get('/vault_hub/other-documents?status=stopped')
+            ->assertStatus(200)
+            ->assertSee('Old Warehouse Lease')
+            ->assertSee('Resume Document');
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get("/vault_hub/document/{$insId}/file?download=1")
+            ->assertStatus(200);
+
+        // Activity log recorded DOCUMENT_STOPPED
+        $this->assertDatabaseHas('vault_activity_logs', [
+            'vault_document_id' => $insId,
+            'activity_type' => VaultActivityLog::TYPE_DOCUMENT_STOPPED,
+        ]);
+
+        // Resume Insurance policy and confirm expiry tracking + activity log resume
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson("/vault_hub/document/{$insId}/resume")
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $insDoc->refresh();
+        $this->assertFalse($insDoc->is_stopped);
+        $this->assertEquals('EXPIRING_SOON', $insDoc->computed_status);
+        $this->assertNull($insDoc->stopped_at);
+        $this->assertNull($insDoc->stopped_reason);
+        $this->assertEquals(1, VaultDocument::needsAttention()->count());
+        $this->assertDatabaseHas('vault_activity_logs', [
+            'vault_document_id' => $insId,
+            'activity_type' => VaultActivityLog::TYPE_DOCUMENT_RESUMED,
+        ]);
+    }
+
+    public function test_production_edge_cases_security_integrity_resumed_alerts_and_cli(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB');
+        $adminUser = $this->createUser('ADMIN');
+        $dispatchUser = $this->createUser('DISPATCH');
+        $cashierUser = $this->createUser('CASHIER');
+        $viewerSub = $this->createUser('SUB_ADMIN', [
+            'permissions' => ['view_vault_hub_home', 'view_vault_hub_notifications'],
+        ]);
+
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $today = Carbon::now('Asia/Kolkata');
+
+        // 1. Unauthenticated guest redirected to login across all 6 Vault pages
+        foreach (['/vault_hub/home', '/vault_hub/certificates', '/vault_hub/insurance', '/vault_hub/other-documents', '/vault_hub/notifications', '/vault_hub/activity-log'] as $url) {
+            $this->get($url)->assertRedirect('/login');
+        }
+
+        // 2. Non-Vault roles blocked with 403
+        foreach ([$dispatchUser, $cashierUser] as $blocked) {
+            $this->withSession(['auth_user' => $blocked->toArray()])
+                ->get('/vault_hub/home')
+                ->assertStatus(403);
+        }
+
+        // 3. Reject inactive legacy vault_category_id injection (422)
+        $legacyCat = VaultCategory::create([
+            'name' => 'Legacy Inactive Bucket',
+            'slug' => 'legacy-inactive-bucket',
+            'default_reminder_days' => 15,
+            'color' => '#64748B',
+            'is_active' => false,
+        ]);
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson('/vault_hub/upload', [
+                'vault_category_id' => $legacyCat->id,
+                'document_name' => 'Legacy Category Injection',
+                'issue_date' => $today->toDateString(),
+                'is_lifetime' => '1',
+                'document_file' => $this->fakeValidPdf(),
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('vault_category_id');
+
+        // 4. Reject mismatched JPEG bytes renamed to .pdf (422)
+        $jpegRenamedToPdf = UploadedFile::fake()->createWithContent('fake.pdf', "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xFF\xD9");
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson('/vault_hub/upload', [
+                'vault_category_id' => $certCat->id,
+                'document_name' => 'Extension Mismatch',
+                'issue_date' => $today->toDateString(),
+                'is_lifetime' => '1',
+                'document_file' => $jpegRenamedToPdf,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('document_file');
+
+        // 5. Upload a 180-character max-length title expiring in 10 days (tests MySQL VARCHAR(200) notification title cap)
+        $longTitle = str_repeat('Factory Safety & Environmental Compliance Permit ', 3) . '2026-2027-MAXLEN';
+        $longTitle = substr($longTitle, 0, 180);
+        $uploadRes = $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson('/vault_hub/upload', [
+                'vault_category_id' => $certCat->id,
+                'document_name' => $longTitle,
+                'purchase_from' => 'GPCB Board',
+                'issue_date' => $today->copy()->subMonths(6)->toDateString(),
+                'expiry_date' => $today->copy()->addDays(10)->toDateString(),
+                'payment_mode' => 'Bank',
+                'document_file' => $this->fakeValidPdf('gpcb.pdf'),
+            ]);
+        $uploadRes->assertStatus(201)->assertJson(['success' => true]);
+        $docId = (int) $uploadRes->json('document.id');
+
+        // Every generated notification title fits safely within VARCHAR(200)
+        VaultNotification::where('vault_document_id', $docId)->get()->each(function ($n) {
+            $this->assertLessThanOrEqual(200, strlen($n->title));
+        });
+
+        // 6. Stop -> milestone notification resolves; Resume -> exact same milestone re-opens without duplicating rows!
+        $this->assertSame(1, VaultNotification::where('vault_document_id', $docId)->where('milestone_key', '15_DAYS')->where('is_resolved', false)->count());
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson("/vault_hub/document/{$docId}/stop", ['reason' => 'Temporarily paused'])
+            ->assertStatus(200);
+        $this->assertSame(0, VaultNotification::where('vault_document_id', $docId)->where('milestone_key', '15_DAYS')->where('is_resolved', false)->count());
+
+        // Preview JSON reports Stopped status for current version
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->getJson("/vault_hub/document/{$docId}")
+            ->assertStatus(200)
+            ->assertJsonPath('document.computed_status', 'STOPPED')
+            ->assertJsonPath('document.versions.0.version_status', 'Stopped');
+
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson("/vault_hub/document/{$docId}/resume")
+            ->assertStatus(200);
+        $this->assertSame(1, VaultNotification::where('vault_document_id', $docId)->where('milestone_key', '15_DAYS')->count());
+        $this->assertSame(1, VaultNotification::where('vault_document_id', $docId)->where('milestone_key', '15_DAYS')->where('is_resolved', false)->count());
+
+        // 7. Milestone superseding: when expiry moves past today, old 15_DAYS auto-resolves and only AFTER_EXPIRY stays open
+        $doc = VaultDocument::findOrFail($docId);
+        $doc->expiry_date = $today->copy()->subDays(2)->toDateString();
+        $doc->save();
+        app(VaultNotificationService::class)->syncExpiryMilestones();
+        $this->assertSame(0, VaultNotification::where('vault_document_id', $docId)->where('milestone_key', '15_DAYS')->where('is_resolved', false)->count());
+        $this->assertSame(1, VaultNotification::where('vault_document_id', $docId)->where('milestone_key', 'AFTER_EXPIRY')->where('is_resolved', false)->count());
+
+        // 8. Renewal rejects expiry_date earlier than today even when issue_date is omitted (422)
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->postJson("/vault_hub/document/{$docId}/renew", [
+                'expiry_date' => $today->copy()->subDays(5)->toDateString(),
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('expiry_date');
+
+        // 9. View-Only SUB_ADMIN on Notifications sees page (200), does not see Mark Read button, and gets 403 on write POST
+        $notifId = (int) VaultNotification::where('vault_document_id', $docId)->where('is_resolved', false)->value('id');
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->get('/sub_admin/vault-hub/notifications')
+            ->assertStatus(200)
+            ->assertDontSee('Mark All as Read')
+            ->assertDontSee('>Mark Read<', false);
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->postJson("/sub_admin/vault-hub/notifications/{$notifId}/read")
+            ->assertStatus(403);
+
+        // 10. ADMIN accesses all 6 Vault pages via /admin/vault-hub/*
+        foreach (['/admin/vault-hub/home', '/admin/vault-hub/certificates', '/admin/vault-hub/insurance', '/admin/vault-hub/other-documents', '/admin/vault-hub/notifications', '/admin/vault-hub/activity-log'] as $adminUrl) {
+            $this->withSession(['auth_user' => $adminUser->toArray()])
+                ->get($adminUrl)
+                ->assertStatus(200);
+        }
+
+        // 11. Path traversal guard + SHA-256 tamper detection
+        $fileService = app(\App\Services\VaultFileService::class);
+        $this->assertFalse($fileService->isSafeVaultPath('../.env'));
+        $this->assertFalse($fileService->isSafeVaultPath('vault_documents/../.env'));
+        $this->assertFalse($fileService->isSafeVaultPath('/etc/passwd'));
+        $this->assertTrue($fileService->isSafeVaultPath('vault_documents/2026/12/test.pdf'));
+
+        Storage::disk('local')->put($doc->file_path, '%PDF-1.4 TAMPERED BYTES');
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get("/vault_hub/document/{$docId}/file?download=1")
+            ->assertStatus(500);
+
+        // 12. Artisan reminder CLI runs cleanly
+        $this->artisan('vault:send-expiry-reminders --force')
+            ->assertExitCode(0);
+    }
+}

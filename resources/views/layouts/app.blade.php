@@ -72,6 +72,7 @@
           $role = strtolower($sessUser['role'] ?? 'user');
           if ($role === 'sub_admin') $role = 'admin';
           if (str_contains($role, 'stock_manager')) $role = 'stock_manager';
+          if (str_contains($role, 'vault_hub')) $role = 'vault_hub';
           if (str_contains($role, 'cashier')) $role = 'cashier';
           if (str_contains($role, 'attendance')) $role = 'attendance';
           
@@ -84,6 +85,35 @@
           <span>PPF</span>
         </div>
 
+        @if($role === 'vault_hub')
+        <a href="{{ url($prefix . '/home') }}" class="nav-item {{ $currentRoute == 'home' ? 'active' : '' }}" style="text-decoration:none;">
+          <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+          <span>Home</span>
+        </a>
+        <a href="{{ url($prefix . '/documents') }}" class="nav-item {{ $currentRoute == 'documents' ? 'active' : '' }}" style="text-decoration:none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          <span>Docs</span>
+        </a>
+        <a href="{{ url($prefix . '/action') }}" class="nav-item {{ $currentRoute == 'action' ? 'active' : '' }}" style="text-decoration:none;">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>
+          <span>Add</span>
+        </a>
+        <a href="{{ url($prefix . '/reminders') }}" class="nav-item {{ in_array($currentRoute, ['reminders', 'history']) ? 'active' : '' }}" style="text-decoration:none; position:relative;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+          <span>Alerts</span>
+          @if(($sidebarVaultAttentionCount ?? 0) > 0)
+            <span style="position:absolute; top:2px; right:8px; background:#dc2626; color:#ffffff !important; font-size:10px; font-weight:700; padding:1px 5px; border-radius:10px; line-height:1;">{{ $sidebarVaultAttentionCount }}</span>
+          @endif
+        </a>
+        <a href="{{ url($prefix . '/categories') }}" class="nav-item desktop-only {{ $currentRoute == 'categories' ? 'active' : '' }}" style="text-decoration:none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+          <span>Categories</span>
+        </a>
+        <a href="{{ url($prefix . '/profile') }}" class="nav-item {{ $currentRoute == 'profile' ? 'active' : '' }}" style="text-decoration:none;">
+          <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          <span>Profile</span>
+        </a>
+        @else
         <a href="{{ url($prefix . '/home') }}" class="nav-item {{ $currentRoute == 'home' ? 'active' : '' }}" style="text-decoration:none;">
           <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
           <span>Home</span>
@@ -135,6 +165,7 @@
           <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
           <span>Profile</span>
         </a>
+        @endif
 
         <div class="nav-footer desktop-only">
           <button class="logout-btn" onclick="app.logout()">
@@ -154,6 +185,7 @@
                   'sales' => ['Sales', 'SALES'],
                   'dispatch' => ['Dispatch', 'DISPATCH'],
                   'attendance' => ['Attendance', 'ATTENDANCE'],
+                  'vault_hub' => ['Vault Hub', 'VAULT HUB'],
                   'stock_manager' => ['Stock Manager', 'STOCK MANAGER'],
                   'admin' => ['Admin', 'ADMIN'],
                   'sub_admin' => ['Sub Admin', 'SUB ADMIN'],
@@ -168,6 +200,7 @@
                     'SALES' => 'SALES',
                     'DISPATCH' => 'DISPATCH',
                     'ATTENDANCE' => 'ATTENDANCE',
+                    'VAULT_HUB', 'VAULTHUB' => 'VAULT HUB',
                     default => str_replace('_', ' ', strtoupper($rawRole)),
                 };
               @endphp

@@ -179,7 +179,7 @@ class AdminController extends Controller
         $rules = [
             'name'     => 'required|string|max:100',
             'username' => 'required|string|max:50|unique:users,username,' . ($request->user_id ?? 'NULL') . ',id',
-            'role'     => 'required|in:ADMIN,SUB_ADMIN,STOCK_MANAGER,CASHIER,SALES,DISPATCH,ATTENDANCE', // RAW, SEMI, FINISHED disabled
+            'role'     => 'required|in:ADMIN,SUB_ADMIN,STOCK_MANAGER,CASHIER,SALES,DISPATCH,ATTENDANCE,VAULT_HUB', // RAW, SEMI, FINISHED disabled
             'branch'   => 'required_if:role,CASHIER|nullable|string|max:100',
             'phone'    => 'nullable|string|max:20',
             'email'    => 'nullable|email',
@@ -4373,66 +4373,5 @@ class AdminController extends Controller
         }
 
         return redirect()->back()->with('success', 'Note updated successfully!');
-    }
-
-    /**
-     * Launch standalone Company Vault portal via short-lived signed HMAC-SHA256 SSO token.
-     */
-    public function openCompanyVault(Request $request)
-    {
-        $vaultUrl = rtrim((string) config('services.company_vault.url'), '/');
-        $secret = (string) config('services.company_vault.sso_secret');
-
-        if ($vaultUrl === '' || $secret === '') {
-            return redirect()->back()->with('error', 'Company Vault URL or SSO secret is not configured yet.');
-        }
-
-        $sessUser = session('auth_user') ?? [];
-        $user = isset($sessUser['id']) ? User::find($sessUser['id']) : null;
-        if (! $user || strtoupper((string) $user->status) === 'BLOCKED') {
-            return redirect()->route('global.login')->with('error', 'Please login to continue.');
-        }
-
-        $roleUpper = strtoupper((string) $user->role);
-        $perms = $user->permissions ?? [];
-        if (is_string($perms)) {
-            $perms = json_decode($perms, true) ?: [];
-        }
-        $normPerms = is_array($perms) ? array_map(fn ($p) => is_string($p) ? strtolower(trim($p)) : $p, $perms) : [];
-
-        $vaultRole = 'viewer';
-        if ($roleUpper === 'ADMIN') {
-            $vaultRole = 'admin';
-        } elseif ($roleUpper === 'SUB_ADMIN' || $roleUpper === 'STOCK_MANAGER') {
-            $canEditVault = in_array('can_manage', $normPerms, true)
-                || in_array('edit_admin_company_vault', $normPerms, true)
-                || in_array('admin_company_vault', $normPerms, true)
-                || in_array('module_admin_company_vault', $normPerms, true);
-            $vaultRole = $canEditVault ? 'document_manager' : 'viewer';
-        }
-
-        $hasUsernameCol = Schema::hasColumn('users', 'username');
-        $username = $hasUsernameCol && ! empty($user->username)
-            ? strtolower(trim((string) $user->username))
-            : strtolower(trim((string) $user->name));
-
-        $now = time();
-        $payload = [
-            'user_id' => $user->id,
-            'username' => $username,
-            'name' => $user->name,
-            'email' => $user->email ?: null,
-            'pentapure_role' => $roleUpper,
-            'vault_role' => $vaultRole,
-            'iat' => $now,
-            'exp' => $now + 60,
-            'nonce' => \Illuminate\Support\Str::random(24),
-        ];
-
-        $payloadB64 = rtrim(strtr(base64_encode((string) json_encode($payload, JSON_UNESCAPED_SLASHES)), '+/', '-_'), '=');
-        $sig = hash_hmac('sha256', $payloadB64, $secret);
-        $target = "{$vaultUrl}/sso/pentapure?token=" . urlencode("{$payloadB64}.{$sig}");
-
-        return redirect()->away($target);
     }
 }

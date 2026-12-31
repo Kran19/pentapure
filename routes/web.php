@@ -10,6 +10,7 @@ use App\Http\Controllers\RawController;
 use App\Http\Controllers\SalesController;
 use App\Http\Controllers\SemiController;
 use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\VaultHubController;
 use Illuminate\Support\Facades\Route;
 
 // ── Root Redirect ──────────────────────────────────────────────────────────
@@ -21,11 +22,10 @@ Route::get('/dispatch', fn () => redirect('/dispatch/home'));
 Route::get('/sales', fn () => redirect('/sales/home'));
 Route::get('/cashier', fn () => redirect('/cashier/home'));
 Route::get('/attendance', fn () => redirect('/attendance/dashboard'));
+Route::get('/vault_hub', fn () => redirect('/vault_hub/home'));
+Route::get('/vault', fn () => redirect('/vault_hub/home'));
 Route::get('/login', [\App\Http\Controllers\AuthController::class, 'showLogin'])->name('global.login');
 Route::post('/login', [\App\Http\Controllers\AuthController::class, 'login'])->name('global.login.post');
-Route::post('/api/vault-auth/verify', [\App\Http\Controllers\AuthController::class, 'verifyForVault'])
-    ->middleware('throttle:30,1')
-    ->name('api.vault_auth.verify');
 Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name('logout');
 Route::match(['get', 'post'], '/global/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name('global.logout');
 
@@ -57,6 +57,7 @@ $defaultRoleSlugs = [
     'ATTENDANCE' => array_merge(['attendance'], array_map(fn($i) => "attendance{$i}", range(2, 50))),
     'SUB_ADMIN' => array_merge(['sub_admin'], array_map(fn($i) => "sub_admin{$i}", range(2, 50))),
     'STOCK_MANAGER' => array_merge(['stock_manager'], array_map(fn($i) => "stock_manager{$i}", range(2, 50))),
+    'VAULT_HUB' => array_merge(['vault_hub'], array_map(fn($i) => "vault_hub{$i}", range(2, 50))),
 ];
 
 $roleSlugs = $defaultRoleSlugs;
@@ -78,7 +79,7 @@ Route::match(['get', 'post'], '/api/notifications/read-all', [\App\Http\Controll
 // ── Shared Routes (Under {user_slug} prefix) ──────────────────────────────
 
 // ─── Global Direct Fallback PDF Routes ─────────────────────────────
-Route::middleware('auth.role:ADMIN,SUB_ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER')->group(function() {
+Route::middleware('auth.role:ADMIN,SUB_ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER,VAULT_HUB')->group(function() {
     Route::get('/history/{panel}/pdf', [\App\Http\Controllers\HistoryPdfController::class, 'download']);
     Route::get('/dispatch/history/pdf', fn(\Illuminate\Http\Request $r) => app(\App\Http\Controllers\HistoryPdfController::class)->download($r, 'DISPATCH'));
     Route::get('/dispatch/report/pdf', fn(\Illuminate\Http\Request $r) => app(\App\Http\Controllers\HistoryPdfController::class)->download($r, 'DISPATCH'));
@@ -130,7 +131,7 @@ Route::middleware('auth.role:ADMIN,SUB_ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CA
     Route::match(['post', 'delete'], '/order/{id}', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
     Route::match(['post', 'delete'], '/order/{id}/delete', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
 });
-Route::prefix('{user_slug}')->middleware('auth.role:ADMIN,SUB_ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER')->group(function() {
+Route::prefix('{user_slug}')->middleware('auth.role:ADMIN,SUB_ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER,VAULT_HUB')->group(function() {
     Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout']);
     Route::get('/bill/{id}/view', [\App\Http\Controllers\CashierController::class, 'viewBill']);
     Route::get('/cashier/bill/{id}/view', [\App\Http\Controllers\CashierController::class, 'viewBill']);
@@ -522,8 +523,34 @@ foreach ($adminSlugs as $slug) {
     Route::get('/cashier-overview',   'cashierOverview')->name($slug.'.cashier_overview');
     Route::match(['get', 'post'], '/cashier-overview/pdf', 'overviewPdf')->name($slug.'.cashier_overview.pdf');
 
-    // ── COMPANY VAULT PORTAL SSO ───────────────────────────────────────────
-    Route::get('/company-vault',      'openCompanyVault')->name($slug.'.company_vault');
+    // ── BUILT-IN COMPANY VAULT (6-Page Document Portal) ────────────────────
+    Route::get('/company-vault',                         fn () => redirect("/{$slug}/vault-hub/home"))->name($slug.'.company_vault');
+    Route::get('/vault-hub',                             fn () => redirect("/{$slug}/vault-hub/home"));
+    Route::get('/vault-hub/home',                        [VaultHubController::class, 'home'])->name($slug.'.vault_hub.home');
+    Route::get('/vault-hub/dashboard',                   [VaultHubController::class, 'home'])->name($slug.'.vault_hub.dashboard');
+    Route::get('/vault-hub/certificates',                [VaultHubController::class, 'certificates'])->name($slug.'.vault_hub.certificates');
+    Route::get('/vault-hub/insurance',                   [VaultHubController::class, 'insurance'])->name($slug.'.vault_hub.insurance');
+    Route::get('/vault-hub/other-documents',             [VaultHubController::class, 'otherDocuments'])->name($slug.'.vault_hub.other_documents');
+    Route::get('/vault-hub/notifications',               [VaultHubController::class, 'notifications'])->name($slug.'.vault_hub.notifications');
+    Route::post('/vault-hub/notifications/{id}/read',    [VaultHubController::class, 'markNotificationRead'])->name($slug.'.vault_hub.notifications.read');
+    Route::post('/vault-hub/notifications/read-all',     [VaultHubController::class, 'markAllNotificationsRead'])->name($slug.'.vault_hub.notifications.read_all');
+    Route::get('/vault-hub/activity-log',                [VaultHubController::class, 'activityLog'])->name($slug.'.vault_hub.activity_log');
+    Route::post('/vault-hub/upload',                     [VaultHubController::class, 'storeDocument'])->name($slug.'.vault_hub.upload');
+    Route::post('/vault-hub/action',                     [VaultHubController::class, 'storeDocument'])->name($slug.'.vault_hub.action.store');
+    Route::post('/vault-hub/document',                   [VaultHubController::class, 'storeDocument']);
+    Route::get('/vault-hub/document/{id}',               [VaultHubController::class, 'showDocument'])->name($slug.'.vault_hub.document.show');
+    Route::post('/vault-hub/document/{id}/version',      [VaultHubController::class, 'updateVersion'])->name($slug.'.vault_hub.document.version');
+    Route::post('/vault-hub/document/{id}',              [VaultHubController::class, 'updateVersion'])->name($slug.'.vault_hub.document.update');
+    Route::post('/vault-hub/document/{id}/renew',        [VaultHubController::class, 'renewDocument'])->name($slug.'.vault_hub.document.renew');
+    Route::post('/vault-hub/document/{id}/stop',         [VaultHubController::class, 'stopDocument'])->name($slug.'.vault_hub.document.stop');
+    Route::post('/vault-hub/document/{id}/resume',       [VaultHubController::class, 'resumeDocument'])->name($slug.'.vault_hub.document.resume');
+    Route::delete('/vault-hub/document/{id}',            [VaultHubController::class, 'destroyDocument'])->name($slug.'.vault_hub.document.destroy');
+    Route::get('/vault-hub/document/{id}/file',          [VaultHubController::class, 'streamFile'])->name($slug.'.vault_hub.document.file');
+    Route::get('/vault-hub/version/{id}/file',           [VaultHubController::class, 'streamVersionFile'])->name($slug.'.vault_hub.version.file');
+    Route::get('/vault-hub/renewal/{id}/file',           [VaultHubController::class, 'streamRenewalFile'])->name($slug.'.vault_hub.renewal.file');
+    Route::get('/vault-hub/documents',                   [VaultHubController::class, 'documents'])->name($slug.'.vault_hub.documents');
+    Route::get('/vault-hub/reminders',                   [VaultHubController::class, 'reminders'])->name($slug.'.vault_hub.reminders');
+    Route::post('/vault-hub/reminders/send',             [VaultHubController::class, 'sendDueReminders'])->name($slug.'.vault_hub.reminders.send');
     Route::get('/cashier-logs',       'cashierActivityLogs')->name($slug.'.cashier.logs');
 
     // Admin Attendance sub-pages (read + full access)
@@ -771,6 +798,42 @@ foreach ($roleSlugs['ATTENDANCE'] ?? [] as $slug) {
     Route::get('/action',             'daily')->name($slug.'.action');
     Route::post('/action',            'storeDailyAttendance');
     Route::get('/profile',            'profile')->name($slug.'.profile');
+    });
+}
+
+// === VAULT HUB (COMPANY VAULT) ROUTES ===
+foreach ($roleSlugs['VAULT_HUB'] ?? [] as $slug) {
+    Route::prefix($slug)->group(function () use ($slug) {
+        Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
+    });
+
+    Route::prefix($slug)->middleware('auth.role:VAULT_HUB,SUB_ADMIN,ADMIN')->controller(VaultHubController::class)->group(function () use ($slug) {
+        Route::get('/',                           fn () => redirect("/{$slug}/home"));
+        Route::get('/home',                       'home')->name($slug.'.home');
+        Route::get('/dashboard',                  'home')->name($slug.'.dashboard');
+        Route::get('/certificates',               'certificates')->name($slug.'.certificates');
+        Route::get('/insurance',                  'insurance')->name($slug.'.insurance');
+        Route::get('/other-documents',            'otherDocuments')->name($slug.'.other_documents');
+        Route::get('/notifications',              'notifications')->name($slug.'.notifications');
+        Route::post('/notifications/{id}/read',   'markNotificationRead')->name($slug.'.notifications.read');
+        Route::post('/notifications/read-all',    'markAllNotificationsRead')->name($slug.'.notifications.read_all');
+        Route::get('/activity-log',               'activityLog')->name($slug.'.activity_log');
+        Route::post('/upload',                    'storeDocument')->name($slug.'.upload');
+        Route::post('/action',                    'storeDocument')->name($slug.'.action.store');
+        Route::post('/document',                  'storeDocument');
+        Route::get('/document/{id}',              'showDocument')->name($slug.'.document.show');
+        Route::post('/document/{id}/version',     'updateVersion')->name($slug.'.document.version');
+        Route::post('/document/{id}',             'updateVersion')->name($slug.'.document.update');
+        Route::post('/document/{id}/renew',       'renewDocument')->name($slug.'.document.renew');
+        Route::post('/document/{id}/stop',        'stopDocument')->name($slug.'.document.stop');
+        Route::post('/document/{id}/resume',      'resumeDocument')->name($slug.'.document.resume');
+        Route::delete('/document/{id}',           'destroyDocument')->name($slug.'.document.destroy');
+        Route::get('/document/{id}/file',         'streamFile')->name($slug.'.document.file');
+        Route::get('/version/{id}/file',          'streamVersionFile')->name($slug.'.version.file');
+        Route::get('/renewal/{id}/file',          'streamRenewalFile')->name($slug.'.renewal.file');
+        Route::get('/documents',                  'documents')->name($slug.'.documents');
+        Route::get('/reminders',                  'reminders')->name($slug.'.reminders');
+        Route::post('/reminders/send',            'sendDueReminders')->name($slug.'.reminders.send');
     });
 }
 

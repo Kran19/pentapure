@@ -22,7 +22,7 @@ class AppServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Schema::defaultStringLength(191);
         \Illuminate\Pagination\Paginator::defaultView('vendor.pagination.custom');
 
-        \Illuminate\Support\Facades\View::composer(['layouts.admin', 'layouts.app', 'layouts.attendance'], function ($view) {
+        \Illuminate\Support\Facades\View::composer(['layouts.admin', 'layouts.app', 'layouts.attendance', 'layouts.vault'], function ($view) {
             try {
                 $pendingPoCount = \App\Models\PurchaseOrder::where('status', 'PENDING')->count();
             } catch (\Throwable $e) {
@@ -77,6 +77,37 @@ class AppServiceProvider extends ServiceProvider
                 $lowStockCount = 0;
             }
 
+            try {
+                $vaultAttentionCount = \App\Models\VaultDocument::needsAttention()->count();
+            } catch (\Throwable $e) {
+                $vaultAttentionCount = 0;
+            }
+
+            try {
+                $vaultUserId = session('auth_user')['id'] ?? (auth()->id() ?: null);
+                $vaultUnreadCount = app(\App\Services\VaultNotificationService::class)->unreadCountForUser($vaultUserId ? (int) $vaultUserId : null);
+            } catch (\Throwable $e) {
+                $vaultUnreadCount = 0;
+            }
+
+            try {
+                $vaultCanonicalCats = \App\Models\VaultCategory::where('is_active', true)
+                    ->whereIn('slug', [
+                        \App\Models\VaultDocument::VAULT_CERTIFICATES,
+                        \App\Models\VaultDocument::VAULT_INSURANCE,
+                        \App\Models\VaultDocument::VAULT_OTHER,
+                    ])
+                    ->get()
+                    ->sortBy(fn ($c) => match ($c->slug) {
+                        \App\Models\VaultDocument::VAULT_CERTIFICATES => 1,
+                        \App\Models\VaultDocument::VAULT_INSURANCE => 2,
+                        default => 3,
+                    })
+                    ->values();
+            } catch (\Throwable $e) {
+                $vaultCanonicalCats = collect();
+            }
+
             $view->with([
                 'sidebarPendingPoCount'         => $pendingPoCount,
                 'sidebarPendingDispatchCount'   => $pendingDispatchCount,
@@ -84,6 +115,9 @@ class AppServiceProvider extends ServiceProvider
                 'sidebarUnreadNotifCount'       => $unreadNotifCount,
                 'sidebarPendingAttendanceCount' => $pendingAttendanceCount,
                 'sidebarLowStockCount'          => $lowStockCount,
+                'sidebarVaultAttentionCount'    => $vaultAttentionCount,
+                'vaultUnreadNotifCount'         => $vaultUnreadCount,
+                'vaultCanonicalCategories'      => $vaultCanonicalCats,
             ]);
         });
     }

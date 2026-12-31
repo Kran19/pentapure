@@ -2364,6 +2364,10 @@ svg {
     font-size: 0.68rem !important;
   }
 
+  .nav-item.desktop-only {
+    display: none !important;
+  }
+
   .nav-item span {
     font-size: 0.68rem !important;
     font-weight: 600 !important;

@@ -35,9 +35,4 @@ return [
         ],
     ],
 
-    'company_vault' => [
-        'url' => env('COMPANY_VAULT_URL'),
-        'sso_secret' => env('COMPANY_VAULT_SSO_SECRET'),
-    ],
-
 ];

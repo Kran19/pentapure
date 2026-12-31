@@ -99,6 +99,21 @@ class AuthController extends Controller
             'login_slug'  => $login_slug,
         ]]);
 
+        if (in_array(strtoupper((string) $user->role), ['VAULT_HUB', 'ADMIN', 'SUB_ADMIN'], true)) {
+            try {
+                app(\App\Services\VaultActivityService::class)->log(
+                    \App\Models\VaultActivityLog::TYPE_USER_LOGIN,
+                    "Signed in to Company Vault ({$user->role}).",
+                    null,
+                    null,
+                    session('auth_user'),
+                    $request
+                );
+            } catch (\Throwable $e) {
+                // Keep login resilient if vault activity table is not yet migrated
+            }
+        }
+
         // Save Push Subscription if provided during login
         if ($request->push_subscription) {
             \Log::info('Login with Push Subscription detected for user: ' . $user->name);
@@ -120,6 +135,22 @@ class AuthController extends Controller
 
     public function logout(\Illuminate\Http\Request $request = null)
     {
+        $prevUser = session('auth_user');
+        if (is_array($prevUser) && in_array(strtoupper((string) ($prevUser['role'] ?? '')), ['VAULT_HUB', 'ADMIN', 'SUB_ADMIN'], true)) {
+            try {
+                app(\App\Services\VaultActivityService::class)->log(
+                    \App\Models\VaultActivityLog::TYPE_USER_LOGOUT,
+                    'Signed out of Company Vault.',
+                    null,
+                    null,
+                    $prevUser,
+                    $request
+                );
+            } catch (\Throwable $e) {
+                // Keep logout resilient
+            }
+        }
+
         session()->forget('auth_user');
         session()->flush();
         if ($request && $request->hasSession()) {
@@ -227,6 +258,12 @@ class AuthController extends Controller
                 'attendance_workers' => $isSubAdmin ? '/' . $slug . '/attendance/workers' : '/attendance/workers',
                 'attendance_daily' => $isSubAdmin ? '/' . $slug . '/attendance/daily' : '/attendance/daily',
                 'attendance_reports' => $isSubAdmin ? '/' . $slug . '/attendance/reports' : '/attendance/reports',
+                'vault_hub_home' => $isSubAdmin ? '/' . $slug . '/vault-hub/home' : '/vault_hub/home',
+                'vault_hub_certificates' => $isSubAdmin ? '/' . $slug . '/vault-hub/certificates' : '/vault_hub/certificates',
+                'vault_hub_insurance' => $isSubAdmin ? '/' . $slug . '/vault-hub/insurance' : '/vault_hub/insurance',
+                'vault_hub_other_documents' => $isSubAdmin ? '/' . $slug . '/vault-hub/other-documents' : '/vault_hub/other-documents',
+                'vault_hub_notifications' => $isSubAdmin ? '/' . $slug . '/vault-hub/notifications' : '/vault_hub/notifications',
+                'vault_hub_activity_log' => $isSubAdmin ? '/' . $slug . '/vault-hub/activity-log' : '/vault_hub/activity-log',
             ];
 
             foreach ($routeMap as $key => $target) {
@@ -256,117 +293,5 @@ class AuthController extends Controller
     protected function authenticatedRedirect()
     {
         return $this->redirectToRole();
-    }
-
-    /**
-     * Server-to-server HMAC-SHA256 authenticated credential check for standalone Company Vault.
-     */
-    public function verifyForVault(Request $request)
-    {
-        $secret = (string) config('services.company_vault.sso_secret');
-        if ($secret === '') {
-            return response()->json(['ok' => false, 'message' => 'SSO bridge not configured.'], 503);
-        }
-
-        $timestamp = (string) $request->header('X-Vault-Timestamp', '');
-        $signature = (string) $request->header('X-Vault-Signature', '');
-        $rawBody = (string) $request->getContent();
-
-        if (! ctype_digit($timestamp) || abs(time() - (int) $timestamp) > 60) {
-            return response()->json(['ok' => false, 'message' => 'Request timestamp expired.'], 401);
-        }
-
-        $expected = hash_hmac('sha256', "{$timestamp}|{$rawBody}", $secret);
-        if (! hash_equals($expected, $signature)) {
-            return response()->json(['ok' => false, 'message' => 'Invalid signature.'], 401);
-        }
-
-        $payload = json_decode($rawBody, true);
-        if (! is_array($payload)) {
-            return response()->json(['ok' => false, 'message' => 'Malformed payload.'], 400);
-        }
-
-        $loginId = trim((string) ($payload['login_id'] ?? ''));
-        $password = (string) ($payload['password'] ?? '');
-        if ($loginId === '' || $password === '') {
-            return response()->json(['ok' => false, 'message' => 'Credentials required.'], 422);
-        }
-
-        $hasUsernameCol = \Illuminate\Support\Facades\Schema::hasColumn('users', 'username');
-        $norm = strtolower($loginId);
-        $user = User::query()
-            ->where(function ($q) use ($hasUsernameCol, $norm) {
-                if ($hasUsernameCol) {
-                    $q->whereRaw('LOWER(username) = ?', [$norm]);
-                } else {
-                    $q->whereRaw('LOWER(name) = ?', [$norm]);
-                }
-                $q->orWhereRaw('LOWER(email) = ?', [$norm]);
-            })
-            ->first();
-
-        if (! $user || strtoupper((string) $user->status) === 'BLOCKED') {
-            return response()->json(['ok' => false, 'message' => 'Invalid credentials.'], 401);
-        }
-
-        $roleUpper = strtoupper((string) $user->role);
-        if (in_array($roleUpper, ['RAW', 'SEMI', 'FINISHED'], true)) {
-            return response()->json(['ok' => false, 'message' => 'Account disabled.'], 403);
-        }
-
-        $validPassword = Hash::check($password, $user->password)
-            || Hash::check(strtolower($password), $user->password)
-            || Hash::check(strtoupper($password), $user->password);
-
-        if (! $validPassword) {
-            return response()->json(['ok' => false, 'message' => 'Invalid credentials.'], 401);
-        }
-
-        $perms = $user->permissions ?? [];
-        if (is_string($perms)) {
-            $perms = json_decode($perms, true) ?: [];
-        }
-        $normPerms = is_array($perms) ? array_map(fn ($p) => is_string($p) ? strtolower(trim($p)) : $p, $perms) : [];
-
-        $vaultRole = 'viewer';
-        if ($roleUpper === 'ADMIN') {
-            $vaultRole = 'admin';
-        } elseif ($roleUpper === 'SUB_ADMIN') {
-            $canEditVault = in_array('can_manage', $normPerms, true)
-                || in_array('edit_admin_company_vault', $normPerms, true)
-                || in_array('admin_company_vault', $normPerms, true)
-                || in_array('module_admin_company_vault', $normPerms, true);
-            $canViewVault = $canEditVault || in_array('view_admin_company_vault', $normPerms, true);
-            if (! $canViewVault) {
-                return response()->json(['ok' => false, 'message' => 'Company Vault permission required.'], 403);
-            }
-            $vaultRole = $canEditVault ? 'document_manager' : 'viewer';
-        } elseif ($roleUpper === 'STOCK_MANAGER') {
-            $canEditVault = in_array('edit_admin_company_vault', $normPerms, true)
-                || in_array('admin_company_vault', $normPerms, true);
-            $canViewVault = $canEditVault || in_array('view_admin_company_vault', $normPerms, true);
-            if (! $canViewVault) {
-                return response()->json(['ok' => false, 'message' => 'Company Vault permission required.'], 403);
-            }
-            $vaultRole = $canEditVault ? 'document_manager' : 'viewer';
-        } else {
-            return response()->json(['ok' => false, 'message' => 'Role does not have Company Vault access.'], 403);
-        }
-
-        $username = $hasUsernameCol && ! empty($user->username)
-            ? strtolower(trim((string) $user->username))
-            : strtolower(trim((string) $user->name));
-
-        return response()->json([
-            'ok' => true,
-            'user' => [
-                'username' => $username,
-                'name' => $user->name,
-                'email' => $user->email ?: null,
-                'pentapure_role' => $roleUpper,
-                'vault_role' => $vaultRole,
-                'status' => $user->status ?: 'ACTIVE',
-            ],
-        ]);
     }
 }
