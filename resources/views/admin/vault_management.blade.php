@@ -2182,8 +2182,9 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
       @forelse($recentNotifications as $notif)
         @php
           $isExpNotif = strtoupper((string) $notif->type) === 'EXPIRED';
+          $isReadNotif = isset($readNotifIds[$notif->id]);
         @endphp
-        <div class="vm-mon-item {{ $isExpNotif ? 'is-expired-notif' : (!$notif->is_read ? 'is-unread' : '') }}">
+        <div class="vm-mon-item {{ $isExpNotif ? 'is-expired-notif' : (!$isReadNotif ? 'is-unread' : '') }}">
           <div class="vm-mon-main">
             <div class="vm-mon-heading">{{ $notif->title }}</div>
             <div class="vm-mon-sub">

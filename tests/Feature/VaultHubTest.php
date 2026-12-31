@@ -845,8 +845,14 @@ class VaultHubTest extends TestCase
             ->assertRedirect('/admin/vault-management');
 
         // 3. /admin/vault-management shows ALL sections on ONE page + bold red expired highlighting in strict View-Only mode
+        \Illuminate\Support\Facades\DB::flushQueryLog();
+        \Illuminate\Support\Facades\DB::enableQueryLog();
         $res = $this->withSession(['auth_user' => $admin->toArray()])
             ->get('/admin/vault-management');
+        $queriesSql = implode("\n", array_column(\Illuminate\Support\Facades\DB::getQueryLog(), 'query'));
+        \Illuminate\Support\Facades\DB::disableQueryLog();
+        $this->assertStringNotContainsString('is_read', $queriesSql, 'MySQL safety: vault_notifications does not have an is_read column');
+        $this->assertStringNotContainsString('document_category', $queriesSql, 'MySQL safety: vault_activity_logs uses category_name');
         $res->assertStatus(200)
             ->assertSee('Vault Management')
             ->assertSee('View Only')

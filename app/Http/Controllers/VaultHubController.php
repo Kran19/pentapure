@@ -287,21 +287,35 @@ class VaultHubController extends Controller
         $certificatesSection = $buildSection(VaultDocument::VAULT_CERTIFICATES, 'cert_page', $sectionPerms['certificates']['view']);
         $otherSection        = $buildSection(VaultDocument::VAULT_OTHER, 'other_page', $sectionPerms['other']['view']);
 
+        $authUserId = isset($user['id']) ? (int) $user['id'] : null;
+
         $recentNotifications = $sectionPerms['notifications']['view']
             ? VaultNotification::with(['document.category'])
+                ->where('is_resolved', false)
                 ->when($search !== '', function (Builder $q) use ($search) {
                     $like = '%' . $search . '%';
                     $q->where(function (Builder $sub) use ($like) {
                         $sub->where('title', 'like', $like)
+                            ->orWhere('document_name', 'like', $like)
+                            ->orWhere('category_name', 'like', $like)
                             ->orWhere('message', 'like', $like)
                             ->orWhereHas('document', fn ($dq) => $dq->where('title', 'like', $like));
                     });
                 })
-                ->orderBy('is_read', 'asc')
+                ->orderByRaw("CASE priority WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 ELSE 4 END ASC")
                 ->orderByDesc('created_at')
                 ->limit(15)
                 ->get()
             : collect();
+
+        $readNotifIds = ($sectionPerms['notifications']['view'] && $authUserId && $recentNotifications->isNotEmpty())
+            ? DB::table('vault_notification_reads')
+                ->where('user_id', $authUserId)
+                ->whereIn('vault_notification_id', $recentNotifications->pluck('id'))
+                ->pluck('vault_notification_id')
+                ->flip()
+                ->all()
+            : [];
 
         $recentActivities = $sectionPerms['activity']['view']
             ? VaultActivityLog::with(['user', 'document.category'])
@@ -320,7 +334,7 @@ class VaultHubController extends Controller
             : collect();
 
         $unreadNotifCount = $sectionPerms['notifications']['view']
-            ? VaultNotification::where('is_read', false)->count()
+            ? $this->notificationService->unreadCountForUser($authUserId)
             : 0;
 
         return view('admin.vault_management', [
@@ -337,6 +351,7 @@ class VaultHubController extends Controller
             'certificatesSection'  => $certificatesSection,
             'otherSection'         => $otherSection,
             'recentNotifications'  => $recentNotifications,
+            'readNotifIds'         => $readNotifIds,
             'recentActivities'     => $recentActivities,
             'unreadNotifCount'     => $unreadNotifCount,
             'filters'              => [
