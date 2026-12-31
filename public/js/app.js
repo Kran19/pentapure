@@ -2069,6 +2069,7 @@ const app = {
     const lrPreview = document.getElementById('lr-preview');
     const rawLrData = window._currentDispatchLRDataUrl || ((lrPreview && lrPreview.src) ? lrPreview.src : '');
     const lrImageBase64 = (rawLrData && (rawLrData.startsWith('data:image/') || rawLrData.startsWith('data:application/pdf;'))) ? rawLrData : null;
+    const lrType = lrImageBase64 ? null : (window._currentDispatchLRType || document.getElementById('dispatch-lr-type')?.value || null);
 
     const payload = {
       order_id: orderId,
@@ -2079,7 +2080,8 @@ const app = {
       lr_number: lrNo,
       notes: notes || null,
       items: items,
-      lr_image: lrImageBase64
+      lr_image: lrImageBase64,
+      lr_type: lrType
     };
 
     if (window.isReadOnly) {
@@ -2884,6 +2886,7 @@ const app = {
   },
 
   setDispatchLrPreview(dataUrl, fileName, isPdf) {
+    this.clearDispatchLrMode(true);
     window._currentDispatchLRDataUrl = dataUrl;
     window._currentDispatchLRIsPdf = !!isPdf;
     window._currentDispatchLRFileName = fileName || (isPdf ? 'LR_Copy.pdf' : 'Cropped_LR_Copy.jpg');
@@ -2992,7 +2995,98 @@ const app = {
     }
   },
 
+  clearDispatchLrMode(silent = true) {
+    window._currentDispatchLRType = null;
+    const hiddenInp = document.getElementById('dispatch-lr-type');
+    if (hiddenInp) hiddenInp.value = '';
+    document.querySelectorAll('.dispatch-lr-mode-btn').forEach(btn => btn.classList.remove('is-active'));
+    const modePreview = document.getElementById('dispatch-lr-mode-preview');
+    const modeLabel = document.getElementById('dispatch-lr-mode-label');
+    if (modePreview) modePreview.style.display = 'none';
+    if (modeLabel) modeLabel.textContent = '';
+    if (!silent) this.toast('LR Copy option cleared.');
+  },
+
+  selectDispatchLrMode(mode) {
+    const labels = {
+      OUR_EECO: 'OUR EECO',
+      OUR_BOLERO: 'OUR BOLERO',
+      LOCAL_TRANSPORT: 'LOCAL TRANSPORT',
+      NO_BOOKING: 'NO BOOKING'
+    };
+    const key = String(mode || '').toUpperCase().trim();
+    if (!labels[key]) return;
+
+    // Toggle off if already selected
+    if (window._currentDispatchLRType === key) {
+      this.clearDispatchLrMode(false);
+      return;
+    }
+
+    // Clear any attached file/photo first (mutually exclusive)
+    this.removeDispatchLR(true);
+
+    window._currentDispatchLRType = key;
+    const hiddenInp = document.getElementById('dispatch-lr-type');
+    if (hiddenInp) hiddenInp.value = key;
+    document.querySelectorAll('.dispatch-lr-mode-btn').forEach(btn => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-lr-mode') === key);
+    });
+    const modePreview = document.getElementById('dispatch-lr-mode-preview');
+    const modeLabel = document.getElementById('dispatch-lr-mode-label');
+    if (modeLabel) modeLabel.textContent = labels[key];
+    if (modePreview) modePreview.style.display = 'flex';
+    this.toast(`Selected LR option: ${labels[key]}`, 'success');
+  },
+
+  updateLateLRMode(logId, lrType, label) {
+    if (window.isReadOnly) {
+      return this.toast('You have View-Only permission. Updating LR is disabled.', 'error');
+    }
+    const currentSlug = this.getCurrentSlug('dispatch');
+    const useDispatchSubpath = window.location.pathname.includes('/dispatch/')
+      || window.location.pathname.includes('/dispatch-activity')
+      || currentSlug === 'admin'
+      || currentSlug.startsWith('sub_admin')
+      || currentSlug.startsWith('stock_manager');
+    const endpoint = useDispatchSubpath
+      ? `${this.getBaseUrl()}/${currentSlug}/dispatch/update-lr`
+      : `${this.getBaseUrl()}/${currentSlug}/update-lr`;
+
+    this.toast(`Saving LR option: ${label || lrType}...`, 'info');
+    fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': window.csrfToken || ''
+      },
+      body: JSON.stringify({
+        log_id: logId,
+        lr_type: lrType
+      })
+    })
+    .then(async r => {
+      let res = null;
+      try { res = await r.json(); } catch(e) {}
+      if (!r.ok) {
+        throw new Error((res && res.message) ? res.message : `HTTP ${r.status}: Failed to update LR option`);
+      }
+      return res;
+    })
+    .then(res => {
+      if (res && res.success) {
+        this.toast(res.message || 'LR option saved!');
+        setTimeout(() => location.reload(), 500);
+      } else {
+        this.toast((res && res.message) ? res.message : 'Failed to update LR option', 'error');
+      }
+    })
+    .catch(err => this.toast(err.message || 'Network error updating LR option.', 'error'));
+  },
+
   removeDispatchLR(silent = false) {
+    this.clearDispatchLrMode(true);
     window._originalDispatchLRFile = null;
     window._currentDispatchLRDataUrl = null;
     window._currentDispatchLRIsPdf = false;

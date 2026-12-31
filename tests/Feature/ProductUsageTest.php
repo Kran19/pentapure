@@ -102,17 +102,17 @@ class ProductUsageTest extends TestCase
         $this->assertDatabaseMissing('grade_product', ['product_id' => $product->id]);
     }
 
-    public function test_can_delete_product_when_net_stock_is_zero(): void
+    public function test_cannot_delete_product_when_used_in_stock_even_if_net_stock_is_zero(): void
     {
         $auth = $this->createAdmin();
         $product = Product::create([
-            'name' => 'PRODUCT ZERO STOCK',
+            'name' => 'PRODUCT ZERO STOCK USED BEFORE',
             'type' => 'RAW',
             'unit' => 'KG',
         ]);
 
         $loc = \App\Models\Location::create(['name' => 'Main Warehouse']);
-        // Net stock = 20 - 20 = 0 in admin/stock
+        // Net stock = 20 - 20 = 0, but product WAS used in stock history -> MUST NOT be deletable!
         Stock::create([
             'product_id' => $product->id,
             'user_id' => $auth['user']->id,
@@ -132,19 +132,95 @@ class ProductUsageTest extends TestCase
             'transaction_type' => 'OUT',
         ]);
 
-        // UI shows delete button enabled
+        // UI shows delete button disabled with Stock history reason (no onclick delete handler)
         $uiResponse = $this->withSession($auth['session'])->get('/admin/products');
         $uiResponse->assertStatus(200);
-        $uiResponse->assertSee("adminDeleteProduct({$product->id})");
+        $uiResponse->assertDontSee("adminDeleteProduct({$product->id})");
+        $uiResponse->assertSee('Cannot delete: Product has Stock history (2 entries) and cannot be deleted');
 
-        // Attempt API deletion -> succeeds!
+        // Attempt API deletion -> 422 blocked and ALL stock history preserved!
         $response = $this->withSession($auth['session'])
             ->deleteJson("/admin/products/{$product->id}");
 
-        $response->assertStatus(200);
-        $response->assertJson(['success' => true]);
-        $this->assertDatabaseMissing('products', ['id' => $product->id]);
-        $this->assertDatabaseMissing('stocks', ['product_id' => $product->id]);
+        $response->assertStatus(422);
+        $response->assertJson(['success' => false]);
+        $this->assertStringContainsString('Stock', $response->json('message'));
+        $this->assertDatabaseHas('products', ['id' => $product->id]);
+        $this->assertSame(2, Stock::where('product_id', $product->id)->count());
+    }
+
+    public function test_cannot_delete_product_used_in_cancelled_order(): void
+    {
+        $auth = $this->createAdmin();
+        $company = \App\Models\Company::create(['name' => 'Cancelled Order Client']);
+        $product = Product::create([
+            'name' => 'PRODUCT IN CANCELLED ORDER',
+            'type' => 'FINISHED',
+            'unit' => 'KG',
+        ]);
+
+        $order = \App\Models\Order::create([
+            'created_by' => $auth['user']->id,
+            'company_id' => $company->id,
+            'status' => 'CANCELLED',
+            'dispatch_status' => 'PENDING',
+            'total' => 500,
+        ]);
+
+        \App\Models\OrderItem::create([
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'grade' => 'NONE',
+            'quantity' => 10,
+            'price' => 50,
+        ]);
+
+        $uiResponse = $this->withSession($auth['session'])->get('/admin/products');
+        $uiResponse->assertStatus(200);
+        $uiResponse->assertDontSee("adminDeleteProduct({$product->id})");
+        $ordCode = 'ORD-' . str_pad($order->id, 4, '0', STR_PAD_LEFT);
+        $uiResponse->assertSee("Cannot delete: Product was used in Order #{$ordCode} (order history)");
+
+        $response = $this->withSession($auth['session'])
+            ->deleteJson("/admin/products/{$product->id}");
+
+        $response->assertStatus(422);
+        $response->assertJson(['success' => false]);
+        $this->assertDatabaseHas('products', ['id' => $product->id]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $order->id, 'product_id' => $product->id]);
+    }
+
+    public function test_cannot_delete_product_used_in_production_logs_as_output_or_input(): void
+    {
+        $auth = $this->createAdmin();
+        $rawProd = Product::create(['name' => 'RAW USED IN PROD', 'type' => 'RAW', 'unit' => 'KG']);
+        $semiProd = Product::create(['name' => 'SEMI USED IN PROD', 'type' => 'SEMI', 'unit' => 'KG']);
+
+        $prodLog = \App\Models\ProductionLog::create([
+            'user_id' => $auth['user']->id,
+            'type' => 'SEMI',
+            'output_product_id' => $semiProd->id,
+            'output_grade' => 'NONE',
+            'output_qty' => 25,
+        ]);
+        \App\Models\ProductionLogInput::create([
+            'production_log_id' => $prodLog->id,
+            'input_product_id' => $rawProd->id,
+            'input_grade' => 'NONE',
+            'quantity' => 30,
+        ]);
+
+        foreach ([$rawProd, $semiProd] as $p) {
+            $res = $this->withSession($auth['session'])->deleteJson("/admin/products/{$p->id}");
+            $res->assertStatus(422)->assertJson(['success' => false]);
+            $this->assertDatabaseHas('products', ['id' => $p->id]);
+        }
+
+        $ui = $this->withSession($auth['session'])->get('/admin/products');
+        $ui->assertStatus(200);
+        $ui->assertDontSee("adminDeleteProduct({$rawProd->id})");
+        $ui->assertDontSee("adminDeleteProduct({$semiProd->id})");
+        $ui->assertSee('Cannot delete: Product is recorded in Production Logs');
     }
 
     public function test_cannot_delete_product_with_pending_order(): void

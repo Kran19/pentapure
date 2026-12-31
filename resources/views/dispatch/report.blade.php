@@ -606,6 +606,12 @@ html.dark-mode .highlight-dispatch-date,
             <div style="font-weight:700; font-size:0.95rem; color:var(--primary, #D88A00);">₹{{ number_format($d['orderTotal'] ?? 0, 2) }}</div>
           </div>
           @endif
+          @if(!empty($d['lrTypeLabel']))
+          <div>
+            <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:600; margin-bottom:3px;">LR Copy</div>
+            <div><span class="badge" style="font-size:0.72rem; background:#fffbeb; color:#92400e !important; border:1px solid #f59e0b; padding:3px 8px; border-radius:5px; font-weight:800;">🚚 {{ $d['lrTypeLabel'] }}</span></div>
+          </div>
+          @endif
         </div>
 
         <!-- Sales Note / Special Instructions -->
@@ -624,6 +630,9 @@ html.dark-mode .highlight-dispatch-date,
                   <span style="font-weight:600; color:var(--text-main);">{{ $dLog['dateTime'] ?? $dLog['date'] }}</span>
                   @if(!empty($dLog['dispatchedBy']))
                     <span style="color:var(--text-muted); font-size:0.75rem;">by {{ $dLog['dispatchedBy'] }}</span>
+                  @endif
+                  @if(!empty($dLog['lrTypeLabel']))
+                    <span style="background:#fffbeb; color:#92400e; border:1px solid #f59e0b; font-size:0.7rem; font-weight:800; padding:1px 6px; border-radius:4px;">🚚 {{ $dLog['lrTypeLabel'] }}</span>
                   @endif
                 </div>
               @endforeach

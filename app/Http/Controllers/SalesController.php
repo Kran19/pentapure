@@ -797,8 +797,14 @@ class SalesController extends Controller
                         'dispatchedBy' => $dl->user?->name ?? 'System',
                         'driverNo'     => $dl->driver_no,
                         'lrNo'         => $dl->lr_no,
+                        'lrType'       => \App\Models\DispatchLog::normalizeLrType($dl->lr_type ?? null),
+                        'lrTypeLabel'  => \App\Models\DispatchLog::lrTypeLabel($dl->lr_type ?? null),
                     ];
                 })->values()->toArray();
+
+                $collectedLr = \App\Http\Controllers\DispatchController::collectOrderLrCopies($o, request()->segment(1) ?: 'sales', $backupsByLogId);
+                $salesLrModes = $collectedLr['lrModes'] ?? [];
+                $salesLrModeLabels = collect($salesLrModes)->pluck('lrTypeLabel')->filter()->unique()->values()->all();
 
                 return [
                     'id'                 => $o->id,
@@ -822,7 +828,9 @@ class SalesController extends Controller
                     'rawDispatchDate'    => $rawDispatchDate,
                     'dispatchLogs'       => $dispatchLogsData,
                     'notes'              => $o->notes,
-                    'lrCopies'       => collect(\App\Http\Controllers\DispatchController::collectOrderLrCopies($o, request()->segment(1) ?: 'sales', $backupsByLogId)['lrCopies'])
+                    'lrModes'            => $salesLrModes,
+                    'lrTypeLabel'        => !empty($salesLrModeLabels) ? implode(', ', $salesLrModeLabels) : null,
+                    'lrCopies'       => collect($collectedLr['lrCopies'])
                         ->map(fn($c) => [
                             'id'          => $c['id'],
                             'dispatchId'  => $c['dispatchId'],

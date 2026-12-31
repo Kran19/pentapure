@@ -29,7 +29,69 @@
     return dataUrl;
   };
 
+  appObj.clearDispatchLrMode = function(silent = true) {
+    window._currentDispatchLRType = null;
+    const hiddenInp = document.getElementById('dispatch-lr-type');
+    if (hiddenInp) hiddenInp.value = '';
+    document.querySelectorAll('.dispatch-lr-mode-btn').forEach(btn => btn.classList.remove('is-active'));
+    const modePreview = document.getElementById('dispatch-lr-mode-preview');
+    const modeLabel = document.getElementById('dispatch-lr-mode-label');
+    if (modePreview) modePreview.style.display = 'none';
+    if (modeLabel) modeLabel.textContent = '';
+    if (!silent) this.toast('LR Copy option cleared.');
+  };
+
+  appObj.selectDispatchLrMode = function(mode) {
+    const labels = {
+      OUR_EECO: 'OUR EECO',
+      OUR_BOLERO: 'OUR BOLERO',
+      LOCAL_TRANSPORT: 'LOCAL TRANSPORT',
+      NO_BOOKING: 'NO BOOKING'
+    };
+    const key = String(mode || '').toUpperCase().trim();
+    if (!labels[key]) return;
+    if (window._currentDispatchLRType === key) {
+      this.clearDispatchLrMode(false);
+      return;
+    }
+    this.removeDispatchLR(true);
+    window._currentDispatchLRType = key;
+    const hiddenInp = document.getElementById('dispatch-lr-type');
+    if (hiddenInp) hiddenInp.value = key;
+    document.querySelectorAll('.dispatch-lr-mode-btn').forEach(btn => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-lr-mode') === key);
+    });
+    const modePreview = document.getElementById('dispatch-lr-mode-preview');
+    const modeLabel = document.getElementById('dispatch-lr-mode-label');
+    if (modeLabel) modeLabel.textContent = labels[key];
+    if (modePreview) modePreview.style.display = 'flex';
+    this.toast('Selected LR option: ' + labels[key], 'success');
+  };
+
+  appObj.updateLateLRMode = function(logId, lrType, label) {
+    if (window.isReadOnly) return this.toast('You have View-Only permission. Updating LR is disabled.', 'error');
+    const currentSlug = this.getCurrentSlug('dispatch');
+    const useDispatchSubpath = window.location.pathname.includes('/dispatch/')
+      || window.location.pathname.includes('/dispatch-activity')
+      || currentSlug === 'admin'
+      || currentSlug.startsWith('sub_admin')
+      || currentSlug.startsWith('stock_manager');
+    const endpoint = useDispatchSubpath
+      ? (this.getBaseUrl() + '/' + currentSlug + '/dispatch/update-lr')
+      : (this.getBaseUrl() + '/' + currentSlug + '/update-lr');
+    this.toast('Saving LR option: ' + (label || lrType) + '...', 'info');
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': window.csrfToken || '' },
+      body: JSON.stringify({ log_id: logId, lr_type: lrType })
+    }).then(r => r.json()).then(res => {
+      if (res && res.success) { this.toast(res.message || 'LR option saved!'); setTimeout(() => location.reload(), 500); }
+      else this.toast((res && res.message) || 'Failed to update LR option', 'error');
+    }).catch(err => this.toast((err && err.message) || 'Network error updating LR option.', 'error'));
+  };
+
   appObj.setDispatchLrPreview = function(dataUrl, fileName, isPdf) {
+    this.clearDispatchLrMode(true);
     window._currentDispatchLRDataUrl = dataUrl;
     window._currentDispatchLRIsPdf = !!isPdf;
     window._currentDispatchLRFileName = fileName || (isPdf ? 'LR_Copy.pdf' : 'Cropped_LR_Copy.jpg');
@@ -124,6 +186,7 @@
   };
 
   appObj.removeDispatchLR = function(silent = false) {
+    this.clearDispatchLrMode(true);
     window._originalDispatchLRFile = null;
     window._currentDispatchLRDataUrl = null;
     window._currentDispatchLRIsPdf = false;
@@ -243,7 +306,9 @@
     const origSubmitDispatch = appObj.submitDispatch.bind(appObj);
     appObj.submitDispatch = function() {
       const pdfData = window._currentDispatchLRDataUrl;
-      if (!pdfData || !String(pdfData).startsWith('data:application/pdf;')) {
+      const hasPdfData = !!(pdfData && String(pdfData).startsWith('data:application/pdf;'));
+      const selectedLrType = window._currentDispatchLRType || document.getElementById('dispatch-lr-type')?.value || null;
+      if (!hasPdfData && !selectedLrType) {
         return origSubmitDispatch();
       }
       const prevFetch = window.fetch;
@@ -251,10 +316,13 @@
         if (options && options.method === 'POST' && typeof options.body === 'string') {
           try {
             const parsed = JSON.parse(options.body);
-            if (!parsed.lr_image) {
+            if (hasPdfData && !parsed.lr_image) {
               parsed.lr_image = pdfData;
-              options = Object.assign({}, options, { body: JSON.stringify(parsed) });
+              parsed.lr_type = null;
+            } else if (!parsed.lr_image && selectedLrType) {
+              parsed.lr_type = selectedLrType;
             }
+            options = Object.assign({}, options, { body: JSON.stringify(parsed) });
           } catch (e) {}
         }
         window.fetch = prevFetch;

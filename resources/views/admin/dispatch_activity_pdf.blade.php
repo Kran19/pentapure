@@ -190,6 +190,17 @@
                             @if($order->dispatchLog->lr_no)
                                 <div style="font-size:10px; color:#666;">LR No: {{ $order->dispatchLog->lr_no }}</div>
                             @endif
+                            @php
+                                $actPdfLrModes = ($order->relationLoaded('dispatchLogs') && $order->dispatchLogs->isNotEmpty() ? $order->dispatchLogs : collect([$order->dispatchLog]))
+                                    ->map(fn($dl) => \App\Models\DispatchLog::lrTypeLabel($dl->lr_type ?? null))
+                                    ->filter()
+                                    ->unique()
+                                    ->values()
+                                    ->all();
+                            @endphp
+                            @if(!empty($actPdfLrModes))
+                                <div style="font-size:10px; font-weight:bold; color:#92400e;">LR Copy: {{ implode(', ', $actPdfLrModes) }}</div>
+                            @endif
                         @else
                             <span style="color:#888;">Not dispatched yet</span>
                         @endif

@@ -479,27 +479,44 @@ class AdminController extends Controller
 
         $allGradesKeyed = \App\Models\Grade::all()->keyBy(fn($g) => strtoupper(trim($g->name)));
 
-        // Pre-fetch in bulk all usages across orders, POs, and production
+        // Pre-fetch in bulk all historical stock activity (even if current net stock is 0)
+        $stockHistoryCountMap = [];
+        if (Schema::hasTable('stocks')) {
+            $stockHistoryCountMap = DB::table('stocks')
+                ->selectRaw('product_id, COUNT(*) as cnt')
+                ->groupBy('product_id')
+                ->pluck('cnt', 'product_id')
+                ->toArray();
+        }
+
+        // Pre-fetch in bulk all usages across orders (including cancelled), POs, production, and transactions
         $pendingOrderMap = [];
         $allOrderMap = [];
+        $anyOrderMap = [];
         if (Schema::hasTable('order_items') && Schema::hasTable('orders')) {
             $orderItems = DB::table('order_items')
-                ->join('orders', 'order_items.order_id', '=', 'orders.id')
-                ->where(function($q) {
-                    $q->whereNull('orders.status')
-                      ->orWhere('orders.status', '!=', 'CANCELLED');
-                })
+                ->leftJoin('orders', 'order_items.order_id', '=', 'orders.id')
                 ->select(
                     'order_items.product_id',
-                    'orders.id as order_id',
+                    'order_items.order_id',
+                    'orders.status as order_status',
                     'orders.dispatch_status',
                     'order_items.quantity',
                     'order_items.dispatched_qty'
                 )
-                ->orderBy('orders.id', 'desc')
+                ->orderBy('order_items.order_id', 'desc')
                 ->get();
 
             foreach ($orderItems as $item) {
+                if (!isset($anyOrderMap[$item->product_id])) {
+                    $anyOrderMap[$item->product_id] = $item->order_id;
+                }
+
+                $oStatus = strtoupper(trim((string)($item->order_status ?? '')));
+                if ($oStatus === 'CANCELLED') {
+                    continue;
+                }
+
                 if (!isset($allOrderMap[$item->product_id])) {
                     $allOrderMap[$item->product_id] = $item->order_id;
                 }
@@ -536,8 +553,15 @@ class AdminController extends Controller
         }
 
         $prodOutputs = [];
+        $prodLegacyInputs = [];
         if (Schema::hasTable('production_logs')) {
             $prodOutputs = DB::table('production_logs')->pluck('output_product_id', 'output_product_id')->toArray();
+            if (Schema::hasColumn('production_logs', 'input_product_id')) {
+                $prodLegacyInputs = DB::table('production_logs')
+                    ->whereNotNull('input_product_id')
+                    ->pluck('input_product_id', 'input_product_id')
+                    ->toArray();
+            }
         }
 
         $prodInputs = [];
@@ -545,7 +569,15 @@ class AdminController extends Controller
             $prodInputs = DB::table('production_log_inputs')->pluck('input_product_id', 'input_product_id')->toArray();
         }
 
-        $attachData = function($p) use ($stockMap, $productGradeStockMap, $allGradesKeyed, $pendingOrderMap, $allOrderMap, $pendingPoMap, $allPoMap, $prodOutputs, $prodInputs) {
+        $txProductIds = [];
+        if (Schema::hasTable('transactions') && Schema::hasColumn('transactions', 'product_id')) {
+            $txProductIds = DB::table('transactions')
+                ->whereNotNull('product_id')
+                ->pluck('product_id', 'product_id')
+                ->toArray();
+        }
+
+        $attachData = function($p) use ($stockMap, $stockHistoryCountMap, $productGradeStockMap, $allGradesKeyed, $pendingOrderMap, $allOrderMap, $anyOrderMap, $pendingPoMap, $allPoMap, $prodOutputs, $prodLegacyInputs, $prodInputs, $txProductIds) {
             $gradeIds = $p->grades->pluck('id')->toArray();
             $gradeNames = $p->grades->pluck('name')->toArray();
             $currStock = (float)($stockMap[$p->id] ?? 0);
@@ -565,6 +597,10 @@ class AdminController extends Controller
                 $canDelete = false;
                 $ordCode = 'ORD-' . str_pad($allOrderMap[$p->id], 4, '0', STR_PAD_LEFT);
                 $cannotDeleteReason = "Cannot delete: Product is in use in Order #{$ordCode}";
+            } elseif (isset($anyOrderMap[$p->id])) {
+                $canDelete = false;
+                $ordCode = 'ORD-' . str_pad($anyOrderMap[$p->id], 4, '0', STR_PAD_LEFT);
+                $cannotDeleteReason = "Cannot delete: Product was used in Order #{$ordCode} (order history)";
             } elseif (isset($pendingPoMap[$p->id])) {
                 $canDelete = false;
                 $poCode = 'PO-' . str_pad($pendingPoMap[$p->id], 4, '0', STR_PAD_LEFT);
@@ -573,9 +609,16 @@ class AdminController extends Controller
                 $canDelete = false;
                 $poCode = 'PO-' . str_pad($allPoMap[$p->id], 4, '0', STR_PAD_LEFT);
                 $cannotDeleteReason = "Cannot delete: Product is in use in Purchase Order #{$poCode}";
-            } elseif (isset($prodOutputs[$p->id]) || isset($prodInputs[$p->id])) {
+            } elseif (isset($prodOutputs[$p->id]) || isset($prodLegacyInputs[$p->id]) || isset($prodInputs[$p->id])) {
                 $canDelete = false;
                 $cannotDeleteReason = "Cannot delete: Product is recorded in Production Logs";
+            } elseif (!empty($stockHistoryCountMap[$p->id])) {
+                $canDelete = false;
+                $stockCnt = (int) $stockHistoryCountMap[$p->id];
+                $cannotDeleteReason = "Cannot delete: Product has Stock history ({$stockCnt} " . ($stockCnt === 1 ? 'entry' : 'entries') . ") and cannot be deleted";
+            } elseif (isset($txProductIds[$p->id])) {
+                $canDelete = false;
+                $cannotDeleteReason = "Cannot delete: Product is recorded in Transactions history";
             }
 
             $p->can_delete = $canDelete;
@@ -1017,6 +1060,17 @@ class AdminController extends Controller
                 $ordCode = 'ORD-' . str_pad($historyItem->order_id, 4, '0', STR_PAD_LEFT);
                 return "Cannot delete product: in use in Order #{$ordCode}! Deleting it would corrupt order history.";
             }
+
+            // Check ANY order item including cancelled orders so historical records are never lost
+            $anyOrderItem = DB::table('order_items')
+                ->where('product_id', $product->id)
+                ->orderBy('order_id', 'desc')
+                ->first();
+
+            if ($anyOrderItem) {
+                $ordCode = 'ORD-' . str_pad($anyOrderItem->order_id, 4, '0', STR_PAD_LEFT);
+                return "Cannot delete product: previously used in Order #{$ordCode} (order history)! Deleting it would cause data loss.";
+            }
         }
 
         // 3. Check purchase orders
@@ -1046,17 +1100,38 @@ class AdminController extends Controller
             }
         }
 
-        // 4. Check production logs
+        // 4. Check production logs (outputs & inputs)
         if (Schema::hasTable('production_logs')) {
             $prodLog = DB::table('production_logs')->where('output_product_id', $product->id)->first();
             if ($prodLog) {
                 return "Cannot delete product: recorded as output in Production Log #{$prodLog->id}!";
+            }
+            if (Schema::hasColumn('production_logs', 'input_product_id')) {
+                $legacyInput = DB::table('production_logs')->where('input_product_id', $product->id)->first();
+                if ($legacyInput) {
+                    return "Cannot delete product: recorded as input in Production Log #{$legacyInput->id}!";
+                }
             }
         }
         if (Schema::hasTable('production_log_inputs')) {
             $prodInput = DB::table('production_log_inputs')->where('input_product_id', $product->id)->first();
             if ($prodInput) {
                 return "Cannot delete product: recorded as input in Production Log #{$prodInput->production_log_id}!";
+            }
+        }
+
+        // 5. Check ANY historical stock activity (even if net stock is currently 0)
+        if (Schema::hasTable('stocks')) {
+            $stockHistoryCount = DB::table('stocks')->where('product_id', $product->id)->count();
+            if ($stockHistoryCount > 0) {
+                return "Cannot delete product: it has {$stockHistoryCount} historical Stock " . ($stockHistoryCount === 1 ? 'entry' : 'entries') . " in the software and cannot be deleted to prevent data loss.";
+            }
+        }
+
+        // 6. Check transactions referencing product_id (if column exists)
+        if (Schema::hasTable('transactions') && Schema::hasColumn('transactions', 'product_id')) {
+            if (DB::table('transactions')->where('product_id', $product->id)->exists()) {
+                return "Cannot delete product: recorded in Transactions history!";
             }
         }
 
@@ -1072,24 +1147,30 @@ class AdminController extends Controller
             ], 403);
         }
 
-        $product = Product::findOrFail($id);
+        $blockReason = null;
+        DB::transaction(function () use ($id, &$blockReason) {
+            $product = Product::whereKey($id)->lockForUpdate()->firstOrFail();
 
-        $blockReason = $this->checkProductDeletionBlock($product);
+            $blockReason = $this->checkProductDeletionBlock($product);
+            if ($blockReason !== null) {
+                return;
+            }
+
+            // Product has never been used anywhere in the software: safely clean up metadata and delete
+            if (Schema::hasTable('stock_rate_histories')) {
+                \App\Models\StockRateHistory::where('product_id', $product->id)->delete();
+            }
+            \App\Models\StockLimit::where('product_id', $product->id)->delete();
+            $product->grades()->detach();
+            $product->delete();
+        });
+
         if ($blockReason !== null) {
             return response()->json([
                 'success' => false,
                 'message' => $blockReason
             ], 422);
         }
-
-        // Clean up stock limits, rate histories, old stock ledger records, detached grades, and delete product
-        if (Schema::hasTable('stock_rate_histories')) {
-            \App\Models\StockRateHistory::where('product_id', $product->id)->delete();
-        }
-        \App\Models\StockLimit::where('product_id', $product->id)->delete();
-        \App\Models\Stock::where('product_id', $product->id)->delete();
-        $product->grades()->detach();
-        $product->delete();
 
         return response()->json(['success' => true, 'message' => 'Product deleted!']);
     }
@@ -3199,6 +3280,8 @@ class AdminController extends Controller
             ->orderByRaw("{$completedDateSort} DESC")
             ->orderByDesc('orders.id');
 
+        \App\Models\DispatchLog::ensureLrTypeColumnExists();
+
         // Smart Multi-Token Search Filter (Order ID, DSP ID, Company, Salesperson, Transporter, LR No, Vehicle, Driver, Notes, Product, Grade)
         if ($request->filled('q')) {
             $normalizedQ = preg_replace('/\b(order|ord|dsp)\s*[-#:]?\s*(\d+)/i', '$1#$2', trim((string) $request->q));
@@ -3235,6 +3318,7 @@ class AdminController extends Controller
                       })
                       ->orWhereHas('dispatchLogs', function($dlQ) use ($like, $digits) {
                           $dlQ->where('lr_no', 'LIKE', $like)
+                              ->orWhere('lr_type', 'LIKE', $like)
                               ->orWhere('driver_no', 'LIKE', $like)
                               ->orWhere('vehicle_no', 'LIKE', $like)
                               ->orWhere('notes', 'LIKE', $like)
@@ -3383,13 +3467,15 @@ class AdminController extends Controller
             $orderLrData[$o->id] = DispatchController::collectOrderLrCopies($o, $actSlug, $backupsByLogId);
         }
 
+        \App\Models\DispatchLog::ensureLrTypeColumnExists();
+
         // Compact global index across orders (up to 500 latest) so Smart Search finds any page or status tab instantly
         $smartSearchOrders = Order::with([
             'company:id,name',
             'transporter:id,name',
             'creator:id,name',
             'items.product:id,name,type',
-            'dispatchLogs:id,order_id,lr_no,driver_no,vehicle_no'
+            'dispatchLogs:id,order_id,lr_no,lr_type,driver_no,vehicle_no'
         ])->orderByDesc('id')->limit(500)->get()->map(function($o) {
             return [
                 'id'         => $o->id,
@@ -3403,6 +3489,7 @@ class AdminController extends Controller
                 'dispStatus' => strtoupper((string) ($o->dispatch_status ?? 'PENDING')),
                 'notes'      => $o->notes ?? '',
                 'lrNos'      => $o->dispatchLogs ? $o->dispatchLogs->pluck('lr_no')->filter()->values()->all() : [],
+                'lrModes'    => $o->dispatchLogs ? $o->dispatchLogs->map(fn($dl) => \App\Models\DispatchLog::lrTypeLabel($dl->lr_type))->filter()->unique()->values()->all() : [],
                 'dspIds'     => $o->dispatchLogs ? $o->dispatchLogs->pluck('id')->values()->all() : [],
                 'vehicles'   => $o->dispatchLogs ? $o->dispatchLogs->pluck('vehicle_no')->filter()->values()->all() : [],
                 'drivers'    => $o->dispatchLogs ? $o->dispatchLogs->pluck('driver_no')->filter()->values()->all() : [],

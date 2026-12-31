@@ -365,6 +365,9 @@
                             @if(!empty($logRow['sales_by']) && $logRow['sales_by'] !== 'N/A')
                                 <div style="font-size: 7px; color: #475467; margin-top: 1px; font-weight: normal;">BY: {{ $logRow['sales_by'] }}</div>
                             @endif
+                            @if(!empty($logRow['lr_copy']))
+                                <div style="margin-top: 2px; font-size: 6.8px; color: #92400e; font-weight: 800; background: #fffbeb; padding: 1.5px 4px; border-radius: 3px; border: 1px solid #f59e0b; display: inline-block;">LR: {{ $logRow['lr_copy'] }}</div>
+                            @endif
                         @endif
                     </td>
                     <td class="text-left {{ $itemClass }}" style="vertical-align: top; text-align: left;">

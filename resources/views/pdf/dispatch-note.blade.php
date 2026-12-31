@@ -198,6 +198,10 @@
                         <tr><td class="lbl">Contact Number</td><td class="val">: {{ !empty($log->driver_no) ? $log->driver_no : (!empty($transporter->contact) && $transporter->contact !== '—' ? $transporter->contact : 'N/A') }}</td></tr>
                         <tr><td class="lbl">Vehicle Number</td><td class="val">: {{ !empty($log->vehicle_no) ? $log->vehicle_no : (!empty($transporter->vehicles) && $transporter->vehicles !== '—' ? $transporter->vehicles : 'N/A') }}</td></tr>
                         <tr><td class="lbl">Dispatch Date</td><td class="val">: {{ $dispatchDate }}</td></tr>
+                        @php $dnLrTypeLabel = $lrTypeLabel ?? \App\Models\DispatchLog::lrTypeLabel($log->lr_type ?? null); @endphp
+                        @if(!empty($dnLrTypeLabel))
+                            <tr><td class="lbl">LR Copy</td><td class="val">: <strong style="color:#92400e;">{{ $dnLrTypeLabel }}</strong></td></tr>
+                        @endif
                     </table>
                 </div>
             </td>
@@ -340,7 +344,13 @@
                             @endif
                         </td>
                         <td>{{ $historyLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y h:i A') }}</td>
-                        <td><strong>DSP-{{ str_pad($historyLog->id, 4, '0', STR_PAD_LEFT) }}</strong></td>
+                        <td>
+                            <strong>DSP-{{ str_pad($historyLog->id, 4, '0', STR_PAD_LEFT) }}</strong>
+                            @php $histLrMode = \App\Models\DispatchLog::lrTypeLabel($historyLog->lr_type ?? null); @endphp
+                            @if($histLrMode)
+                                <br><span style="color:#92400e; font-size: 7.5px; font-weight: bold;">LR: {{ $histLrMode }}</span>
+                            @endif
+                        </td>
                         <td>
                             @foreach($historyLog->dispatchItems as $hItem)
                                 <div style="margin-bottom: 2px;">

@@ -310,6 +310,7 @@ class HistoryPdfController extends Controller
                       ->orWhereHas('dispatchLogs', function($qdl) use ($like, $digits) {
                           $qdl->where('id', 'like', $like)
                               ->orWhere('lr_no', 'like', $like)
+                              ->orWhere('lr_type', 'like', $like)
                               ->orWhere('driver_no', 'like', $like)
                               ->orWhere('vehicle_no', 'like', $like);
                           if ($digits !== null) {
@@ -616,6 +617,13 @@ class HistoryPdfController extends Controller
             ? $effectiveTransporter->name
             : ($order->transporter?->name ?: 'N/A');
 
+        $lrModeLabels = $sortedLogsDesc
+            ->map(fn($dl) => DispatchLog::lrTypeLabel($dl->lr_type ?? null))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
         $data = [
             'order' => $order,
             'company' => $order->company,
@@ -623,6 +631,8 @@ class HistoryPdfController extends Controller
             'transporterName' => $transporterName ?: 'N/A',
             'driverContact' => $driverContact ?: 'N/A',
             'vehicleNumber' => $vehicleNumber ?: 'N/A',
+            'lrTypeLabels' => $lrModeLabels,
+            'lrTypeLabel' => !empty($lrModeLabels) ? implode(', ', $lrModeLabels) : null,
             'items' => $order->items,
             'dispatchHistory' => $dispatchHistory,
             'orderNo' => 'ORD-' . str_pad($order->id, 4, '0', STR_PAD_LEFT),
@@ -786,6 +796,8 @@ class HistoryPdfController extends Controller
             'totalAmount' => $totalAmount,
             'totalItems' => count($noteItems),
             'dispatchType' => ($totalOrderedQty > 0 && $totalPendingQty <= 0.001) ? 'Full Dispatch' : 'Partial Dispatch',
+            'lrType' => DispatchLog::normalizeLrType($log->lr_type ?? null),
+            'lrTypeLabel' => DispatchLog::lrTypeLabel($log->lr_type ?? null),
         ];
 
         $companyNameClean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $order->company?->name ?? 'COMPANY'));
@@ -802,6 +814,7 @@ class HistoryPdfController extends Controller
     {
         @ini_set('memory_limit', '1024M');
         @set_time_limit(300);
+        DispatchLog::ensureLrTypeColumnExists();
 
         $user = $this->authUser();
         [$from, $to] = $this->dateRange($request);
@@ -848,6 +861,7 @@ class HistoryPdfController extends Controller
                       ->orWhereHas('dispatchLogs', function($qdl) use ($like, $digits) {
                           $qdl->where('id', 'like', $like)
                               ->orWhere('lr_no', 'like', $like)
+                              ->orWhere('lr_type', 'like', $like)
                               ->orWhere('driver_no', 'like', $like)
                               ->orWhere('vehicle_no', 'like', $like);
                           if ($digits !== null) {
@@ -1060,6 +1074,9 @@ class HistoryPdfController extends Controller
                 $dueDaysText = $diffDays === 0 ? '0 Days' : $diffDays . ($diffDays === 1 ? ' Day' : ' Days');
 
                 $custName = strtoupper($order->company?->name ?? 'N/A');
+                $rowLrModes = $order->dispatchLogs
+                    ? $order->dispatchLogs->map(fn($dl) => DispatchLog::lrTypeLabel($dl->lr_type ?? null))->filter()->unique()->values()->all()
+                    : [];
 
                 $rows[] = [
                     'dispatch_id' => 'ORD-' . str_pad($order->id, 4, '0', STR_PAD_LEFT),
@@ -1072,7 +1089,7 @@ class HistoryPdfController extends Controller
                     'customer' => $custName,
                     'sales_by' => $order->creator?->name ?? 'N/A',
                     'status' => $orderStatus,
-                    'lr_copy' => null,
+                    'lr_copy' => !empty($rowLrModes) ? implode(', ', $rowLrModes) : null,
                     'items' => $orderItems,
                 ];
 

@@ -64,6 +64,49 @@ html.dark-mode #action-order-search {
 html.dark-mode #action-order-search::placeholder {
   color: #9ca3af !important;
 }
+.dispatch-lr-mode-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+}
+.dispatch-lr-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.48rem 0.9rem;
+  border-radius: 8px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.dispatch-lr-mode-btn:hover {
+  border-color: #d97706;
+  background: #fffbeb;
+  color: #92400e;
+}
+.dispatch-lr-mode-btn.is-active {
+  background: #F4B400 !important;
+  border-color: #b45309 !important;
+  color: #111827 !important;
+  box-shadow: 0 2px 8px rgba(244, 180, 0, 0.35);
+}
+html.dark-mode .dispatch-lr-mode-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #f1f5f9;
+}
+html.dark-mode .dispatch-lr-mode-btn.is-active {
+  background: #F4B400 !important;
+  border-color: #d97706 !important;
+  color: #111827 !important;
+}
 </style>
 
 <div class="card" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,0.04);">
@@ -164,6 +207,22 @@ html.dark-mode #action-order-search::placeholder {
         </button>
         <input type="file" id="dispatch-lr-cam" accept="image/*" capture="environment" style="display:none;" onchange="app.handleDispatchLRPick(event)">
         <input type="file" id="dispatch-lr-file" accept="image/jpeg,image/jpg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style="display:none;" onchange="app.handleDispatchLRPick(event)">
+        <input type="hidden" id="dispatch-lr-type" value="">
+
+        <div class="dispatch-lr-mode-grid" role="group" aria-label="LR Copy Transport Options">
+          <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="OUR_EECO" onclick="app.selectDispatchLrMode('OUR_EECO')">🚐 OUR EECO</button>
+          <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="OUR_BOLERO" onclick="app.selectDispatchLrMode('OUR_BOLERO')">🚙 OUR BOLERO</button>
+          <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="LOCAL_TRANSPORT" onclick="app.selectDispatchLrMode('LOCAL_TRANSPORT')">🚛 LOCAL TRANSPORT</button>
+          <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="NO_BOOKING" onclick="app.selectDispatchLrMode('NO_BOOKING')">🚫 NO BOOKING</button>
+        </div>
+
+        <div id="dispatch-lr-mode-preview" style="display:none; align-items:center; justify-content:space-between; gap:12px; margin-top:8px; width:100%; padding:10px 14px; background:#fffbeb; border-radius:10px; border:1.5px solid #f59e0b; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="background:#F4B400; color:#111827; font-weight:800; font-size:0.75rem; padding:4px 10px; border-radius:6px;">LR OPTION</span>
+            <span id="dispatch-lr-mode-label" style="font-size:0.9rem; font-weight:800; color:#111827;"></span>
+          </div>
+          <button type="button" class="btn btn-sm btn-danger" onclick="app.removeDispatchLR()" style="width:auto; padding:5px 10px; font-size:0.78rem; background:#dc2626; color:#fff !important; border:none; border-radius:6px;">🗑️ Remove</button>
+        </div>
 
         <div id="dispatch-lr-preview-container" style="display:none; align-items:center; gap:12px; margin-top:8px; width:100%; padding:10px 14px; background:#fffbeb; border-radius:10px; border:1.5px solid #fde68a;">
           <img id="lr-preview" src="" style="width:65px; height:65px; object-fit:cover; border-radius:8px; border:2px solid #f59e0b; cursor:pointer;" onclick="app.previewSelectedDispatchLR()" title="View Attached LR Copy">

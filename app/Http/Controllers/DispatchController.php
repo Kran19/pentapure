@@ -154,7 +154,8 @@ class DispatchController extends Controller
 
     public function home()
     {
-        $pending   = Order::with(['company', 'transporter', 'items.product', 'creator', 'dispatchLogs:id,order_id'])
+        DispatchLog::ensureLrTypeColumnExists();
+        $pending   = Order::with(['company', 'transporter', 'items.product', 'creator', 'dispatchLogs:id,order_id,lr_type'])
             ->where(function($q) {
                 $q->whereNotIn('dispatch_status', ['DONE', 'COMPLETED', 'FULLY DISPATCHED'])
                   ->orWhereNull('dispatch_status');
@@ -165,7 +166,7 @@ class DispatchController extends Controller
             })
             ->orderByDesc('created_at')
             ->get();
-        $completed = Order::with(['company', 'transporter', 'creator', 'items.product', 'dispatchLogs:id,order_id'])
+        $completed = Order::with(['company', 'transporter', 'creator', 'items.product', 'dispatchLogs:id,order_id,lr_type'])
             ->whereIn('dispatch_status', ['DONE', 'COMPLETED', 'FULLY DISPATCHED'])
             ->where(function($q) {
                 $q->where('status', '!=', 'CANCELLED')
@@ -195,11 +196,17 @@ class DispatchController extends Controller
         $today = now()->timezone('Asia/Kolkata')->startOfDay();
         $pendingMapped = $pending->map(function($o) use ($stockMap) {
             [$readiness, $items] = $this->calculateOrderReadiness($o, $stockMap);
-            $latestLogId = $o->dispatchLogs ? $o->dispatchLogs->sortByDesc('id')->first()?->id : null;
+            $latestLog = $o->dispatchLogs ? $o->dispatchLogs->sortByDesc('id')->first() : null;
+            $latestLogId = $latestLog?->id;
+            $lrModes = $o->dispatchLogs
+                ? $o->dispatchLogs->map(fn($dl) => DispatchLog::lrTypeLabel($dl->lr_type))->filter()->unique()->values()->all()
+                : [];
 
             return [
                 'id'                  => $o->id,
                 'latestDispatchLogId' => $latestLogId,
+                'lrModes'             => $lrModes,
+                'lrTypeLabel'         => !empty($lrModes) ? implode(', ', $lrModes) : null,
                 'companyId'           => $o->company_id,
                 'companyName'         => $o->company?->name,
                 'transportId'         => $o->transporter_id,
@@ -239,9 +246,15 @@ class DispatchController extends Controller
             'finishedStock'   => $finishedStock,
             'packagingStock'  => $packagingStock,
             'pendingOrders'   => $pendingMapped,
-            'completedOrders' => $completed->map(fn($o) => [
+            'completedOrders' => $completed->map(function($o) {
+                $lrModes = $o->dispatchLogs
+                    ? $o->dispatchLogs->map(fn($dl) => DispatchLog::lrTypeLabel($dl->lr_type))->filter()->unique()->values()->all()
+                    : [];
+                return [
                 'id'                  => $o->id,
                 'latestDispatchLogId' => $o->dispatchLogs ? $o->dispatchLogs->sortByDesc('id')->first()?->id : null,
+                'lrModes'             => $lrModes,
+                'lrTypeLabel'         => !empty($lrModes) ? implode(', ', $lrModes) : null,
                 'companyId'           => $o->company_id,
                 'companyName'         => $o->company?->name,
                 'transportId'         => $o->transporter_id,
@@ -270,7 +283,8 @@ class DispatchController extends Controller
                     'price'              => (float) ($i->price > 0 ? $i->price : ($i->product?->rate ?? 0)),
                     'rate'               => (float) ($i->price > 0 ? $i->price : ($i->product?->rate ?? 0)),
                 ]),
-            ]),
+                ];
+            }),
             'companies'           => Company::all(['id', 'name']),
             'transportCompanies'  => Transporter::all(['id', 'name']),
             'products'            => Product::active()->get(['id', 'name', 'unit', 'type']),
@@ -409,6 +423,7 @@ class DispatchController extends Controller
             'items.*.location_splits.*.dispatch_location_qty' => 'required_with:items.*.location_splits|numeric|min:0.001',
             'lr_image'                    => 'nullable|string',
             'lr_file'                     => 'nullable|file|mimes:jpg,jpeg,png,webp,gif,pdf|max:15360',
+            'lr_type'                     => 'nullable|string|max:50',
             'driver_no'                   => 'nullable|string',
             'driver_number'               => 'nullable|string',
             'vehicle_no'                  => 'nullable|string',
@@ -546,8 +561,18 @@ class DispatchController extends Controller
                     }
                 }
             }
-            // Handle LR image or PDF copy
+            // Handle LR image/PDF copy OR quick-select LR mode (OUR EECO / OUR BOLERO / LOCAL TRANSPORT / NO BOOKING)
             $lrPath = null;
+            $rawLrType = trim((string) $request->input('lr_type', ''));
+            $normalizedLrType = DispatchLog::normalizeLrType($rawLrType);
+            if ($rawLrType !== '' && !$normalizedLrType) {
+                $response = response()->json([
+                    'success' => false,
+                    'message' => 'Invalid LR option selected. Allowed options: OUR EECO, OUR BOLERO, LOCAL TRANSPORT, NO BOOKING.',
+                ], 422);
+                return;
+            }
+
             if ($request->hasFile('lr_file')) {
                 $lrPath = self::saveLrUploadedFile($request->file('lr_file'));
                 if (!$lrPath) {
@@ -557,6 +582,7 @@ class DispatchController extends Controller
                     ], 422);
                     return;
                 }
+                $normalizedLrType = null;
             } elseif ($request->filled('lr_image')) {
                 $lrPath = self::saveLrImagePayload($request->lr_image);
                 if (!$lrPath) {
@@ -566,6 +592,7 @@ class DispatchController extends Controller
                     ], 422);
                     return;
                 }
+                $normalizedLrType = null;
             }
             $dispatchTransporterId = (!empty($request->transporter_id) && $request->transporter_id != 0) 
                 ? (int) $request->transporter_id 
@@ -578,6 +605,7 @@ class DispatchController extends Controller
             }
 
             \App\Http\Controllers\SalesController::ensureVehicleNoColumnExists();
+            DispatchLog::ensureLrTypeColumnExists();
 
             $driverNo = $request->driver_no ?? $request->driver_number;
             $vehicleNo = $request->vehicle_number ?? $request->vehicle_no;
@@ -596,6 +624,7 @@ class DispatchController extends Controller
                 'order_id'       => $order->id,
                 'transporter_id' => $dispatchTransporterId,
                 'lr_image_path'  => $lrPath,
+                'lr_type'        => $normalizedLrType,
                 'driver_no'      => $driverNo,
                 'vehicle_no'     => $vehicleNo,
                 'lr_no'          => $request->lr_no,
@@ -938,9 +967,12 @@ class DispatchController extends Controller
         $request->validate([
             'log_id'   => 'nullable',
             'order_id' => 'nullable',
-            'lr_image' => 'nullable|string|required_without:lr_file',
-            'lr_file'  => 'nullable|file|mimes:jpg,jpeg,png,webp,gif,pdf|max:15360|required_without:lr_image',
+            'lr_image' => 'nullable|string|required_without_all:lr_file,lr_type',
+            'lr_file'  => 'nullable|file|mimes:jpg,jpeg,png,webp,gif,pdf|max:15360|required_without_all:lr_image,lr_type',
+            'lr_type'  => 'nullable|string|max:50|required_without_all:lr_image,lr_file',
         ]);
+
+        DispatchLog::ensureLrTypeColumnExists();
 
         $log = null;
         if ($request->filled('log_id') && is_numeric($request->log_id)) {
@@ -961,7 +993,36 @@ class DispatchController extends Controller
             ], 404);
         }
 
-        // Handle LR image or PDF - decode and save to public, Hostinger storage, and MySQL backup safely
+        // Branch A: Setting LR Copy to one of the 4 non-file options (OUR EECO / OUR BOLERO / LOCAL TRANSPORT / NO BOOKING)
+        if (!$request->hasFile('lr_file') && !$request->filled('lr_image') && $request->filled('lr_type')) {
+            $normalizedLrType = DispatchLog::normalizeLrType((string) $request->input('lr_type'));
+            if (!$normalizedLrType) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Invalid LR option. Allowed options: OUR EECO, OUR BOLERO, LOCAL TRANSPORT, NO BOOKING.',
+                ], 422);
+            }
+
+            DB::transaction(function () use ($log, $normalizedLrType) {
+                $log->lr_type = $normalizedLrType;
+                $log->lr_image_path = null;
+                $log->updated_at = now();
+                $log->save();
+            });
+
+            $label = DispatchLog::lrTypeLabel($normalizedLrType);
+
+            return response()->json([
+                'success'       => true,
+                'message'       => 'LR Copy set to ' . $label . ' for Order #' . $log->order_id . '!',
+                'lr_type'       => $normalizedLrType,
+                'lr_type_label' => $label,
+                'order_id'      => $log->order_id,
+                'log_id'        => $log->id,
+            ]);
+        }
+
+        // Branch B: Handle LR image or PDF - decode and save to public, Hostinger storage, and MySQL backup safely
         $lrPath = $request->hasFile('lr_file')
             ? self::saveLrUploadedFile($request->file('lr_file'), (int) $log->id)
             : self::saveLrImagePayload((string) $request->lr_image, (int) $log->id);
@@ -983,6 +1044,7 @@ class DispatchController extends Controller
 
         DB::transaction(function() use ($log, $lrPath) {
             $log->lr_image_path = $lrPath;
+            $log->lr_type = null;
             $log->updated_at = now();
             $log->save();
         });
@@ -2122,16 +2184,42 @@ class DispatchController extends Controller
         }
 
         $lrCopies = [];
+        $lrModes = [];
         $missingLogs = [];
         $hasRecordLr = false;
         $seenDiskKeys = [];
 
         foreach ($orderedLogs as $ol) {
+            $modeKey = DispatchLog::normalizeLrType($ol->lr_type ?? null);
+            $modeLabel = $modeKey ? DispatchLog::LR_MODES[$modeKey] : null;
+            $dispatchCode = 'DSP-' . str_pad((string) $ol->id, 4, '0', STR_PAD_LEFT);
+            $dateStr = $ol->created_at
+                ? $ol->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A')
+                : ($ol->date ? \Carbon\Carbon::parse($ol->date)->timezone('Asia/Kolkata')->format('d-m-Y') : '');
+            $salesDateStr = $ol->created_at
+                ? $ol->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A')
+                : ($ol->date ? \Carbon\Carbon::parse($ol->date)->timezone('Asia/Kolkata')->format('d M Y') : '');
+
+            if ($modeKey && $modeLabel) {
+                $lrModes[] = [
+                    'id'           => $ol->id,
+                    'logId'        => $ol->id,
+                    'dispatchId'   => $dispatchCode,
+                    'lrType'       => $modeKey,
+                    'lrTypeLabel'  => $modeLabel,
+                    'date'         => $dateStr,
+                    'salesDate'    => $salesDateStr,
+                    'lrNo'         => $ol->lr_no,
+                    'driverNo'     => $ol->driver_no,
+                    'dispatchedBy' => $ol->user?->name ?? 'Dispatch',
+                ];
+            }
+
             $rawPaths = self::getLrImagePaths($ol);
             $logBackups = $backupsByLogId ? ($backupsByLogId->get($ol->id) ?? collect()) : collect();
 
-            // Self-heal empty lr_image_path if MySQL backup exists for this dispatch log
-            if (empty($rawPaths) && $logBackups->isNotEmpty()) {
+            // Self-heal empty lr_image_path if MySQL backup exists for this dispatch log (skip if user explicitly selected an LR mode)
+            if (empty($rawPaths) && !$modeKey && $logBackups->isNotEmpty()) {
                 $firstBackup = $logBackups->first();
                 $recoveredRel = $firstBackup->file_path ?: ('lr_images/' . $firstBackup->file_name);
                 $rawPaths = [$recoveredRel];
@@ -2149,13 +2237,6 @@ class DispatchController extends Controller
 
             $hasRecordLr = true;
             $ver = $ol->updated_at?->timestamp ?? ($ol->created_at?->timestamp ?? 1);
-            $dispatchCode = 'DSP-' . str_pad((string) $ol->id, 4, '0', STR_PAD_LEFT);
-            $dateStr = $ol->created_at
-                ? $ol->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A')
-                : ($ol->date ? \Carbon\Carbon::parse($ol->date)->timezone('Asia/Kolkata')->format('d-m-Y') : '');
-            $salesDateStr = $ol->created_at
-                ? $ol->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A')
-                : ($ol->date ? \Carbon\Carbon::parse($ol->date)->timezone('Asia/Kolkata')->format('d M Y') : '');
 
             $validCountForLog = 0;
             foreach ($rawPaths as $idx => $rp) {
@@ -2224,10 +2305,15 @@ class DispatchController extends Controller
             }
         }
 
+        $latestMode = !empty($lrModes) ? end($lrModes) : null;
+
         return [
-            'lrCopies'    => $lrCopies,
-            'missingLogs' => $missingLogs,
-            'hasRecordLr' => $hasRecordLr,
+            'lrCopies'          => $lrCopies,
+            'lrModes'           => $lrModes,
+            'latestLrType'      => $latestMode['lrType'] ?? null,
+            'latestLrTypeLabel' => $latestMode['lrTypeLabel'] ?? null,
+            'missingLogs'       => $missingLogs,
+            'hasRecordLr'       => $hasRecordLr,
         ];
     }
 
@@ -2698,6 +2784,14 @@ class DispatchController extends Controller
                 $item['isCurrent'] = ((int) ($item['logId'] ?? 0) === (int) $d->id);
                 return $item;
             })->all();
+            $orderLrModes = collect($collected['lrModes'] ?? [])->map(function ($item) use ($d) {
+                $item['isCurrent'] = ((int) ($item['logId'] ?? 0) === (int) $d->id);
+                return $item;
+            })->all();
+            $ownLrType = DispatchLog::normalizeLrType($d->lr_type ?? null);
+            $ownLrTypeLabel = $ownLrType ? DispatchLog::LR_MODES[$ownLrType] : null;
+            $effectiveLrType = $ownLrType ?: ($collected['latestLrType'] ?? null);
+            $effectiveLrTypeLabel = $ownLrTypeLabel ?: ($collected['latestLrTypeLabel'] ?? null);
             $ownValidImages = array_values(array_filter($orderLrCopies, fn($item) => (int) ($item['logId'] ?? 0) === (int) $d->id));
             $ownLr = !empty($ownValidImages) ? $ownValidImages[0]['url'] : null;
             $ownViewUrl = !empty($ownValidImages) ? $ownValidImages[0]['viewUrl'] : null;
@@ -2778,6 +2872,11 @@ class DispatchController extends Controller
                 'companyName'               => $d->order?->company?->name,
                 'transportName'             => $d->transporter?->name ?? $d->order?->transporter?->name,
                 'lrNo'                      => $d->lr_no,
+                'lrType'                    => $effectiveLrType,
+                'lrTypeLabel'               => $effectiveLrTypeLabel,
+                'ownLrType'                 => $ownLrType,
+                'ownLrTypeLabel'            => $ownLrTypeLabel,
+                'orderLrModes'              => $orderLrModes,
                 'driverNo'                  => $d->driver_no,
                 'vehicleNo'                 => $d->vehicle_no,
                 'salesPerson'               => $d->order?->creator?->name ?? 'N/A',
@@ -2891,13 +2990,18 @@ class DispatchController extends Controller
                     'dateTime'     => $dl->created_at ? $dl->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') : null,
                     'rawDate'      => $dl->created_at ? $dl->created_at->toISOString() : null,
                     'dispatchedBy' => $dl->user?->name ?? 'System',
+                    'lrType'       => DispatchLog::normalizeLrType($dl->lr_type ?? null),
+                    'lrTypeLabel'  => DispatchLog::lrTypeLabel($dl->lr_type ?? null),
                 ];
             })->values()->toArray();
+            $reportLrModes = collect($dispatchLogsData)->pluck('lrTypeLabel')->filter()->unique()->values()->all();
 
             $reportOrders->push([
                 'id'                  => $o->id,
                 'orderId'             => $o->id,
                 'latestDispatchLogId' => $latestDispatchLog?->id,
+                'lrModes'             => $reportLrModes,
+                'lrTypeLabel'         => !empty($reportLrModes) ? implode(', ', $reportLrModes) : null,
                 'companyId'           => $o->company_id,
                 'companyName'         => $o->company?->name,
                 'transportName'       => $o->transporter?->name,

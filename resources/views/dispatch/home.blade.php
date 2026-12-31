@@ -385,6 +385,7 @@
               $o['dueDate'] ?? '',
               $o['rawDueDate'] ?? '',
               $o['notes'] ?? '',
+              $o['lrTypeLabel'] ?? '',
               $statusBadgeLabel ?? '',
               $readinessLabel ?? '',
               $pendingItemsSearch
@@ -432,6 +433,9 @@
             <div style="font-size:0.85rem; color:var(--text-muted, #4b5563); line-height:1.5;">
               <strong>Customer:</strong> {{ $o['companyName'] ?? 'N/A' }} <br>
               <strong>Transport:</strong> {{ $o['transporterName'] ?? 'N/A' }}
+              @if(!empty($o['lrTypeLabel']))
+                <br><strong>LR Copy:</strong> <span class="badge" style="font-size:0.7rem; background:#fffbeb; color:#92400e !important; border:1px solid #f59e0b; padding:1px 7px; border-radius:4px; font-weight:800;">🚚 {{ $o['lrTypeLabel'] }}</span>
+              @endif
               @include('partials.sales_note_box', ['note' => $o['notes'] ?? '', 'label' => 'Sales Note', 'compact' => true, 'marginTop' => '8px'])
             </div>
 
@@ -627,6 +631,7 @@
               $o['dueDate'] ?? '',
               $o['rawDueDate'] ?? '',
               $o['notes'] ?? '',
+              $o['lrTypeLabel'] ?? '',
               'COMPLETED',
               'DISPATCHED',
               $compItemsSearch
@@ -666,7 +671,11 @@
             <div style="font-size:0.85rem; color:var(--text-muted); line-height:1.5;">
               <strong>Customer:</strong> {{ $o['companyName'] ?? 'N/A' }} <br>
               <strong>Transport:</strong> {{ $o['transporterName'] ?? 'N/A' }} <br>
-              <strong>Date Closed:</strong> {{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }} <br>
+              <strong>Date Closed:</strong> {{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }}
+              @if(!empty($o['lrTypeLabel']))
+                <br><strong>LR Copy:</strong> <span class="badge" style="font-size:0.7rem; background:#fffbeb; color:#92400e !important; border:1px solid #f59e0b; padding:1px 7px; border-radius:4px; font-weight:800;">🚚 {{ $o['lrTypeLabel'] }}</span>
+              @endif
+              <br>
               @include('partials.sales_note_box', ['note' => $o['notes'] ?? '', 'label' => 'Sales Note', 'compact' => true, 'marginTop' => '8px'])
             </div>
 

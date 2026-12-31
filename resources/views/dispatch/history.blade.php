@@ -54,6 +54,8 @@
         ($d['transportName'] ?? '') . ' ' .
         ($d['dispatchedBy'] ?? '') . ' ' .
         ($d['lrNo'] ?? '') . ' ' .
+        ($d['lrTypeLabel'] ?? '') . ' ' .
+        ($d['lrType'] ?? '') . ' ' .
         ($d['driverNo'] ?? '') . ' ' .
         ($d['vehicleNo'] ?? '') . ' ' .
         ($d['notes'] ?? '') . ' ' .
@@ -627,8 +629,12 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
       $hasPhysicalLr = !empty($d['hasPhysicalLr']);
       $hasMissingLrFile = !$hasPhysicalLr && !empty($d['hasRecordLr']);
       $lrUploaded = $hasPhysicalLr;
+      $lrModeLabel = !empty($d['lrTypeLabel']) ? strtoupper((string) $d['lrTypeLabel']) : null;
+      $lrModeKey = $d['lrType'] ?? null;
       if ($hasPhysicalLr) {
         $lrStatus = '<span class="badge badge-done" style="font-size:0.65rem;">LR UPLOADED</span>';
+      } elseif ($lrModeLabel) {
+        $lrStatus = '<span class="badge" style="font-size:0.65rem; background:#fffbeb !important; color:#92400e !important; border:1px solid #f59e0b; font-weight:800; padding:3px 8px; border-radius:4px;">🚚 ' . e($lrModeLabel) . '</span>';
       } elseif ($hasMissingLrFile) {
         $lrStatus = '<span class="badge" style="font-size:0.65rem; background:#d97706 !important; color:#ffffff !important; font-weight:700; padding:3px 8px; border-radius:4px;">LR FILE MISSING</span>';
       } else {
@@ -895,6 +901,25 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
               @endif
             </div>
           </div>
+        @elseif($lrModeLabel)
+          <div style="margin-bottom:1rem; padding:1rem 1.2rem; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="background:#F4B400; color:#111827; font-size:0.72rem; font-weight:800; padding:3px 9px; border-radius:6px; letter-spacing:0.3px;">LR COPY</span>
+                <span style="font-size:0.95rem; font-weight:800; color:#92400e;">🚚 {{ $lrModeLabel }}</span>
+              </div>
+              <span style="font-size:0.74rem; color:#78716c; font-weight:600;">Dispatch #{{ $d['id'] }}</span>
+            </div>
+            @if(empty($isReadOnly))
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+              @foreach(\App\Models\DispatchLog::LR_MODES as $mKey => $mLabel)
+                <button type="button" onclick="app.updateLateLRMode({{ $d['id'] }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.38rem 0.72rem; font-size:0.74rem; font-weight:800; border-radius:6px; cursor:pointer; {{ $lrModeKey === $mKey ? 'background:#F4B400; color:#111827 !important; border:1.5px solid #b45309;' : 'background:#ffffff; color:#1e293b !important; border:1px solid #cbd5e1;' }}">{{ $mLabel }}</button>
+              @endforeach
+              <button type="button" class="btn btn-sm btn-media-camera" style="font-size:0.75rem; padding:0.38rem 0.75rem;" onclick="document.getElementById('late-lr-cam-{{ $d['id'] }}').click()">📷 Camera</button>
+              <button type="button" class="btn btn-sm btn-media-gallery" style="font-size:0.75rem; padding:0.38rem 0.75rem;" onclick="document.getElementById('late-lr-input-{{ $d['id'] }}').click()">📁 Upload Photo / PDF</button>
+            </div>
+            @endif
+          </div>
         @elseif($hasMissingLrFile)
           <div style="margin-bottom:1rem; padding:1.2rem; background:#fffbeb; border:1px dashed #f59e0b; border-radius:10px; text-align:center;">
             <div style="color:#b45309; font-weight:700; font-size:0.88rem; margin-bottom:4px;">📷 Upload LR Copy for Order #{{ strtoupper((string)$d['orderId']) }}</div>
@@ -914,6 +939,11 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
             <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
               <button type="button" class="btn btn-sm btn-media-camera" style="font-size:0.82rem; padding:0.5rem 0.9rem;" onclick="document.getElementById('late-lr-cam-{{ $d['id'] }}').click()">📷 Camera</button>
               <button type="button" class="btn btn-sm btn-media-gallery" style="font-size:0.82rem; padding:0.5rem 0.9rem;" onclick="document.getElementById('late-lr-input-{{ $d['id'] }}').click()">📁 Upload This Order's LR Now</button>
+            </div>
+            <div style="display:flex; justify-content:center; gap:6px; flex-wrap:wrap; margin-top:10px;">
+              @foreach(\App\Models\DispatchLog::LR_MODES as $mKey => $mLabel)
+                <button type="button" onclick="app.updateLateLRMode({{ $d['id'] }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.4rem 0.78rem; font-size:0.75rem; font-weight:800; background:#ffffff; color:#1e293b !important; border:1.5px solid #cbd5e1; border-radius:7px; cursor:pointer;">{{ $mLabel }}</button>
+              @endforeach
             </div>
             @endif
           </div>
@@ -1078,7 +1108,7 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
       `order#${ordId}`, `ord#${ordId}`, `#${ordId}`, ordId,
       `dsp#${dspId}`, `dsp-${dspId}`, `#${dspId}`, dspId,
       d.companyName, d.salesPerson, d.transportName, d.dispatchedBy,
-      d.lrNo, d.driverNo, d.vehicleNo, d.notes, itemsText
+      d.lrNo, d.lrTypeLabel, d.lrType, d.driverNo, d.vehicleNo, d.notes, itemsText
     ].filter(Boolean).join(' ').toLowerCase();
   }
 

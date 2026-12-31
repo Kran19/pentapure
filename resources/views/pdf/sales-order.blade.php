@@ -150,6 +150,16 @@
                         <tr><td class="lbl">Transporter</td><td class="val">: <strong>{{ (!empty($transporterName) && $transporterName !== 'N/A') ? $transporterName : (!empty($transporter->name) && $transporter->name !== 'N/A' ? $transporter->name : 'N/A') }}</strong></td></tr>
                         <tr><td class="lbl">Contact Number</td><td class="val">: {{ (!empty($driverContact) && $driverContact !== 'N/A') ? $driverContact : (!empty($transporter->contact) && $transporter->contact !== '—' ? $transporter->contact : 'N/A') }}</td></tr>
                         <tr><td class="lbl">Vehicle Number</td><td class="val">: {{ (!empty($vehicleNumber) && $vehicleNumber !== 'N/A') ? $vehicleNumber : (!empty($transporter->vehicles) && $transporter->vehicles !== '—' ? $transporter->vehicles : 'N/A') }}</td></tr>
+                        @php
+                            $soLrTypeLabel = $lrTypeLabel ?? null;
+                            if (!$soLrTypeLabel && isset($order) && $order->relationLoaded('dispatchLogs')) {
+                                $soModes = $order->dispatchLogs->map(fn($dl) => \App\Models\DispatchLog::lrTypeLabel($dl->lr_type ?? null))->filter()->unique()->values()->all();
+                                $soLrTypeLabel = !empty($soModes) ? implode(', ', $soModes) : null;
+                            }
+                        @endphp
+                        @if(!empty($soLrTypeLabel))
+                            <tr><td class="lbl">LR Copy</td><td class="val">: <strong style="color:#92400e;">{{ $soLrTypeLabel }}</strong></td></tr>
+                        @endif
                     </table>
                 </div>
             </td>
@@ -259,7 +269,13 @@
                             @endif
                         </td>
                         <td>{{ $historyLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y h:i A') }}</td>
-                        <td><strong>DSP-{{ str_pad($historyLog->id, 4, '0', STR_PAD_LEFT) }}</strong></td>
+                        <td>
+                            <strong>DSP-{{ str_pad($historyLog->id, 4, '0', STR_PAD_LEFT) }}</strong>
+                            @php $histLrMode = \App\Models\DispatchLog::lrTypeLabel($historyLog->lr_type ?? null); @endphp
+                            @if($histLrMode)
+                                <br><span style="color:#92400e; font-size: 7.5px; font-weight: bold;">LR: {{ $histLrMode }}</span>
+                            @endif
+                        </td>
                         <td>
                             @foreach($historyLog->dispatchItems as $hItem)
                                 <div style="margin-bottom: 2px;">

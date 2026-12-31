@@ -202,6 +202,8 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
           "dsp#{$dlId} dsp-{$dlId} #{$dlId} " .
           ($dl['dispatchId'] ?? '') . ' ' .
           ($dl['lrNo'] ?? '') . ' ' .
+          ($dl['lrTypeLabel'] ?? '') . ' ' .
+          ($dl['lrType'] ?? '') . ' ' .
           ($dl['driverNo'] ?? '') . ' ' .
           ($dl['dispatchedBy'] ?? '')
         );
@@ -216,6 +218,7 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
         ($item['dispatchDate'] ?? '') . ' ' .
         ($item['dueDate'] ?? '') . ' ' .
         ($item['notes'] ?? '') . ' ' .
+        ($item['lrTypeLabel'] ?? '') . ' ' .
         $itemsText . ' ' .
         $logsText
       );
@@ -533,7 +536,11 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
             @if(!empty($item['lrCopies']) && count($item['lrCopies']) > 0)
               <span>•</span>
               <span class="badge badge-done" style="font-size:0.65rem; background:#16a34a; color:#ffffff !important; padding:2px 6px; border-radius:4px; font-weight:700;">LR UPLOADED</span>
-            @elseif(in_array(strtoupper(str_replace('_', ' ', $item['dispatchStatus'] ?? '')), ['DONE', 'PARTIAL', 'PARTIAL DISPATCH', 'PARTIALLY DISPATCHED', 'PARTIAL PENDING', 'PARTIAL_PENDING', 'FULLY DISPATCHED']))
+            @endif
+            @if(!empty($item['lrTypeLabel']))
+              <span>•</span>
+              <span class="badge" style="font-size:0.65rem; background:#fffbeb; color:#92400e !important; border:1px solid #f59e0b; padding:2px 7px; border-radius:4px; font-weight:800;">🚚 {{ $item['lrTypeLabel'] }}</span>
+            @elseif(empty($item['lrCopies']) && in_array(strtoupper(str_replace('_', ' ', $item['dispatchStatus'] ?? '')), ['DONE', 'PARTIAL', 'PARTIAL DISPATCH', 'PARTIALLY DISPATCHED', 'PARTIAL PENDING', 'PARTIAL_PENDING', 'FULLY DISPATCHED']))
               <span>•</span>
               <span class="badge badge-pending" style="font-size:0.65rem; background:#dc2626; color:#ffffff !important; padding:2px 6px; border-radius:4px; font-weight:700;">LR PENDING</span>
             @endif
@@ -723,7 +730,30 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
               @endforeach
             </div>
           </div>
-        @elseif(in_array(strtoupper(str_replace('_', ' ', $item['dispatchStatus'] ?? '')), ['DONE', 'PARTIAL', 'PARTIAL DISPATCH', 'FULLY DISPATCHED']))
+        @endif
+        @if(!empty($item['lrModes']) && count($item['lrModes']) > 0)
+          <div style="margin-bottom:1rem; padding:0.85rem 1rem; background:#fffbeb; border-radius:10px; border:1.5px solid #f59e0b; box-sizing:border-box;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+              <div style="color:#92400e; font-size:0.8rem; text-transform:uppercase; font-weight:800; display:flex; align-items:center; gap:8px;">
+                <span>🚚 LR Copy / Delivery Mode</span>
+                <span class="badge" style="font-size:0.68rem; background:#F4B400; color:#111827 !important; padding:2px 9px; border-radius:6px; font-weight:800;">{{ $item['lrTypeLabel'] }}</span>
+              </div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              @foreach($item['lrModes'] as $lm)
+                <div style="font-size:0.78rem; background:#ffffff; border:1px solid #fcd34d; border-radius:6px; padding:5px 10px; display:inline-flex; align-items:center; gap:6px; color:#111827; font-weight:700;">
+                  <span style="color:#0284c7;">{{ $lm['dispatchId'] }}</span>
+                  <span>•</span>
+                  <span style="color:#92400e;">{{ $lm['lrTypeLabel'] }}</span>
+                  @if(!empty($lm['salesDate']))
+                    <span style="color:#64748b; font-weight:500; font-size:0.72rem;">({{ $lm['salesDate'] }})</span>
+                  @endif
+                </div>
+              @endforeach
+            </div>
+          </div>
+        @endif
+        @if(empty($item['lrCopies']) && empty($item['lrModes']) && in_array(strtoupper(str_replace('_', ' ', $item['dispatchStatus'] ?? '')), ['DONE', 'PARTIAL', 'PARTIAL DISPATCH', 'FULLY DISPATCHED']))
           <div style="margin-bottom:1rem; padding:0.6rem 1rem; background:rgba(220,38,38,0.04); border-radius:8px; border:1px dashed rgba(220,38,38,0.3); display:flex; justify-content:space-between; align-items:center;">
             <div style="font-size:0.8rem; color:#ef4444; font-weight:600;">
               📦 Lorry Receipt (LR) Copy Pending
@@ -809,13 +839,13 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
     ).join(' ');
     const logsText = (o.dispatchLogs || []).map(dl => {
       const dlId = String(dl.id ?? '');
-      return [`dsp#${dlId}`, `dsp-${dlId}`, `#${dlId}`, dl.dispatchId, dl.lrNo, dl.driverNo, dl.dispatchedBy].filter(Boolean).join(' ');
+      return [`dsp#${dlId}`, `dsp-${dlId}`, `#${dlId}`, dl.dispatchId, dl.lrNo, dl.lrTypeLabel, dl.lrType, dl.driverNo, dl.dispatchedBy].filter(Boolean).join(' ');
     }).join(' ');
     const ordId = String(o.id ?? '');
     return [
       `order#${ordId}`, `ord#${ordId}`, `#${ordId}`, ordId,
       o.companyName, o.createdBy, o.transportName,
-      o.total, o.dispatchDate, o.dueDate, o.notes,
+      o.total, o.dispatchDate, o.dueDate, o.notes, o.lrTypeLabel,
       itemsText, logsText
     ].filter(Boolean).join(' ').toLowerCase();
   }

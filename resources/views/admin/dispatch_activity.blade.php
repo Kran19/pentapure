@@ -520,6 +520,8 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
           $orderLrInfo = $pageData['orderLrData'][$order->id]
               ?? \App\Http\Controllers\DispatchController::collectOrderLrCopies($order, $actSlug);
           $orderLrCopies = $orderLrInfo['lrCopies'] ?? [];
+          $orderLrModes = $orderLrInfo['lrModes'] ?? [];
+          $orderLrModeLabels = collect($orderLrModes)->pluck('lrTypeLabel')->filter()->unique()->values()->all();
           $orderMissingLogs = $orderLrInfo['missingLogs'] ?? [];
           $orderLrCount = count($orderLrCopies);
         @endphp
@@ -542,6 +544,11 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                 @elseif(!empty($orderMissingLogs))
                   <span class="badge" style="font-size:0.68rem; background:#d97706; color:#ffffff !important; padding:2px 8px; border-radius:4px; font-weight:700; letter-spacing:0.3px;">
                     ⚠️ LR MISSING
+                  </span>
+                @endif
+                @if(!empty($orderLrModeLabels))
+                  <span class="badge" style="font-size:0.68rem; background:#fffbeb; color:#92400e !important; border:1px solid #f59e0b; padding:2px 8px; border-radius:4px; font-weight:800; letter-spacing:0.3px;">
+                    🚚 {{ implode(', ', $orderLrModeLabels) }}
                   </span>
                 @endif
               </div>
@@ -670,6 +677,10 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                       @if($hasThisRoundLr)
                         <span style="background:rgba(22,163,74,0.12); color:#15803d; font-size:0.7rem; font-weight:700; padding:1px 6px; border-radius:4px;">📷 LR</span>
                       @endif
+                      @php $roundLrModeLbl = \App\Models\DispatchLog::lrTypeLabel($dLog->lr_type ?? null); @endphp
+                      @if($roundLrModeLbl)
+                        <span style="background:#fffbeb; color:#92400e; border:1px solid #f59e0b; font-size:0.7rem; font-weight:800; padding:1px 6px; border-radius:4px;">🚚 {{ $roundLrModeLbl }}</span>
+                      @endif
                     </div>
                   @endforeach
                 </div>
@@ -696,6 +707,9 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                 @endphp
                 @if(!empty($actDispVehicle) && !in_array(strtoupper(trim($actDispVehicle)), ['N/A', 'NA', '—', '-'], true))
                   <span style="color:var(--text-muted);">Vehicle: <strong style="color:var(--text-main);">{{ $actDispVehicle }}</strong></span>
+                @endif
+                @if(!empty($orderLrModeLabels))
+                  <span style="color:var(--text-muted);">LR Copy: <strong style="color:#92400e; background:#fffbeb; border:1px solid #f59e0b; padding:1px 7px; border-radius:4px;">🚚 {{ implode(', ', $orderLrModeLabels) }}</strong></span>
                 @endif
                 @if($orderLrCount > 0)
                   @php
@@ -768,6 +782,34 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                     </div>
                   @endforeach
                 </div>
+              </div>
+            @endif
+
+            @if(!empty($orderLrModes))
+              <div style="margin-bottom:1rem; padding:0.9rem 1rem; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                  <div style="font-size:0.82rem; font-weight:800; color:#92400e; display:flex; align-items:center; gap:8px;">
+                    <span>🚚 LR Copy / Delivery Mode for Order #{{ $order->id }}</span>
+                    <span class="badge" style="background:#F4B400; color:#111827 !important; font-size:0.72rem; padding:2px 8px; border-radius:6px; font-weight:800;">{{ implode(', ', $orderLrModeLabels) }}</span>
+                  </div>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                  @foreach($orderLrModes as $lm)
+                    <div style="background:#ffffff; border:1px solid #fcd34d; border-radius:6px; padding:6px 10px; font-size:0.78rem; display:inline-flex; align-items:center; gap:6px; font-weight:700;">
+                      <span style="color:#0284c7;">{{ $lm['dispatchId'] }}</span>
+                      <span>•</span>
+                      <span style="color:#92400e;">{{ $lm['lrTypeLabel'] }}</span>
+                      <span style="color:#64748b; font-weight:500; font-size:0.72rem;">({{ $lm['date'] }} · {{ $lm['dispatchedBy'] }})</span>
+                    </div>
+                  @endforeach
+                </div>
+                @if(empty($isReadOnly) && $lastLog)
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+                    @foreach(\App\Models\DispatchLog::LR_MODES as $mKey => $mLabel)
+                      <button type="button" onclick="app.updateLateLRMode({{ $lastLog->id }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.32rem 0.65rem; font-size:0.72rem; font-weight:800; border-radius:5px; cursor:pointer; {{ \App\Models\DispatchLog::normalizeLrType($lastLog->lr_type ?? null) === $mKey ? 'background:#F4B400; color:#111827 !important; border:1.5px solid #b45309;' : 'background:#ffffff; color:#1e293b !important; border:1px solid #cbd5e1;' }}">{{ $mLabel }}</button>
+                    @endforeach
+                  </div>
+                @endif
               </div>
             @endif
 
@@ -1033,13 +1075,14 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
     const itemsText = (o.items || []).map(i => i.name || '').join(' ');
     const dspText = (o.dspIds || []).map(id => `dsp#${id} dsp-${id} #${id}`).join(' ');
     const lrText = (o.lrNos || []).join(' ');
+    const lrModesText = (o.lrModes || []).join(' ');
     const vehText = (o.vehicles || []).join(' ');
     const drvText = (o.drivers || []).join(' ');
     const ordId = String(o.id ?? '');
     return [
       `order#${ordId}`, `ord#${ordId}`, `#${ordId}`, ordId,
       o.company, o.transporter, o.salesBy, o.notes, o.dueDate,
-      itemsText, dspText, lrText, vehText, drvText
+      itemsText, dspText, lrText, lrModesText, vehText, drvText
     ].filter(Boolean).join(' ').toLowerCase();
   }
 
