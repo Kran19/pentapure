@@ -17,7 +17,7 @@ class SalesNoteHighlightTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_sales_notes_render_with_soft_red_background_and_bold_red_font_across_web_and_pdfs(): void
+    public function test_sales_notes_render_with_white_background_and_bold_red_font_across_web_and_pdfs(): void
     {
         $admin = User::create([
             'name' => 'Admin User',
@@ -111,10 +111,10 @@ class SalesNoteHighlightTest extends TestCase
         $adminSession = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
         $subAdminSession = ['auth_user' => $subAdmin->toArray()];
 
-        $assertSoftRedBanner = function (string $html) use ($noteText): void {
+        $assertWhiteRedBanner = function (string $html) use ($noteText): void {
             $this->assertStringContainsString($noteText, $html);
             $this->assertStringContainsString('sales-note-banner', $html);
-            $this->assertStringContainsString('#fef2f2', $html);
+            $this->assertStringContainsString('background:#ffffff !important; background-color:#ffffff !important;', $html);
             $this->assertStringContainsString('#fecaca', $html);
             $this->assertStringContainsString('#dc2626', $html);
             $this->assertStringContainsString('font-weight:800', str_replace(' ', '', $html));
@@ -122,44 +122,43 @@ class SalesNoteHighlightTest extends TestCase
 
         // 1. Sales Home (/sales/home)
         $rSalesHome = $this->withSession($salesSession)->get('/sales/home')->assertStatus(200);
-        $assertSoftRedBanner($rSalesHome->getContent());
+        $assertWhiteRedBanner($rSalesHome->getContent());
 
         // 2. Sales History (/sales/history)
         $rSalesHist = $this->withSession($salesSession)->get('/sales/history')->assertStatus(200);
-        $assertSoftRedBanner($rSalesHist->getContent());
+        $assertWhiteRedBanner($rSalesHist->getContent());
 
         // 3. Dispatch Home - Pending & Completed tabs
         $rDispPending = $this->withSession($dispatchSession)->get('/dispatch/home?tab=pending')->assertStatus(200);
-        $assertSoftRedBanner($rDispPending->getContent());
+        $assertWhiteRedBanner($rDispPending->getContent());
 
         $rDispCompleted = $this->withSession($dispatchSession)->get('/dispatch/home?tab=completed')->assertStatus(200);
-        $assertSoftRedBanner($rDispCompleted->getContent());
+        $assertWhiteRedBanner($rDispCompleted->getContent());
 
         // 4. Dispatch History (/dispatch/history)
         $rDispHist = $this->withSession($dispatchSession)->get('/dispatch/history')->assertStatus(200);
-        $assertSoftRedBanner($rDispHist->getContent());
+        $assertWhiteRedBanner($rDispHist->getContent());
 
         // 5. Dispatch Report (/dispatch/report)
         $rDispReport = $this->withSession($dispatchSession)->get('/dispatch/report')->assertStatus(200);
-        $assertSoftRedBanner($rDispReport->getContent());
+        $assertWhiteRedBanner($rDispReport->getContent());
 
-        // 6. Dispatch Action (/dispatch/action) inline search preview
+        // 6. Dispatch Action (/dispatch/action) loads order preview via app.renderSalesNoteHtml
         $rDispAction = $this->withSession($dispatchSession)->get('/dispatch/action')->assertStatus(200);
         $dispActionHtml = $rDispAction->getContent();
-        $this->assertStringContainsString('#fef2f2', $dispActionHtml);
-        $this->assertStringContainsString('#fecaca', $dispActionHtml);
-        $this->assertStringContainsString('#dc2626', $dispActionHtml);
+        $this->assertStringContainsString('action-order-search', $dispActionHtml);
+        $this->assertStringNotContainsString('action-order-search-results', $dispActionHtml);
 
         // 7. Admin & Sub-Admin Dispatch Activity
         foreach ([$this->withSession($adminSession)->get('/admin/dispatch-activity?status=ALL'), $this->withSession($subAdminSession)->get('/sub_admin/dispatch-activity?status=ALL')] as $rAct) {
             $rAct->assertStatus(200);
-            $assertSoftRedBanner($rAct->getContent());
+            $assertWhiteRedBanner($rAct->getContent());
         }
 
         // 8. JS shared helper & CSS utility check
         $appJs = file_get_contents(public_path('js/app.js'));
         $this->assertStringContainsString('renderSalesNoteHtml(', $appJs);
-        $this->assertStringContainsString('#fef2f2', $appJs);
+        $this->assertStringContainsString('background:#ffffff !important; background-color:#ffffff !important;', $appJs);
         $this->assertStringContainsString('#fecaca', $appJs);
         $this->assertStringContainsString('#dc2626', $appJs);
         $this->assertStringContainsString('this.renderSalesNoteHtml(orderData.notes', $appJs);
@@ -167,7 +166,7 @@ class SalesNoteHighlightTest extends TestCase
 
         $styleCss = file_get_contents(public_path('css/style.css'));
         $this->assertStringContainsString('.sales-note-banner', $styleCss);
-        $this->assertStringContainsString('#fef2f2', $styleCss);
+        $this->assertStringContainsString("body.admin-mode .sales-note-banner {\n  background: #ffffff !important;", str_replace("\r\n", "\n", $styleCss));
 
         // 9. Sales Order PDF (pdf.sales-order)
         $salesOrderData = [
@@ -221,7 +220,9 @@ class SalesNoteHighlightTest extends TestCase
         $dispatchNoteHtml = view('pdf.dispatch-note', $capturedDispatchNoteVars)->render();
         $this->assertStringContainsString($noteText, $dispatchNoteHtml);
         $this->assertStringContainsString('Dispatched by truck GJ01', $dispatchNoteHtml);
-        $this->assertStringContainsString('background: #fef2f2', $dispatchNoteHtml);
+        $this->assertStringContainsString('background: #ffffff', $dispatchNoteHtml);
+        $this->assertStringNotContainsString('background: #fef2f2', $dispatchNoteHtml);
+        $this->assertStringNotContainsString('background: #fee2e2', $dispatchNoteHtml);
         $this->assertStringContainsString('color: #dc2626', $dispatchNoteHtml);
         $this->assertStringContainsString('font-weight: bold', $dispatchNoteHtml);
 
@@ -230,7 +231,8 @@ class SalesNoteHighlightTest extends TestCase
             'orders' => Order::with(['company', 'transporter', 'creator', 'items.product', 'dispatchLogs'])->where('id', $closedOrder->id)->get(),
         ])->render();
         $this->assertStringContainsString($noteText, $actPdfHtml);
-        $this->assertStringContainsString('background-color:#fef2f2', $actPdfHtml);
+        $this->assertStringContainsString('background-color:#ffffff', $actPdfHtml);
+        $this->assertStringNotContainsString('background-color:#fef2f2', $actPdfHtml);
         $this->assertStringContainsString('color:#dc2626', $actPdfHtml);
         $this->assertStringContainsString('font-weight:bold', $actPdfHtml);
 

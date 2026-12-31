@@ -77,7 +77,7 @@ const app = {
     const pad = compact ? '6px 10px' : '10px 14px';
     const mb = compact ? '10px' : '16px';
     return `
-      <div class="sales-note-banner ${compact ? 'sales-note-banner-compact' : ''}" style="margin-bottom:${mb}; padding:${pad}; background:#fef2f2; background-color:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#dc2626; font-weight:800;">
+      <div class="sales-note-banner ${compact ? 'sales-note-banner-compact' : ''}" style="margin-bottom:${mb}; padding:${pad}; background:#ffffff !important; background-color:#ffffff !important; border:1px solid #fecaca; border-radius:8px; color:#dc2626; font-weight:800;">
         <div class="sales-note-banner-label" style="display:flex; align-items:center; gap:7px; color:#dc2626; font-size:0.75rem; text-transform:uppercase; margin-bottom:3px; font-weight:800; letter-spacing:0.35px;">
           <span>📝</span>
           <span>${esc(label)}</span>

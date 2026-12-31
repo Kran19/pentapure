@@ -449,13 +449,16 @@ class AdminDispatchActivityTest extends TestCase
             'price'          => 240,
         ]);
 
-        // 1. Page renders Smart Search bar & Select2 Company dropdown
+        // 1. Page renders normal inline Smart Search bar & Select2 Company dropdown (no floating popup box)
         $page = $this->withSession($session)->get('/admin/dispatch-activity');
         $page->assertStatus(200);
         $page->assertSee('act-smart-search');
         $page->assertSee('Smart Search');
         $page->assertSee('initActCompanySelect2');
         $page->assertSee('getActSmartMatches');
+        $page->assertSee('filterActCardsInPlace');
+        $page->assertDontSee('act-smart-search-results');
+        $page->assertDontSee('onActSmartSearchFocus');
 
         // 2. Smart Search by "Order #<id>" and "DSP #<logId>"
         $byOrder = $this->withSession($session)->get('/admin/dispatch-activity?q=' . urlencode("Order #{$orderA->id}"));

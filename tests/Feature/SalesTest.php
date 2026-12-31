@@ -996,13 +996,16 @@ namespace Tests\Feature;
                 'role' => 'SALES',
             ]];
 
-            // 1. Page renders Smart Search bar & Select2 Company dropdown
+            // 1. Page renders normal inline Smart Search bar & Select2 Company dropdown (no floating popup box)
             $page = $this->withSession($session)->get('/sales/history');
             $page->assertStatus(200);
             $page->assertSee('sales-smart-search');
             $page->assertSee('Smart Search');
             $page->assertSee('initSalesHistoryCompanySelect2');
             $page->assertSee('getSalesSmartMatches');
+            $page->assertSee('filterSalesCardsInPlace');
+            $page->assertDontSee('sales-smart-search-results');
+            $page->assertDontSee('onSalesSmartSearchFocus');
 
             // 2. Smart Search by "Order #<id>" isolates matching order card
             $byOrder = $this->withSession($session)->get('/sales/history?q=' . urlencode("Order #{$orderA->id}"));

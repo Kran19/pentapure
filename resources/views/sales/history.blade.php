@@ -46,14 +46,9 @@ html.dark-mode .highlight-dispatch-date,
 }
 
 /* Sales History Smart Search & Select2 Styles */
-.sales-search-item {
-  border-bottom: 1px solid #f1f5f9;
-  transition: background 0.12s ease;
-}
-.sales-search-item:hover,
-.sales-search-item.active-item {
-  background: rgba(216, 138, 0, 0.08) !important;
-  border-left: 3px solid var(--primary, #D88A00) !important;
+#sales-smart-search {
+  padding-left: 2.35rem !important;
+  padding-right: 2.3rem !important;
 }
 .sales-filters-grid .select2-container {
   width: 100% !important;
@@ -91,25 +86,6 @@ html.dark-mode #sales-smart-search {
 html.dark-mode #sales-smart-search::placeholder {
   color: #9ca3af !important;
 }
-html.dark-mode #sales-smart-search-results {
-  background: #1f2937 !important;
-  border-color: #374151 !important;
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55) !important;
-}
-html.dark-mode .sales-search-item {
-  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
-}
-html.dark-mode .sales-search-item:hover,
-html.dark-mode .sales-search-item.active-item {
-  background: rgba(255, 255, 255, 0.09) !important;
-}
-html.dark-mode .sales-search-item .ss-company {
-  color: #f9fafb !important;
-}
-html.dark-mode .sales-search-item .ss-items {
-  background: rgba(255, 255, 255, 0.06) !important;
-  color: #cbd5e1 !important;
-}
 html.dark-mode .sales-filters-grid .select2-container--default .select2-selection--single {
   background: rgba(255, 255, 255, 0.05) !important;
   border-color: rgba(255, 255, 255, 0.16) !important;
@@ -133,6 +109,8 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
   .sales-smart-search-actions .btn {
     flex: 1;
     justify-content: center;
+    min-height: 40px;
+    padding: 0.55rem 1rem !important;
   }
 }
 </style>
@@ -458,7 +436,6 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
                  value="{{ $q }}"
                  autocomplete="off"
                  oninput="onSalesSmartSearchInput(this.value)"
-                 onfocus="onSalesSmartSearchFocus()"
                  onkeydown="onSalesSmartSearchKeydown(event)"
                  style="padding:0.68rem 2.3rem 0.68rem 2.35rem; font-size:0.9rem; width:100%; border-radius:8px; border:1.5px solid var(--border-soft, #d1d5db); background:var(--input-bg, #ffffff); color:var(--text-main, #111827); font-weight:600; outline:none;">
           <button type="button"
@@ -467,8 +444,6 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
                   style="display:{{ trim((string)$q) !== '' ? 'block' : 'none' }}; position:absolute; right:9px; background:none; border:none; color:#9ca3af; font-size:1.25rem; cursor:pointer; padding:0 4px; line-height:1;"
                   title="Clear smart search">&times;</button>
         </div>
-        <div id="sales-smart-search-results"
-             style="display:none; position:absolute; top:calc(100% + 4px); left:0; right:0; max-height:340px; overflow-y:auto; background:#ffffff; border:1.5px solid #cbd5e1; border-radius:10px; box-shadow:0 12px 28px rgba(0,0,0,0.16); z-index:1060; padding:4px 0;"></div>
       </div>
       <div class="sales-smart-search-actions" style="display:flex; gap:8px; align-items:stretch;">
         <button type="submit" class="btn btn-sm" style="width:auto; padding:0 1.05rem; font-size:0.85rem; font-weight:700; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">
@@ -480,6 +455,10 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
           </a>
         @endif
       </div>
+    </div>
+    <div id="sales-smart-search-feedback" style="display:none; font-size:0.78rem; color:var(--text-muted, #64748b); font-weight:600; padding-top:4px; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <span id="sales-smart-search-feedback-text"></span>
+      <button type="submit" id="sales-smart-search-all-btn" style="display:none; background:none; border:none; color:var(--primary, #D88A00); font-weight:700; cursor:pointer; font-size:0.78rem; padding:0;">🔍 Search across all pages →</button>
     </div>
   </div>
 </form>
@@ -516,7 +495,7 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
       }
     @endphp
 
-    <div class="card sales-history-card" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1px solid var(--border-soft, #e5e7eb); background:var(--bg-card, #ffffff); box-shadow:0 1px 3px rgba(0,0,0,0.04); transition:all 0.2s ease;">
+    <div class="card sales-history-card" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1px solid var(--border-soft, #e5e7eb); background:var(--bg-card, #ffffff); box-shadow:0 1px 3px rgba(0,0,0,0.04); transition:all 0.2s ease;" data-order-id="{{ $item['id'] }}">
       <!-- Header -->
       <div onclick="toggleHistoryAccordion('sales-acc-{{ $item['id'] }}', this)" style="cursor:pointer; padding:1.1rem; display:flex; justify-content:space-between; align-items:center; user-select:none; gap:10px;">
         <div style="flex:1; min-width:0;">
@@ -798,6 +777,10 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
       No sales orders found for this period.
     </div>
   @endforelse
+  <div id="sales-smart-search-empty" class="card" style="display:none; padding:2rem; text-align:center; color:var(--text-muted); border-radius:12px; background:var(--bg-card, #ffffff); border:1px solid var(--border-soft, #e5e7eb);">
+    <p id="sales-smart-search-empty-text" style="margin:0 0 10px 0; font-size:0.95rem;">No matching sales orders on this page.</p>
+    <button type="button" onclick="document.getElementById('sales-history-filter-form')?.submit()" class="btn btn-sm" style="width:auto; padding:0.45rem 1rem; font-size:0.84rem;">🔍 Search All Orders</button>
+  </div>
 </div>
 
 @if($totalPages > 1)
@@ -813,18 +796,6 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
 @endif
 
 <script>
-  let salesSmartSelectedIndex = -1;
-
-  function escapeSalesHtml(str) {
-    if (str === null || str === undefined) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
   function normalizeSalesSearchQuery(query) {
     return String(query || '')
       .toLowerCase()
@@ -862,7 +833,7 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
       ? allOrders.filter(o => String(o.companyId ?? '') === String(activeCompany))
       : allOrders;
 
-    const matched = scoped.filter(o => {
+    return scoped.filter(o => {
       if (!tokens.length) return true;
       const haystack = buildSalesSearchHaystack(o);
       return tokens.every(tok => {
@@ -870,106 +841,70 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
         return haystack.includes(tok) || (cleanTok && haystack.includes(cleanTok));
       });
     });
-
-    if (!tokens.length) {
-      return matched.slice(0, 15);
-    }
-
-    matched.sort((a, b) => {
-      const firstClean = tokens[0].replace(/^#+/, '');
-      const aExact = (String(a.id || '') === firstClean) ? 1 : 0;
-      const bExact = (String(b.id || '') === firstClean) ? 1 : 0;
-      if (aExact !== bExact) return bExact - aExact;
-      return new Date(b.date || 0) - new Date(a.date || 0);
-    });
-
-    return matched.slice(0, 20);
   }
 
-  function renderSalesSmartResults(query) {
-    const container = document.getElementById('sales-smart-search-results');
-    if (!container) return;
+  function filterSalesCardsInPlace(val) {
+    const norm = normalizeSalesSearchQuery(val);
+    const tokens = norm ? norm.split(/\s+/).filter(Boolean) : [];
+    const cards = document.querySelectorAll('.sales-history-card[data-order-id]');
+    const feedback = document.getElementById('sales-smart-search-feedback');
+    const feedbackText = document.getElementById('sales-smart-search-feedback-text');
+    const allBtn = document.getElementById('sales-smart-search-all-btn');
+    const emptyBox = document.getElementById('sales-smart-search-empty');
+    const emptyText = document.getElementById('sales-smart-search-empty-text');
 
-    const matches = getSalesSmartMatches(query);
-    salesSmartSelectedIndex = -1;
-
-    if (!matches.length) {
-      container.innerHTML = `
-        <div style="padding:14px; text-align:center; color:#64748b; font-size:0.84rem;">
-          <div>🔍 No sales orders match "<strong>${escapeSalesHtml(query)}</strong>"</div>
-          <div style="font-size:0.74rem; margin-top:4px; color:#94a3b8;">Try Order #ID, Customer name, Transporter, LR No., Amount, or Item.</div>
-        </div>
-      `;
-      container.style.display = 'block';
+    if (!tokens.length) {
+      cards.forEach(c => { c.style.display = ''; });
+      if (feedback) feedback.style.display = 'none';
+      if (emptyBox) emptyBox.style.display = 'none';
       return;
     }
 
-    const html = matches.map((o, idx) => {
-      const oSt = String(o.status || '').toUpperCase().replace(/_/g, ' ').trim();
-      const dSt = String(o.dispatchStatus || 'PENDING').toUpperCase().replace(/_/g, ' ').trim();
-      const isDone = ['DONE', 'COMPLETED', 'FULLY DISPATCHED', 'DISPATCHED', 'CLOSED'].includes(dSt)
-        || oSt === 'CLOSED'
-        || (Number(o.totalQty || 0) > 0 && Number(o.remainingQty || 0) <= 0.001);
-      const isPartial = !isDone && (['PARTIAL', 'PARTIAL DISPATCH', 'PARTIALLY DISPATCHED', 'PARTIAL PENDING'].includes(dSt) || Number(o.dispatchedQty || 0) > 0);
-      let stBadge = '';
-      if (oSt === 'CANCELLED') {
-        stBadge = '<span style="background:#dc2626; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">CANCELLED</span>';
-      } else if (isDone) {
-        stBadge = '<span style="background:#16a34a; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">FULLY DISPATCHED</span>';
-      } else if (isPartial) {
-        stBadge = '<span style="background:#f59e0b; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">PARTIAL</span>';
+    const allOrders = Array.isArray(window.serverPageData && window.serverPageData.orders)
+      ? window.serverPageData.orders
+      : Object.values((window.serverPageData && window.serverPageData.orders) || {});
+    const orderById = new Map(allOrders.map(o => [String(o.id), o]));
+    const allMatches = getSalesSmartMatches(val);
+    const matchedIds = new Set(allMatches.map(o => String(o.id)));
+    let visibleCount = 0;
+
+    cards.forEach(card => {
+      const oid = String(card.getAttribute('data-order-id') || '');
+      let isMatch = false;
+      if (orderById.has(oid)) {
+        isMatch = matchedIds.has(oid);
       } else {
-        stBadge = '<span style="background:#3b82f6; color:#fff; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">PENDING</span>';
+        const cardText = (card.textContent || '').toLowerCase();
+        isMatch = tokens.every(tok => {
+          const cleanTok = tok.replace(/^#+/, '');
+          return cardText.includes(tok) || (cleanTok && cardText.includes(cleanTok));
+        });
       }
+      card.style.display = isMatch ? '' : 'none';
+      if (isMatch) visibleCount++;
+    });
 
-      const lrCount = Array.isArray(o.lrCopies) ? o.lrCopies.length : 0;
-      const lrBadge = lrCount > 0
-        ? `<span style="background:#dcfce7; color:#15803d; font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px;">LR (${lrCount})</span>`
-        : '';
+    const hasMoreAcrossPages = allMatches.length > visibleCount;
+    if (feedback && feedbackText) {
+      feedback.style.display = 'flex';
+      feedbackText.textContent = hasMoreAcrossPages
+        ? `Showing ${visibleCount} on this page (${allMatches.length} matching orders found across all pages)`
+        : `Showing ${visibleCount} of ${cards.length} orders on this page`;
+      if (allBtn) {
+        allBtn.style.display = (hasMoreAcrossPages || visibleCount === 0) ? 'inline-block' : 'none';
+      }
+    }
 
-      const itemsSummary = (o.items || []).map(i => {
-        const nm = String(i.productName || i.rawProductName || 'Item');
-        const qty = Number(i.quantity || 0);
-        return `${nm} (${qty} kg)`;
-      }).join(', ');
-      const lrNos = (o.dispatchLogs || []).map(dl => dl.lrNo).filter(Boolean).join(', ');
-      const amtStr = Number(o.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-      return `
-        <div class="sales-search-item" data-idx="${idx}" data-order-id="${o.id}"
-             onclick="selectSalesSmartItem(${o.id})"
-             style="padding:9px 13px; cursor:pointer;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <strong style="color:var(--primary, #D88A00); font-size:0.88rem;">Order #${escapeSalesHtml(o.id)}</strong>
-              <span class="ss-company" style="font-weight:700; color:#111827; font-size:0.88rem;">• ${escapeSalesHtml(o.companyName || 'Customer')}</span>
-            </div>
-            <div style="display:flex; gap:5px; align-items:center;">
-              <span style="font-weight:800; color:var(--primary, #D88A00); font-size:0.82rem;">₹${amtStr}</span>
-              ${stBadge}
-              ${lrBadge}
-            </div>
-          </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#64748b; flex-wrap:wrap; gap:6px; margin-top:3px;">
-            <div>
-              <span>🚚 ${escapeSalesHtml(o.transportName || 'N/A')}</span>
-              ${lrNos ? `<span style="margin:0 4px;">|</span><span>LR: <strong>${escapeSalesHtml(lrNos)}</strong></span>` : ''}
-              <span style="margin:0 4px;">|</span>
-              <span>By: <strong>${escapeSalesHtml(o.createdBy || 'System')}</strong></span>
-            </div>
-            <span style="font-weight:600;">${o.dueDate ? 'Due: ' + escapeSalesHtml(o.dueDate) : (o.dispatchDate ? 'Disp: ' + escapeSalesHtml(o.dispatchDate) : '')}</span>
-          </div>
-          ${itemsSummary ? `
-            <div class="ss-items" style="font-size:0.73rem; color:#475569; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:#f8fafc; padding:3px 7px; border-radius:4px;">
-              📦 ${escapeSalesHtml(itemsSummary)}
-            </div>
-          ` : ''}
-        </div>
-      `;
-    }).join('');
-
-    container.innerHTML = html;
-    container.style.display = 'block';
+    if (emptyBox && emptyText) {
+      if (visibleCount === 0 && cards.length > 0) {
+        emptyBox.style.display = 'block';
+        emptyText.textContent = allMatches.length > 0
+          ? `No match on this page — ${allMatches.length} matching ${allMatches.length === 1 ? 'order' : 'orders'} found on other pages. Press Enter or click Search All Orders.`
+          : `No sales orders on this page match "${val.trim()}". Press Enter or click Search All Orders to search all records.`;
+      } else {
+        emptyBox.style.display = 'none';
+      }
+    }
   }
 
   function onSalesSmartSearchInput(val) {
@@ -977,53 +912,18 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
     if (clearBtn) {
       clearBtn.style.display = val && String(val).trim() !== '' ? 'block' : 'none';
     }
-    renderSalesSmartResults(val);
-  }
-
-  function onSalesSmartSearchFocus() {
-    const inp = document.getElementById('sales-smart-search');
-    renderSalesSmartResults(inp ? inp.value : '');
+    filterSalesCardsInPlace(val);
   }
 
   function onSalesSmartSearchKeydown(e) {
-    const container = document.getElementById('sales-smart-search-results');
-    const isVisible = container && container.style.display !== 'none';
-    const items = isVisible ? container.querySelectorAll('.sales-search-item') : [];
-
-    if (e.key === 'ArrowDown' && items.length) {
-      e.preventDefault();
-      salesSmartSelectedIndex = (salesSmartSelectedIndex + 1) % items.length;
-      items.forEach((el, i) => {
-        el.classList.toggle('active-item', i === salesSmartSelectedIndex);
-        if (i === salesSmartSelectedIndex) el.scrollIntoView({ block: 'nearest' });
-      });
-    } else if (e.key === 'ArrowUp' && items.length) {
-      e.preventDefault();
-      salesSmartSelectedIndex = (salesSmartSelectedIndex - 1 + items.length) % items.length;
-      items.forEach((el, i) => {
-        el.classList.toggle('active-item', i === salesSmartSelectedIndex);
-        if (i === salesSmartSelectedIndex) el.scrollIntoView({ block: 'nearest' });
-      });
-    } else if (e.key === 'Enter' && items.length && salesSmartSelectedIndex >= 0) {
-      e.preventDefault();
-      const target = items[salesSmartSelectedIndex];
-      const orderId = target ? target.getAttribute('data-order-id') : null;
-      if (orderId) selectSalesSmartItem(orderId);
-    } else if (e.key === 'Escape' && container) {
-      container.style.display = 'none';
+    if (e.key === 'Escape') {
+      const inp = document.getElementById('sales-smart-search');
+      if (inp && inp.value) {
+        clearSalesSmartSearch();
+      } else if (inp) {
+        inp.blur();
+      }
     }
-  }
-
-  function selectSalesSmartItem(orderId) {
-    if (!orderId) return;
-    const inp = document.getElementById('sales-smart-search');
-    const statusSel = document.getElementById('sales-history-status-select');
-    const form = document.getElementById('sales-history-filter-form');
-    if (inp) inp.value = 'Order #' + orderId;
-    if (statusSel) statusSel.value = '';
-    const results = document.getElementById('sales-smart-search-results');
-    if (results) results.style.display = 'none';
-    if (form) form.submit();
   }
 
   function clearSalesSmartSearch() {
@@ -1033,8 +933,7 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
     if (inp) inp.value = '';
     const clearBtn = document.getElementById('sales-smart-search-clear');
     if (clearBtn) clearBtn.style.display = 'none';
-    const results = document.getElementById('sales-smart-search-results');
-    if (results) results.style.display = 'none';
+    filterSalesCardsInPlace('');
     if (hadQuery && form) {
       form.submit();
     } else if (inp) {
@@ -1068,14 +967,6 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
       }, 20);
     });
   }
-
-  document.addEventListener('click', (e) => {
-    const wrap = document.getElementById('sales-smart-search-container');
-    const results = document.getElementById('sales-smart-search-results');
-    if (wrap && results && !wrap.contains(e.target)) {
-      results.style.display = 'none';
-    }
-  });
 
   document.addEventListener('DOMContentLoaded', () => {
     window._historyLogs = @json($paginatedArray);

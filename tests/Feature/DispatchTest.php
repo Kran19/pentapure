@@ -1233,12 +1233,15 @@ class DispatchTest extends TestCase
             'role' => 'DISPATCH',
         ]];
 
-        // 1. Page renders Smart Search controls & Select2 Company filter
+        // 1. Page renders normal inline Smart Search controls & Select2 Company filter (no floating popup box)
         $page = $this->withSession($session)->get('/dispatch/history');
         $page->assertStatus(200);
         $page->assertSee('history-smart-search');
         $page->assertSee('Smart Search');
         $page->assertSee('initHistoryCompanySelect2');
+        $page->assertSee('filterHistoryCardsInPlace');
+        $page->assertDontSee('history-smart-search-results');
+        $page->assertDontSee('onHistorySmartSearchFocus');
         $page->assertSee('LRSMART99');
         $page->assertSee('GJ05XY9090');
         $page->assertSee('border: 1.5px solid #000000 !important;', false);
@@ -1246,6 +1249,14 @@ class DispatchTest extends TestCase
             2,
             substr_count($page->getContent(), 'class="card dispatch-history-card" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1.5px solid #000000;')
         );
+
+        // 1b. Dispatch Action page also uses normal inline Smart Search without floating popup box
+        $actionPage = $this->withSession($session)->get('/dispatch/action');
+        $actionPage->assertStatus(200);
+        $actionPage->assertSee('action-order-search');
+        $actionPage->assertSee('filterDropdownOptions');
+        $actionPage->assertDontSee('action-order-search-results');
+        $actionPage->assertDontSee('onActionOrderSearchFocus');
 
         // 2. Smart search by "DSP #<id>" narrows cleanly to exact card
         $byDsp = $this->withSession($session)->get('/dispatch/history?q=' . urlencode("DSP #{$logA->id}"));

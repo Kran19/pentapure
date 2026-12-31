@@ -48,16 +48,13 @@ input[type=number].no-spinners {
   -moz-appearance: textfield;
 }
 
+#action-order-search {
+  padding-left: 2.4rem !important;
+  padding-right: 2.5rem !important;
+}
 #action-order-search:focus {
   border-color: var(--primary, #D88A00) !important;
   box-shadow: 0 0 0 3px rgba(216, 138, 0, 0.22) !important;
-}
-.action-search-item:hover {
-  background: #f8fafc !important;
-}
-.action-search-item.active-item {
-  background: #f1f5f9 !important;
-  border-left: 3px solid var(--primary, #D88A00) !important;
 }
 html.dark-mode #action-order-search {
   background: rgba(255, 255, 255, 0.05) !important;
@@ -66,20 +63,6 @@ html.dark-mode #action-order-search {
 }
 html.dark-mode #action-order-search::placeholder {
   color: #9ca3af !important;
-}
-html.dark-mode #action-order-search-results {
-  background: #1f2937 !important;
-  border-color: #374151 !important;
-  box-shadow: 0 12px 28px rgba(0,0,0,0.5) !important;
-}
-html.dark-mode .action-search-item {
-  border-bottom-color: rgba(255, 255, 255, 0.06) !important;
-}
-html.dark-mode .action-search-item:hover {
-  background: rgba(255, 255, 255, 0.06) !important;
-}
-html.dark-mode .action-search-item.active-item {
-  background: rgba(255, 255, 255, 0.1) !important;
 }
 </style>
 
@@ -106,16 +89,11 @@ html.dark-mode .action-search-item.active-item {
                placeholder="🔍 Search by Order #ID, customer name, transporter, or items..."
                autocomplete="off"
                oninput="onActionOrderSearchInput(this.value)"
-               onfocus="onActionOrderSearchFocus()"
                onkeydown="onActionOrderSearchKeydown(event)"
                style="width:100%; padding:0.72rem 2.5rem 0.72rem 2.4rem; font-size:0.92rem; border-radius:8px; border:1.5px solid #d1d5db; background:#ffffff; color:#111827; outline:none; font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,0.03); transition:border-color 0.15s, box-shadow 0.15s;">
         <button type="button" id="action-order-search-clear" onclick="clearActionOrderSearch()" style="display:none; position:absolute; right:10px; background:none; border:none; color:#9ca3af; font-size:1.25rem; cursor:pointer; padding:0 4px; line-height:1;" title="Clear search">
           &times;
         </button>
-      </div>
-
-      <!-- Real-time Autocomplete / Match Dropdown List -->
-      <div id="action-order-search-results" style="display:none; position:absolute; top:calc(100% + 4px); left:0; right:0; max-height:320px; overflow-y:auto; background:#ffffff; border:1.5px solid #cbd5e1; border-radius:10px; box-shadow:0 12px 28px rgba(0,0,0,0.15); z-index:1050; padding:6px 0;">
       </div>
     </div>
   </div>
@@ -215,160 +193,82 @@ html.dark-mode .action-search-item.active-item {
 
 <script>
   window.currentPendingOrders = @json($pageData['pendingOrders'] ?? []);
-  let selectedResultIndex = -1;
+  let actionOriginalOrderOptions = [];
 
-  function escapeActionHtml(str) {
-    if (str === null || str === undefined) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
+  function normalizeActionOrderQuery(query) {
+    return String(query || '')
+      .toLowerCase()
+      .trim()
+      .replace(/\b(order|ord)\s*[-#:]?\s*(\d+)/g, '$1#$2');
   }
 
-  function renderActionSearchResults(query) {
-    const container = document.getElementById('action-order-search-results');
-    if (!container) return;
+  function getActionMatchingOrders(query) {
+    const orders = (window.currentPendingOrders || []).filter(
+      o => String(o.status || '').toUpperCase().trim() !== 'CANCELLED'
+    );
+    const norm = normalizeActionOrderQuery(query);
+    const tokens = norm ? norm.split(/\s+/).filter(Boolean) : [];
+    if (!tokens.length) return orders;
 
-    const orders = window.currentPendingOrders || [];
-    const q = (query || '').toLowerCase().trim();
-    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-
-    const filtered = orders.filter(o => {
-      if (String(o.status || '').toUpperCase() === 'CANCELLED') return false;
-      if (!tokens.length) return true;
-
+    const matched = orders.filter(o => {
       const itemsStr = (o.items || []).map(i => `${i.productName || i.rawProductName || ''} ${i.grade || ''} ${i.productType || ''}`).join(' ');
-      const searchTarget = `${o.id} #${o.id} ${o.company?.name || ''} ${o.transporter?.name || ''} ${o.salesPerson || ''} ${o.notes || ''} ${itemsStr}`.toLowerCase();
+      const ordId = String(o.id ?? '');
+      const searchTarget = [
+        `order#${ordId}`, `ord#${ordId}`, `#${ordId}`, ordId,
+        o.company?.name || '', o.transporter?.name || '',
+        o.salesPerson || '', o.notes || '', itemsStr
+      ].join(' ').toLowerCase();
 
-      return tokens.every(tok => searchTarget.includes(tok));
+      return tokens.every(tok => {
+        const cleanTok = tok.replace(/^#+/, '');
+        return searchTarget.includes(tok) || (cleanTok && searchTarget.includes(cleanTok));
+      });
     });
 
-    if (filtered.length === 0) {
-      container.innerHTML = `
-        <div style="padding:14px; text-align:center; color:#64748b; font-size:0.85rem;">
-          <div>🔍 No pending orders match "<strong>${escapeActionHtml(query)}</strong>"</div>
-          <div style="font-size:0.75rem; margin-top:4px; color:#94a3b8;">Try searching with a different order #, customer, transporter, or item.</div>
-        </div>
-      `;
-      container.style.display = 'block';
-      selectedResultIndex = -1;
-      return;
-    }
+    matched.sort((a, b) => {
+      const firstClean = tokens[0].replace(/^#+/, '');
+      const aExact = String(a.id || '') === firstClean ? 1 : 0;
+      const bExact = String(b.id || '') === firstClean ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+      return Number(b.id || 0) - Number(a.id || 0);
+    });
 
-    selectedResultIndex = -1;
-    const html = filtered.map((o, idx) => {
-      const readiness = o.readiness || 'NOT_READY';
-      let rBadge = '';
-      if (readiness === 'READY_DISPATCH') {
-        rBadge = '<span style="background:#16a34a; color:#fff; font-size:0.68rem; font-weight:700; padding:2px 8px; border-radius:4px;">READY TO DISPATCH</span>';
-      } else if (readiness === 'READY_PARTIAL') {
-        rBadge = '<span style="background:#f59e0b; color:#fff; font-size:0.68rem; font-weight:700; padding:2px 8px; border-radius:4px;">PARTIAL READY</span>';
-      } else {
-        rBadge = '<span style="background:#dc2626; color:#fff; font-size:0.68rem; font-weight:700; padding:2px 8px; border-radius:4px;">NOT READY</span>';
-      }
-
-      const itemsPreview = (o.items || []).map(i => {
-        const pName = (i.rawProductName || i.productName || 'Item').replace(/\s*\((FG|SEMI|RAW|FINISHED|PM|PKG)\)$/i, '').trim();
-        const grade = (i.grade && i.grade !== 'NONE' && i.grade !== 'N/A') ? ` ${i.grade}` : '';
-        const remQty = i.remainingQty ?? (i.quantity - (i.dispatchedQty || 0));
-        return `${pName}${grade} (${remQty} kg)`;
-      }).join(', ');
-
-      return `
-        <div class="action-search-item" data-idx="${idx}" data-order-id="${o.id}"
-             onclick="selectActionOrder('${o.id}')"
-             style="padding:10px 14px; border-bottom:1px solid #f1f5f9; cursor:pointer; transition:background 0.1s ease;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:3px;">
-            <div style="display:flex; align-items:center; gap:6px;">
-              <strong style="color:var(--primary, #D88A00); font-size:0.95rem;">Order #${o.id}</strong>
-              <span style="font-weight:700; color:#111827; font-size:0.92rem;">• ${escapeActionHtml(o.company?.name || 'Customer')}</span>
-            </div>
-            ${rBadge}
-          </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; color:#64748b; flex-wrap:wrap; gap:8px;">
-            <div>
-              <span>🚚 ${escapeActionHtml(o.transporter?.name || 'No Transporter')}</span>
-              <span style="margin:0 4px;">|</span>
-              <span>Sales: <strong>${escapeActionHtml(o.salesPerson || 'N/A')}</strong></span>
-            </div>
-            ${o.dueDate ? `<span style="color:#0284c7; font-weight:600;">Due: ${escapeActionHtml(o.dueDate)}</span>` : ''}
-          </div>
-          ${o.notes ? `
-            <div style="margin-top:4px; background:#fef2f2; color:#dc2626; font-weight:800; font-size:0.74rem; padding:3px 8px; border-radius:4px; border:1px solid #fecaca; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              📝 SALES NOTE: ${escapeActionHtml(o.notes)}
-            </div>
-          ` : ''}
-          ${itemsPreview ? `
-            <div style="font-size:0.75rem; color:#475569; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:#f8fafc; padding:3px 8px; border-radius:4px;">
-              📦 ${escapeActionHtml(itemsPreview)}
-            </div>
-          ` : ''}
-        </div>
-      `;
-    }).join('');
-
-    container.innerHTML = html;
-    container.style.display = 'block';
+    return matched;
   }
 
   function onActionOrderSearchInput(val) {
     const clearBtn = document.getElementById('action-order-search-clear');
     if (clearBtn) {
-      clearBtn.style.display = val ? 'block' : 'none';
+      clearBtn.style.display = val && String(val).trim() !== '' ? 'block' : 'none';
     }
-    renderActionSearchResults(val);
     filterDropdownOptions(val);
   }
 
-  function onActionOrderSearchFocus() {
-    const searchInp = document.getElementById('action-order-search');
-    renderActionSearchResults(searchInp ? searchInp.value : '');
-  }
-
   function onActionOrderSearchKeydown(e) {
-    const container = document.getElementById('action-order-search-results');
-    if (!container || container.style.display === 'none') return;
-    const items = container.querySelectorAll('.action-search-item');
-    if (!items.length) return;
-
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'Enter') {
       e.preventDefault();
-      selectedResultIndex = (selectedResultIndex + 1) % items.length;
-      updateSelectedResult(items);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      selectedResultIndex = (selectedResultIndex - 1 + items.length) % items.length;
-      updateSelectedResult(items);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const targetIdx = selectedResultIndex >= 0 ? selectedResultIndex : 0;
-      const targetItem = items[targetIdx];
-      if (targetItem) {
-        const orderId = targetItem.getAttribute('data-order-id');
-        selectActionOrder(orderId);
+      const inp = document.getElementById('action-order-search');
+      const matches = getActionMatchingOrders(inp ? inp.value : '');
+      if (matches.length > 0) {
+        selectActionOrder(matches[0].id);
       }
     } else if (e.key === 'Escape') {
-      container.style.display = 'none';
-    }
-  }
-
-  function updateSelectedResult(items) {
-    items.forEach((item, idx) => {
-      if (idx === selectedResultIndex) {
-        item.classList.add('active-item');
-        item.scrollIntoView({ block: 'nearest' });
-      } else {
-        item.classList.remove('active-item');
+      const inp = document.getElementById('action-order-search');
+      if (inp && inp.value) {
+        clearActionOrderSearch();
+      } else if (inp) {
+        inp.blur();
       }
-    });
+    }
   }
 
   function selectActionOrder(orderId) {
     if (!orderId) return;
     const select = document.getElementById('dispatch-order');
     if (select) {
+      if (!Array.from(select.options).some(opt => String(opt.value) === String(orderId))) {
+        filterDropdownOptions('');
+      }
       select.value = orderId;
     }
 
@@ -376,13 +276,11 @@ html.dark-mode .action-search-item.active-item {
     const o = orders.find(x => String(x.id) === String(orderId));
     const searchInp = document.getElementById('action-order-search');
     const clearBtn = document.getElementById('action-order-search-clear');
-    const resultsContainer = document.getElementById('action-order-search-results');
 
     if (searchInp) {
       searchInp.value = o ? `#${o.id} - ${o.company?.name || 'Customer'}` : (select ? select.options[select.selectedIndex]?.text : `#${orderId}`);
     }
     if (clearBtn) clearBtn.style.display = 'block';
-    if (resultsContainer) resultsContainer.style.display = 'none';
 
     const appObj = window.app || (typeof app !== 'undefined' ? app : null);
     if (appObj && typeof appObj.onDispatchOrderSelect === 'function') {
@@ -397,13 +295,11 @@ html.dark-mode .action-search-item.active-item {
   function clearActionOrderSearch() {
     const searchInp = document.getElementById('action-order-search');
     const clearBtn = document.getElementById('action-order-search-clear');
-    const resultsContainer = document.getElementById('action-order-search-results');
     if (searchInp) {
       searchInp.value = '';
       searchInp.focus();
     }
     if (clearBtn) clearBtn.style.display = 'none';
-    if (resultsContainer) resultsContainer.style.display = 'none';
     filterDropdownOptions('');
   }
 
@@ -411,28 +307,47 @@ html.dark-mode .action-search-item.active-item {
     const select = document.getElementById('dispatch-order');
     const countBadge = document.getElementById('action-order-count-badge');
     if (!select) return;
-    const q = (query || '').toLowerCase().trim();
-    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-    
-    let visibleCount = 0;
-    for (let i = 0; i < select.options.length; i++) {
-      const opt = select.options[i];
-      if (opt.value === '') continue; // skip default placeholder
-      if (!tokens.length) {
-        opt.hidden = false;
-        visibleCount++;
-        continue;
-      }
-      const text = opt.text.toLowerCase();
-      const match = tokens.every(tok => text.includes(tok));
-      opt.hidden = !match;
-      if (match) visibleCount++;
+
+    if (!actionOriginalOrderOptions.length) {
+      actionOriginalOrderOptions = Array.from(select.options)
+        .filter(opt => opt.value !== '')
+        .map(opt => ({ value: opt.value, text: opt.text }));
     }
 
+    const currentVal = select.value;
+    const norm = normalizeActionOrderQuery(query);
+    const hasQuery = norm.length > 0;
+    const matchingOrders = getActionMatchingOrders(query);
+    const matchingIds = new Set(matchingOrders.map(o => String(o.id)));
+
+    const filteredOpts = hasQuery
+      ? actionOriginalOrderOptions.filter(opt => matchingIds.has(String(opt.value)))
+      : actionOriginalOrderOptions;
+
+    select.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.disabled = true;
+    placeholder.selected = !filteredOpts.some(opt => String(opt.value) === String(currentVal));
+    placeholder.textContent = hasQuery
+      ? (filteredOpts.length > 0 ? `-- Select Matching Order (${filteredOpts.length}) --` : '-- No Matching Pending Orders --')
+      : '-- Select Order --';
+    select.appendChild(placeholder);
+
+    filteredOpts.forEach(optData => {
+      const opt = document.createElement('option');
+      opt.value = optData.value;
+      opt.textContent = optData.text;
+      if (String(optData.value) === String(currentVal)) {
+        opt.selected = true;
+      }
+      select.appendChild(opt);
+    });
+
     if (countBadge) {
-      countBadge.textContent = tokens.length > 0 
-        ? `${visibleCount} matching orders` 
-        : `${select.options.length - 1} pending orders`;
+      countBadge.textContent = hasQuery
+        ? `${filteredOpts.length} matching ${filteredOpts.length === 1 ? 'order' : 'orders'}`
+        : `${actionOriginalOrderOptions.length} pending orders`;
     }
   }
 
@@ -496,10 +411,6 @@ html.dark-mode .action-search-item.active-item {
   });
 
   document.addEventListener('click', function(e) {
-    if (!e.target.closest('#action-order-search-container')) {
-      const resultsContainer = document.getElementById('action-order-search-results');
-      if (resultsContainer) resultsContainer.style.display = 'none';
-    }
     if (!e.target.closest('.custom-location-dropdown')) {
       document.querySelectorAll('.custom-location-dropdown .dropdown-menu').forEach(menu => {
         menu.style.display = 'none';
