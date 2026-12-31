@@ -1323,4 +1323,17 @@ class VaultHubController extends Controller
             $request->boolean('download')
         );
     }
+
+    public function stylesheet()
+    {
+        $path = public_path('css/vault.css');
+        if (! is_file($path)) {
+            abort(404);
+        }
+
+        return response()->file($path, [
+            'Content-Type' => 'text/css; charset=UTF-8',
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
+    }
 }

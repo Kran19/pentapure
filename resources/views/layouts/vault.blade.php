@@ -9,10 +9,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ asset('css/vault.css') }}?v={{ filemtime(public_path('css/vault.css')) }}">
+  @if(is_file(public_path('css/vault.css')))
+    <style>{!! file_get_contents(public_path('css/vault.css')) !!}</style>
+  @else
+    <link rel="stylesheet" href="{{ asset('css/vault.css') }}">
+  @endif
   <script>
     window.csrfToken = '{{ csrf_token() }}';
     window.vaultBaseUrl = '{{ url($vaultBasePath ?? "/vault_hub") }}';
+    if (window.location.protocol === 'https:' && window.vaultBaseUrl.startsWith('http://')) {
+      window.vaultBaseUrl = 'https://' + window.vaultBaseUrl.slice(7);
+    }
     window.isReadOnly = {{ !empty($isReadOnly) ? 'true' : 'false' }};
     window.vaultTodayIso = '{{ \App\Models\VaultDocument::todayIst()->toDateString() }}';
     window.vaultTodayPretty = '{{ \App\Models\VaultDocument::todayIst()->format("d M Y") }}';

@@ -24,6 +24,7 @@ Route::get('/cashier', fn () => redirect('/cashier/home'));
 Route::get('/attendance', fn () => redirect('/attendance/dashboard'));
 Route::get('/vault_hub', fn () => redirect('/vault_hub/home'));
 Route::get('/vault', fn () => redirect('/vault_hub/home'));
+Route::get('/css/vault.css', [VaultHubController::class, 'stylesheet'])->name('vault.stylesheet');
 Route::get('/login', [\App\Http\Controllers\AuthController::class, 'showLogin'])->name('global.login');
 Route::post('/login', [\App\Http\Controllers\AuthController::class, 'login'])->name('global.login.post');
 Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name('logout');
