@@ -906,14 +906,14 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span style="background:#F4B400; color:#111827; font-size:0.72rem; font-weight:800; padding:3px 9px; border-radius:6px; letter-spacing:0.3px;">LR COPY</span>
-                <span style="font-size:0.95rem; font-weight:800; color:#92400e;">🚚 {{ $lrModeLabel }}</span>
+                <span style="font-size:0.95rem; font-weight:800; color:#92400e;">{{ \App\Models\DispatchLog::lrModeIcon($lrModeKey) }} {{ $lrModeLabel }}</span>
               </div>
               <span style="font-size:0.74rem; color:#78716c; font-weight:600;">Dispatch #{{ $d['id'] }}</span>
             </div>
             @if(empty($isReadOnly))
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
               @foreach(\App\Models\DispatchLog::LR_MODES as $mKey => $mLabel)
-                <button type="button" onclick="app.updateLateLRMode({{ $d['id'] }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.38rem 0.72rem; font-size:0.74rem; font-weight:800; border-radius:6px; cursor:pointer; {{ $lrModeKey === $mKey ? 'background:#F4B400; color:#111827 !important; border:1.5px solid #b45309;' : 'background:#ffffff; color:#1e293b !important; border:1px solid #cbd5e1;' }}">{{ $mLabel }}</button>
+                <button type="button" onclick="app.updateLateLRMode({{ $d['id'] }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.38rem 0.72rem; font-size:0.74rem; font-weight:800; border-radius:6px; cursor:pointer; {{ $lrModeKey === $mKey ? 'background:#F4B400; color:#111827 !important; border:1.5px solid #b45309;' : 'background:#ffffff; color:#1e293b !important; border:1px solid #cbd5e1;' }}">{{ \App\Models\DispatchLog::lrModeIcon($mKey) }} {{ $mLabel }}</button>
               @endforeach
               <button type="button" class="btn btn-sm btn-media-camera" style="font-size:0.75rem; padding:0.38rem 0.75rem;" onclick="document.getElementById('late-lr-cam-{{ $d['id'] }}').click()">📷 Camera</button>
               <button type="button" class="btn btn-sm btn-media-gallery" style="font-size:0.75rem; padding:0.38rem 0.75rem;" onclick="document.getElementById('late-lr-input-{{ $d['id'] }}').click()">📁 Upload Photo / PDF</button>
@@ -942,7 +942,7 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
             </div>
             <div style="display:flex; justify-content:center; gap:6px; flex-wrap:wrap; margin-top:10px;">
               @foreach(\App\Models\DispatchLog::LR_MODES as $mKey => $mLabel)
-                <button type="button" onclick="app.updateLateLRMode({{ $d['id'] }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.4rem 0.78rem; font-size:0.75rem; font-weight:800; background:#ffffff; color:#1e293b !important; border:1.5px solid #cbd5e1; border-radius:7px; cursor:pointer;">{{ $mLabel }}</button>
+                <button type="button" onclick="app.updateLateLRMode({{ $d['id'] }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.4rem 0.78rem; font-size:0.75rem; font-weight:800; background:#ffffff; color:#1e293b !important; border:1.5px solid #cbd5e1; border-radius:7px; cursor:pointer;">{{ \App\Models\DispatchLog::lrModeIcon($mKey) }} {{ $mLabel }}</button>
               @endforeach
             </div>
             @endif

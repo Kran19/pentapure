@@ -119,6 +119,7 @@ class DispatchLrModeOptionsTest extends TestCase
         $res->assertSee('OUR EECO');
         $res->assertSee('OUR BOLERO');
         $res->assertSee('LOCAL TRANSPORT');
+        $res->assertSee('PRIVATE VEHICLE');
         $res->assertSee('NO BOOKING');
         $res->assertSee('selectDispatchLrMode');
     }
@@ -315,6 +316,13 @@ class DispatchLrModeOptionsTest extends TestCase
         $log = DispatchLog::where('order_id', $order->id)->firstOrFail();
         $this->assertNull($log->lr_type);
 
+        // Pending LR row on Dispatch History renders all 5 quick-select LR options including PRIVATE VEHICLE
+        $pendingHist = $this->withSession($dispatchSession)->get('/dispatch/history');
+        $pendingHist->assertStatus(200);
+        foreach (DispatchLog::LR_MODES as $mKey => $mLabel) {
+            $pendingHist->assertSee(DispatchLog::lrModeIcon($mKey) . ' ' . $mLabel);
+        }
+
         // Update to LOCAL_TRANSPORT via update-lr
         $this->withSession($dispatchSession)->postJson('/dispatch/update-lr', [
             'log_id'  => $log->id,
@@ -327,6 +335,23 @@ class DispatchLrModeOptionsTest extends TestCase
         $log->refresh();
         $this->assertSame('LOCAL_TRANSPORT', $log->lr_type);
         $this->assertNull($log->lr_image_path);
+
+        // Switch to PRIVATE_VEHICLE (accepts spaced label & key cleanly)
+        $this->withSession($dispatchSession)->postJson('/dispatch/update-lr', [
+            'log_id'  => $log->id,
+            'lr_type' => 'PRIVATE VEHICLE',
+        ])->assertStatus(200)->assertJson([
+            'success'       => true,
+            'lr_type'       => 'PRIVATE_VEHICLE',
+            'lr_type_label' => 'PRIVATE VEHICLE',
+        ]);
+        $log->refresh();
+        $this->assertSame('PRIVATE_VEHICLE', $log->lr_type);
+
+        // Dispatch History Smart Search & badges show PRIVATE VEHICLE cleanly
+        $privHist = $this->withSession($dispatchSession)->get('/dispatch/history?q=' . urlencode('PRIVATE VEHICLE'));
+        $privHist->assertStatus(200);
+        $privHist->assertSee('PRIVATE VEHICLE');
 
         // Switch to NO_BOOKING
         $this->withSession($dispatchSession)->postJson('/dispatch/update-lr', [

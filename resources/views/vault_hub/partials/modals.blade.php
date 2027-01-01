@@ -1,7 +1,9 @@
 @php
   $modalCategories = $vaultCanonicalCategories ?? ($categories ?? collect());
   $paymentModes = \App\Models\VaultDocument::PAYMENT_MODES;
-  $todayIso = \App\Models\VaultDocument::todayIst()->toDateString();
+  $todayCarbon = \App\Models\VaultDocument::todayIst();
+  $todayIso = $todayCarbon->toDateString();
+  $defaultExpiryIso = $todayCarbon->copy()->addYearNoOverflow()->toDateString();
 @endphp
 
 {{-- 1. UPLOAD COMPANY DOCUMENT MODAL (PDF Pages 1 & 10) --}}
@@ -36,7 +38,7 @@
         <div class="cv-form-grid" style="margin-bottom:12px;">
           <div class="cv-field">
             <label for="up-tx-date">Transaction Date *</label>
-            <input type="date" id="up-tx-date" name="transaction_date" value="{{ $todayIso }}" required>
+            <input type="date" id="up-tx-date" name="transaction_date" value="{{ $todayIso }}" oninput="cvSyncDatesFromTransactionDate('up')" onchange="cvSyncDatesFromTransactionDate('up')" required>
           </div>
 
           <div class="cv-field">
@@ -58,7 +60,7 @@
 
           <div class="cv-field" id="up-expiry-group">
             <label for="up-expiry-date">Expiry Date <span style="color:#DC2626;">*</span></label>
-            <input type="date" id="up-expiry-date" name="expiry_date" required>
+            <input type="date" id="up-expiry-date" name="expiry_date" value="{{ $defaultExpiryIso }}" required>
             <label style="display:inline-flex; align-items:center; gap:7px; cursor:pointer; font-size:0.78rem; font-weight:600; color:var(--cv-text-secondary); margin-top:7px; margin-bottom:0;">
               <input type="checkbox" id="up-permanent" name="is_lifetime" value="1" onchange="cvTogglePermanent('up-permanent', 'up-expiry-date', 'up-expiry-group')" style="width:15px; height:15px; accent-color:#111111;">
               <span>No Expiry (Permanent)</span>
@@ -145,7 +147,7 @@
         <div class="cv-form-grid" style="margin-bottom:12px;">
           <div class="cv-field">
             <label for="ver-tx-date">Transaction Date *</label>
-            <input type="date" id="ver-tx-date" name="transaction_date" value="{{ $todayIso }}" required>
+            <input type="date" id="ver-tx-date" name="transaction_date" value="{{ $todayIso }}" oninput="cvSyncDatesFromTransactionDate('ver')" onchange="cvSyncDatesFromTransactionDate('ver')" required>
           </div>
           <div class="cv-field">
             <label for="ver-name">Doc Name <span style="color:#DC2626;">*</span></label>
@@ -247,7 +249,7 @@
         <div class="cv-form-grid" style="margin-bottom:12px;">
           <div class="cv-field">
             <label for="ren-tx-date">Transaction Date *</label>
-            <input type="date" id="ren-tx-date" name="transaction_date" value="{{ $todayIso }}" required>
+            <input type="date" id="ren-tx-date" name="transaction_date" value="{{ $todayIso }}" oninput="cvSyncDatesFromTransactionDate('ren')" onchange="cvSyncDatesFromTransactionDate('ren')" required>
           </div>
           <div class="cv-field">
             <label for="ren-name">Doc Name <span style="color:#DC2626;">*</span></label>
@@ -267,7 +269,7 @@
           </div>
           <div class="cv-field">
             <label for="ren-expiry-date">Expiry Date <span style="color:#DC2626;">*</span></label>
-            <input type="date" id="ren-expiry-date" name="expiry_date" required>
+            <input type="date" id="ren-expiry-date" name="expiry_date" value="{{ $defaultExpiryIso }}" required>
           </div>
         </div>
 
@@ -499,6 +501,34 @@ function cvSyncPaymentChips() {
   });
 }
 
+function cvAddOneYearIso(dateIso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateIso || ''))) return '';
+  const [y, m, d] = dateIso.split('-').map(Number);
+  const targetYear = y + 1;
+  const maxDay = new Date(Date.UTC(targetYear, m, 0)).getUTCDate();
+  const targetDay = Math.min(d, maxDay);
+  return `${String(targetYear).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
+}
+
+function cvSyncDatesFromTransactionDate(prefix) {
+  const txEl = document.getElementById(`${prefix}-tx-date`);
+  const issueEl = document.getElementById(`${prefix}-issue-date`);
+  const expiryEl = document.getElementById(`${prefix}-expiry-date`);
+  const permCb = document.getElementById(`${prefix}-permanent`);
+  const txVal = txEl ? String(txEl.value || '').trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(txVal)) return;
+
+  if (issueEl) {
+    issueEl.value = txVal;
+  }
+  if (expiryEl && (!permCb || !permCb.checked)) {
+    const nextYear = cvAddOneYearIso(txVal);
+    if (nextYear) {
+      expiryEl.value = nextYear;
+    }
+  }
+}
+
 function cvTogglePermanent(cbId, inputId, groupId) {
   const cb = document.getElementById(cbId);
   const input = document.getElementById(inputId);
@@ -510,6 +540,14 @@ function cvTogglePermanent(cbId, inputId, groupId) {
   } else {
     input.required = true;
     input.disabled = false;
+    if (!input.value) {
+      const prefix = cbId.split('-')[0];
+      const baseDate = document.getElementById(`${prefix}-issue-date`)?.value
+        || document.getElementById(`${prefix}-tx-date`)?.value
+        || '';
+      const plusOneYear = cvAddOneYearIso(baseDate);
+      if (plusOneYear) input.value = plusOneYear;
+    }
   }
 }
 
@@ -744,7 +782,7 @@ function cvOpenUploadModal(defaultCategoryId = null) {
   const form = document.getElementById('cv-upload-form');
   form.reset();
   document.getElementById('up-tx-date').value = window.vaultTodayIso;
-  document.getElementById('up-issue-date').value = window.vaultTodayIso;
+  cvSyncDatesFromTransactionDate('up');
   document.getElementById('up-payment-mode').value = 'Bank';
   cvClearMediaQueue('up');
   cvTogglePermanent('up-permanent', 'up-expiry-date', 'up-expiry-group');
@@ -765,8 +803,10 @@ async function cvSubmitUpload(e) {
   const fileErr = cvValidateQueue('up', true);
   if (fileErr) { cvShowBoxError('cv-upload-error', fileErr); return; }
 
+  const uploadFormEl = document.getElementById('cv-upload-form');
+  if (typeof window.cvForceUppercaseForm === 'function') window.cvForceUppercaseForm(uploadFormEl);
   const btn = document.getElementById('cv-upload-submit');
-  const formData = new FormData(document.getElementById('cv-upload-form'));
+  const formData = new FormData(uploadFormEl);
   cvAppendQueueToFormData(formData, 'up', 'document_file', 'additional_files[]');
 
   btn.disabled = true;
@@ -818,15 +858,15 @@ async function cvOpenUpdateVersionModal(docId) {
     document.getElementById('cv-version-prev-pill').textContent = `Previous: v${d.current_version}`;
     document.getElementById('cv-version-submit').textContent = `Save Update (v${nextV})`;
     document.getElementById('cv-version-archive-desc').textContent = `${labelFile} (v${d.current_version} · ${spanText}) will move to History`;
-    document.getElementById('ver-category-name').value = d.category_name;
+    document.getElementById('ver-category-name').value = String(d.category_name || '').toUpperCase();
     document.getElementById('ver-tx-date').value = window.vaultTodayIso;
-    document.getElementById('ver-name').value = d.title;
-    document.getElementById('ver-purchase-from').value = d.purchase_from || '';
+    document.getElementById('ver-name').value = String(d.title || '').toUpperCase();
+    document.getElementById('ver-purchase-from').value = String(d.purchase_from || '').toUpperCase();
     document.getElementById('ver-payment-mode').value = d.payment_mode || 'Bank';
     document.getElementById('ver-issue-date').value = d.issue_date_iso || window.vaultTodayIso;
     document.getElementById('ver-permanent').checked = Boolean(d.is_lifetime);
     document.getElementById('ver-expiry-date').value = d.is_lifetime ? '' : (d.expiry_date_iso || '');
-    document.getElementById('ver-remarks').value = d.notes || '';
+    document.getElementById('ver-remarks').value = String(d.notes || '').toUpperCase();
     cvTogglePermanent('ver-permanent', 'ver-expiry-date', 'ver-expiry-group');
   } catch (err) {
     cvShowBoxError('cv-version-error', err.message);
@@ -841,10 +881,12 @@ async function cvSubmitVersion(e) {
   const fileErr = cvValidateQueue('ver', true);
   if (fileErr) { cvShowBoxError('cv-version-error', fileErr); return; }
 
+  const versionFormEl = document.getElementById('cv-version-form');
+  if (typeof window.cvForceUppercaseForm === 'function') window.cvForceUppercaseForm(versionFormEl);
   const docId = document.getElementById('ver-doc-id').value;
   const btn = document.getElementById('cv-version-submit');
   const prevText = btn.textContent;
-  const formData = new FormData(document.getElementById('cv-version-form'));
+  const formData = new FormData(versionFormEl);
   cvAppendQueueToFormData(formData, 'ver', 'document_file', 'additional_files[]');
 
   btn.disabled = true;
@@ -895,13 +937,12 @@ async function cvOpenRenewModal(docId) {
     document.getElementById('cv-renew-prev-pill').textContent = `Previous: v${d.current_version}`;
     document.getElementById('cv-renew-submit').textContent = `Save Renewal (v${nextV})`;
     document.getElementById('cv-renew-archive-desc').textContent = `${labelFile} (v${d.current_version} · ${d.issue_date || '—'} – ${d.expiry_date || '—'}) will move to History`;
-    document.getElementById('ren-category-locked').value = d.category_name || 'Insurance';
+    document.getElementById('ren-category-locked').value = String(d.category_name || 'Insurance').toUpperCase();
     document.getElementById('ren-tx-date').value = window.vaultTodayIso;
-    document.getElementById('ren-name').value = d.title;
-    document.getElementById('ren-purchase-from').value = d.purchase_from || '';
+    document.getElementById('ren-name').value = String(d.title || '').toUpperCase();
+    document.getElementById('ren-purchase-from').value = String(d.purchase_from || '').toUpperCase();
     document.getElementById('ren-payment-mode').value = d.payment_mode || 'Bank';
-    document.getElementById('ren-issue-date').value = window.vaultTodayIso;
-    document.getElementById('ren-expiry-date').value = '';
+    cvSyncDatesFromTransactionDate('ren');
     document.getElementById('ren-remarks').value = '';
   } catch (err) {
     cvShowBoxError('cv-renew-error', err.message);
@@ -916,10 +957,12 @@ async function cvSubmitRenewal(e) {
   const fileErr = cvValidateQueue('ren', true);
   if (fileErr) { cvShowBoxError('cv-renew-error', fileErr); return; }
 
+  const renewFormEl = document.getElementById('cv-renew-form');
+  if (typeof window.cvForceUppercaseForm === 'function') window.cvForceUppercaseForm(renewFormEl);
   const docId = document.getElementById('ren-doc-id').value;
   const btn = document.getElementById('cv-renew-submit');
   const prevText = btn.textContent;
-  const formData = new FormData(document.getElementById('cv-renew-form'));
+  const formData = new FormData(renewFormEl);
   cvAppendQueueToFormData(formData, 'ren', 'document_file', 'additional_files[]');
 
   btn.disabled = true;
@@ -1159,8 +1202,10 @@ function cvOpenStopModal(docId, docTitle, isInsurance, categoryName) {
 async function cvSubmitStop(e) {
   e.preventDefault();
   cvShowBoxError('cv-stop-error', '');
+  const stopReasonEl = document.getElementById('stop-reason');
+  if (typeof window.cvApplyUppercaseValue === 'function') window.cvApplyUppercaseValue(stopReasonEl);
   const docId = document.getElementById('stop-doc-id').value;
-  const reason = document.getElementById('stop-reason').value.trim();
+  const reason = (stopReasonEl?.value || '').trim();
   const btn = document.getElementById('cv-stop-submit');
   const prevText = btn.textContent;
 

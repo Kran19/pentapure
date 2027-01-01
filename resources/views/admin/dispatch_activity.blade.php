@@ -813,7 +813,7 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                 @if(empty($isReadOnly) && $lastLog)
                   <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
                     @foreach(\App\Models\DispatchLog::LR_MODES as $mKey => $mLabel)
-                      <button type="button" onclick="app.updateLateLRMode({{ $lastLog->id }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.32rem 0.65rem; font-size:0.72rem; font-weight:800; border-radius:5px; cursor:pointer; {{ \App\Models\DispatchLog::normalizeLrType($lastLog->lr_type ?? null) === $mKey ? 'background:#F4B400; color:#111827 !important; border:1.5px solid #b45309;' : 'background:#ffffff; color:#1e293b !important; border:1px solid #cbd5e1;' }}">{{ $mLabel }}</button>
+                      <button type="button" onclick="app.updateLateLRMode({{ $lastLog->id }}, '{{ $mKey }}', '{{ $mLabel }}')" class="btn btn-sm" style="width:auto; padding:0.32rem 0.65rem; font-size:0.72rem; font-weight:800; border-radius:5px; cursor:pointer; {{ \App\Models\DispatchLog::normalizeLrType($lastLog->lr_type ?? null) === $mKey ? 'background:#F4B400; color:#111827 !important; border:1.5px solid #b45309;' : 'background:#ffffff; color:#1e293b !important; border:1px solid #cbd5e1;' }}">{{ \App\Models\DispatchLog::lrModeIcon($mKey) }} {{ $mLabel }}</button>
                     @endforeach
                   </div>
                 @endif

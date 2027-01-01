@@ -42,12 +42,7 @@
   };
 
   appObj.selectDispatchLrMode = function(mode) {
-    const labels = {
-      OUR_EECO: 'OUR EECO',
-      OUR_BOLERO: 'OUR BOLERO',
-      LOCAL_TRANSPORT: 'LOCAL TRANSPORT',
-      NO_BOOKING: 'NO BOOKING'
-    };
+    const labels = @json(\App\Models\DispatchLog::LR_MODES);
     const key = String(mode || '').toUpperCase().trim();
     if (!labels[key]) return;
     if (window._currentDispatchLRType === key) {

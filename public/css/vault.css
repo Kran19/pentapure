@@ -72,6 +72,23 @@ body.cv-body {
   min-height: 100vh;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+  text-transform: uppercase;
+}
+
+body.cv-body *:not(input[type="email"]):not(input[type="password"]):not([data-no-uppercase]):not(.cv-preserve-case) {
+  text-transform: uppercase;
+}
+
+body.cv-body input[type="email"],
+body.cv-body input[type="password"],
+body.cv-body [data-no-uppercase],
+body.cv-body .cv-preserve-case {
+  text-transform: none;
+}
+
+body.cv-body input::placeholder,
+body.cv-body textarea::placeholder {
+  text-transform: uppercase;
 }
 
 button, input, select, textarea {
@@ -1054,6 +1071,15 @@ textarea:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
+}
+
+.cv-row-renew-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border-radius: 7px;
+  margin-right: 2px;
 }
 
 .cv-action-icon {
@@ -2173,6 +2199,11 @@ body.cv-modal-open {
     height: 36px;
     border-color: var(--cv-border-soft);
     background: var(--cv-surface-subtle);
+  }
+  .cv-doc-table .cv-row-renew-btn {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 0.78rem;
   }
   .cv-doc-table tr.cv-empty-row,
   .cv-doc-table tr.cv-empty-row td {

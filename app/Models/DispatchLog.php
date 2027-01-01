@@ -14,7 +14,16 @@ class DispatchLog extends Model
         'OUR_EECO'        => 'OUR EECO',
         'OUR_BOLERO'      => 'OUR BOLERO',
         'LOCAL_TRANSPORT' => 'LOCAL TRANSPORT',
+        'PRIVATE_VEHICLE' => 'PRIVATE VEHICLE',
         'NO_BOOKING'      => 'NO BOOKING',
+    ];
+
+    public const LR_MODE_ICONS = [
+        'OUR_EECO'        => '🚐',
+        'OUR_BOLERO'      => '🚙',
+        'LOCAL_TRANSPORT' => '🚛',
+        'PRIVATE_VEHICLE' => '🚗',
+        'NO_BOOKING'      => '🚫',
     ];
 
     protected static bool $lrTypeColumnChecked = false;
@@ -59,6 +68,12 @@ class DispatchLog extends Model
     {
         $key = self::normalizeLrType($value);
         return $key ? self::LR_MODES[$key] : null;
+    }
+
+    public static function lrModeIcon(?string $value): string
+    {
+        $key = self::normalizeLrType($value);
+        return ($key && isset(self::LR_MODE_ICONS[$key])) ? self::LR_MODE_ICONS[$key] : '🚚';
     }
 
     public function getLrTypeLabelAttribute(): ?string

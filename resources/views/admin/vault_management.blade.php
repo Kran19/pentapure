@@ -82,19 +82,27 @@ html.dark-mode .cv-modal-backdrop {
   --cv-green-bg: rgba(34, 197, 94, 0.16);
 }
 
-/* Natural readable casing (override style.css global uppercase) */
+/* Full-panel uppercase matching Pentapure Vault Hub */
 .vm-page,
 .vm-page *,
 .cv-modal-backdrop,
 .cv-modal-backdrop * {
-  text-transform: none !important;
+  text-transform: uppercase !important;
   box-sizing: border-box;
+}
+.vm-page input[type="email"],
+.vm-page input[type="password"],
+.vm-page [data-no-uppercase],
+.cv-modal-backdrop input[type="email"],
+.cv-modal-backdrop input[type="password"],
+.cv-modal-backdrop [data-no-uppercase] {
+  text-transform: none !important;
 }
 .vm-page input::placeholder,
 .vm-page textarea::placeholder,
 .cv-modal-backdrop input::placeholder,
 .cv-modal-backdrop textarea::placeholder {
-  text-transform: none !important;
+  text-transform: uppercase !important;
   color: var(--cv-text-muted) !important;
   -webkit-text-fill-color: var(--cv-text-muted) !important;
   opacity: 0.9;
@@ -2577,5 +2585,33 @@ document.addEventListener('keydown', function(e) {
     cvCloseModal('cv-preview-modal');
   }
 });
+
+(function() {
+  function forceVmSearchUpper(el) {
+    if (!el || el.readOnly || el.disabled) return;
+    if (!el.closest('.vm-page')) return;
+    const tag = (el.tagName || '').toUpperCase();
+    const type = (el.type || 'text').toLowerCase();
+    if (tag !== 'TEXTAREA' && (tag !== 'INPUT' || (type !== 'text' && type !== 'search'))) return;
+    const upper = String(el.value || '').toUpperCase();
+    if (el.value === upper) return;
+    const isFocused = document.activeElement === el;
+    let start = null, end = null;
+    if (isFocused) {
+      try { start = el.selectionStart; end = el.selectionEnd; } catch (err) {}
+    }
+    el.value = upper;
+    if (isFocused && start !== null && end !== null && typeof el.setSelectionRange === 'function') {
+      try { el.setSelectionRange(start, end); } catch (err) {}
+    }
+  }
+  document.addEventListener('input', function(e) { forceVmSearchUpper(e.target); });
+  document.addEventListener('change', function(e) { forceVmSearchUpper(e.target); });
+  document.addEventListener('submit', function(e) {
+    if (e.target && e.target.closest('.vm-page')) {
+      e.target.querySelectorAll('input, textarea').forEach(forceVmSearchUpper);
+    }
+  });
+})();
 </script>
 @endsection

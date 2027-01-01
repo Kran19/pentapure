@@ -117,6 +117,15 @@
                 </a>
               @endif
               @if(empty($isReadOnly))
+                @if(!$isStopped && !$doc->is_lifetime && in_array($statusKey, ['EXPIRING_SOON', 'EXPIRED'], true))
+                  <button type="button"
+                          class="cv-btn cv-btn-primary cv-btn-sm cv-row-renew-btn"
+                          onclick="cvOpenRenewModal({{ $doc->id }})"
+                          title="{{ $isIns ? 'Renew Policy' : 'Renew Document' }}"
+                          aria-label="Renew {{ $doc->title }}">
+                    Renew
+                  </button>
+                @endif
                 @if($isStopped)
                   <button type="button" class="cv-action-icon resume-icon"
                           onclick="cvResumeDocument({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, this)"

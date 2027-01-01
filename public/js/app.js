@@ -3013,6 +3013,7 @@ const app = {
       OUR_EECO: 'OUR EECO',
       OUR_BOLERO: 'OUR BOLERO',
       LOCAL_TRANSPORT: 'LOCAL TRANSPORT',
+      PRIVATE_VEHICLE: 'PRIVATE VEHICLE',
       NO_BOOKING: 'NO BOOKING'
     };
     const key = String(mode || '').toUpperCase().trim();

@@ -102,7 +102,7 @@
         <div class="cv-notif-actions">
           @if($n->vault_document_id && $n->document)
             <button type="button" class="cv-btn cv-btn-secondary cv-btn-sm" onclick="cvOpenPreviewModal({{ $n->vault_document_id }})">Open</button>
-            @if(empty($isReadOnly) && in_array($n->type, ['EXPIRING_SOON', 'EXPIRED'], true))
+            @if(empty($isReadOnly) && in_array($n->type, ['EXPIRING_SOON', 'EXPIRED'], true) && !($n->document->is_stopped ?? false))
               <button type="button" class="cv-btn cv-btn-outline-yellow cv-btn-sm" onclick="cvOpenRenewModal({{ $n->vault_document_id }})">Renew</button>
             @endif
           @endif

@@ -210,10 +210,9 @@ html.dark-mode .dispatch-lr-mode-btn.is-active {
         <input type="hidden" id="dispatch-lr-type" value="">
 
         <div class="dispatch-lr-mode-grid" role="group" aria-label="LR Copy Transport Options">
-          <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="OUR_EECO" onclick="app.selectDispatchLrMode('OUR_EECO')">🚐 OUR EECO</button>
-          <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="OUR_BOLERO" onclick="app.selectDispatchLrMode('OUR_BOLERO')">🚙 OUR BOLERO</button>
-          <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="LOCAL_TRANSPORT" onclick="app.selectDispatchLrMode('LOCAL_TRANSPORT')">🚛 LOCAL TRANSPORT</button>
-          <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="NO_BOOKING" onclick="app.selectDispatchLrMode('NO_BOOKING')">🚫 NO BOOKING</button>
+          @foreach(\App\Models\DispatchLog::LR_MODES as $mKey => $mLabel)
+            <button type="button" class="dispatch-lr-mode-btn" data-lr-mode="{{ $mKey }}" onclick="app.selectDispatchLrMode('{{ $mKey }}')">{{ \App\Models\DispatchLog::lrModeIcon($mKey) }} {{ $mLabel }}</button>
+          @endforeach
         </div>
 
         <div id="dispatch-lr-mode-preview" style="display:none; align-items:center; justify-content:space-between; gap:12px; margin-top:8px; width:100%; padding:10px 14px; background:#fffbeb; border-radius:10px; border:1.5px solid #f59e0b; flex-wrap:wrap;">

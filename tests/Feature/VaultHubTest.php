@@ -1283,4 +1283,185 @@ class VaultHubTest extends TestCase
         $this->assertStringContainsString('cv-doc-row is-expiring-soon', $certHtml);
         $this->assertStringContainsString('10 days left', $certHtml);
     }
+
+    public function test_vault_hub_and_admin_vault_management_enforce_full_panel_and_live_input_uppercase(): void
+    {
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Vault Uppercase User']);
+        $admin = $this->createUser('ADMIN', ['name' => 'Admin Uppercase User']);
+
+        $vaultPages = [
+            '/vault_hub/home',
+            '/vault_hub/certificates',
+            '/vault_hub/insurance',
+            '/vault_hub/other-documents',
+            '/vault_hub/notifications',
+            '/vault_hub/activity-log',
+        ];
+
+        foreach ($vaultPages as $uri) {
+            $html = $this->withSession(['auth_user' => $vaultUser->toArray()])
+                ->get($uri)
+                ->assertStatus(200)
+                ->getContent();
+
+            $this->assertStringContainsString('text-transform: uppercase;', $html, "Missing full-panel uppercase CSS on {$uri}");
+            $this->assertStringContainsString('window.cvApplyUppercaseValue', $html, "Missing live auto-uppercase handler on {$uri}");
+            $this->assertStringContainsString('window.cvForceUppercaseForm', $html, "Missing submit auto-uppercase handler on {$uri}");
+            $this->assertStringContainsString("document.addEventListener('input'", $html, "Missing delegated input uppercase listener on {$uri}");
+            $this->assertStringContainsString("document.addEventListener('submit'", $html, "Missing delegated submit uppercase listener on {$uri}");
+        }
+
+        $homeHtml = $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get('/vault_hub/home')
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringContainsString('cvForceUppercaseForm(uploadFormEl)', $homeHtml);
+        $this->assertStringContainsString('cvForceUppercaseForm(versionFormEl)', $homeHtml);
+        $this->assertStringContainsString('cvForceUppercaseForm(renewFormEl)', $homeHtml);
+        $this->assertStringContainsString('cvApplyUppercaseValue(stopReasonEl)', $homeHtml);
+
+        $vmHtml = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/vault-management')
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringContainsString('text-transform: uppercase !important;', $vmHtml);
+        $this->assertStringContainsString('forceVmSearchUpper', $vmHtml);
+    }
+
+    public function test_insurance_and_vault_modals_sync_issue_and_one_year_expiry_from_transaction_date_while_remaining_editable(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Insurance Date Sync User']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+
+        $today = VaultDocument::todayIst();
+        $expectedDefaultExpiry = $today->copy()->addYearNoOverflow()->toDateString();
+
+        $insHtml = $this->withSession($session)
+            ->get('/vault_hub/insurance')
+            ->assertStatus(200)
+            ->getContent();
+
+        $this->assertStringContainsString('cvAddOneYearIso', $insHtml);
+        $this->assertStringContainsString("cvSyncDatesFromTransactionDate('up')", $insHtml);
+        $this->assertStringContainsString("cvSyncDatesFromTransactionDate('ver')", $insHtml);
+        $this->assertStringContainsString("cvSyncDatesFromTransactionDate('ren')", $insHtml);
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*id="up-expiry-date"[^>]*value="' . preg_quote($expectedDefaultExpiry, '/') . '"[^>]*required>/',
+            $insHtml
+        );
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*id="ren-expiry-date"[^>]*value="' . preg_quote($expectedDefaultExpiry, '/') . '"[^>]*required>/',
+            $insHtml
+        );
+        foreach (['up-issue-date', 'up-expiry-date', 'ver-issue-date', 'ver-expiry-date', 'ren-issue-date', 'ren-expiry-date'] as $dateId) {
+            $this->assertDoesNotMatchRegularExpression(
+                '/<input[^>]*id="' . preg_quote($dateId, '/') . '"[^>]*(readonly|disabled)/',
+                $insHtml
+            );
+        }
+
+        // Verify customized (edited) Transaction Date, Issue Date, and Expiry Date still save cleanly when user overrides them
+        $customTx = $today->copy()->subDays(10)->toDateString();
+        $customIssue = $today->copy()->subDays(8)->toDateString();
+        $customExpiry = $today->copy()->addYears(2)->toDateString();
+
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'EDITABLE CUSTOM POLICY DATES',
+            'purchase_from' => 'NEW INDIA ASSURANCE',
+            'transaction_date' => $customTx,
+            'issue_date' => $customIssue,
+            'expiry_date' => $customExpiry,
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('custom-dates.pdf', 'cd1'),
+        ])->assertStatus(201)->assertJson(['success' => true]);
+
+        $doc = VaultDocument::where('title', 'EDITABLE CUSTOM POLICY DATES')->firstOrFail();
+        $this->assertSame($customTx, $doc->transaction_date?->toDateString());
+        $this->assertSame($customIssue, $doc->issue_date?->toDateString());
+        $this->assertSame($customExpiry, $doc->expiry_date?->toDateString());
+    }
+
+    public function test_row_renew_button_shows_when_expiry_within_15_days_and_hides_otherwise(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Renew Button Checker']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $otherCat = VaultCategory::where('slug', VaultDocument::VAULT_OTHER)->firstOrFail();
+        $today = VaultDocument::todayIst();
+
+        // 1. Insurance expiring in 15 days -> MUST show direct row Renew button
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'BOUNDARY 15 DAYS POLICY',
+            'purchase_from' => 'LIC',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(15)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('b15.pdf', 'b15'),
+        ])->assertStatus(201);
+        $exp15Doc = VaultDocument::where('title', 'BOUNDARY 15 DAYS POLICY')->firstOrFail();
+
+        // 2. Insurance expiring in 20 days (> 15 days) -> must NOT show direct row Renew button
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'ACTIVE 20 DAYS POLICY',
+            'purchase_from' => 'LIC',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(20)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('a20.pdf', 'a20'),
+        ])->assertStatus(201);
+        $active20Doc = VaultDocument::where('title', 'ACTIVE 20 DAYS POLICY')->firstOrFail();
+
+        // 3. Other Document expiring in 7 days -> MUST show direct row Renew button on /vault_hub/other-documents
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $otherCat->id,
+            'document_name' => 'URGENT RENT LEASE 7D',
+            'purchase_from' => 'SHREEJI ESTATES',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(7)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('o7.pdf', 'o7'),
+        ])->assertStatus(201);
+        $other7Doc = VaultDocument::where('title', 'URGENT RENT LEASE 7D')->firstOrFail();
+
+        foreach (['/vault_hub/home', '/vault_hub/insurance'] as $uri) {
+            $html = $this->withSession($session)->get($uri)->assertStatus(200)->getContent();
+            $this->assertMatchesRegularExpression(
+                '/cv-row-renew-btn[^>]*aria-label="Renew BOUNDARY 15 DAYS POLICY"/s',
+                $html,
+                "Expected row Renew button for 15-day expiring policy on {$uri}"
+            );
+            $this->assertDoesNotMatchRegularExpression(
+                '/cv-row-renew-btn[^>]*aria-label="Renew ACTIVE 20 DAYS POLICY"/s',
+                $html,
+                "Did not expect row Renew button for >15d active policy on {$uri}"
+            );
+        }
+
+        $otherHtml = $this->withSession($session)->get('/vault_hub/other-documents')->assertStatus(200)->getContent();
+        $this->assertMatchesRegularExpression(
+            '/cv-row-renew-btn[^>]*aria-label="Renew URGENT RENT LEASE 7D"/s',
+            $otherHtml
+        );
+
+        // Read-only viewer must NOT see row Renew button
+        $viewerSub = $this->createUser('SUB_ADMIN', ['permissions' => ['view_vault_hub_insurance', 'view_vault_hub_home']]);
+        $viewerHtml = $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->get('/sub_admin/vault-hub/insurance')
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringNotContainsString('cv-row-renew-btn', $viewerHtml);
+
+        $this->assertSame('EXPIRING_SOON', $exp15Doc->computed_status);
+        $this->assertSame('ACTIVE', $active20Doc->computed_status);
+        $this->assertSame('EXPIRING_SOON', $other7Doc->computed_status);
+    }
 }

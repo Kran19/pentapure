@@ -561,14 +561,14 @@ class DispatchController extends Controller
                     }
                 }
             }
-            // Handle LR image/PDF copy OR quick-select LR mode (OUR EECO / OUR BOLERO / LOCAL TRANSPORT / NO BOOKING)
+            // Handle LR image/PDF copy OR quick-select LR mode (DispatchLog::LR_MODES)
             $lrPath = null;
             $rawLrType = trim((string) $request->input('lr_type', ''));
             $normalizedLrType = DispatchLog::normalizeLrType($rawLrType);
             if ($rawLrType !== '' && !$normalizedLrType) {
                 $response = response()->json([
                     'success' => false,
-                    'message' => 'Invalid LR option selected. Allowed options: OUR EECO, OUR BOLERO, LOCAL TRANSPORT, NO BOOKING.',
+                    'message' => 'Invalid LR option selected. Allowed options: ' . implode(', ', array_values(DispatchLog::LR_MODES)) . '.',
                 ], 422);
                 return;
             }
@@ -993,13 +993,13 @@ class DispatchController extends Controller
             ], 404);
         }
 
-        // Branch A: Setting LR Copy to one of the 4 non-file options (OUR EECO / OUR BOLERO / LOCAL TRANSPORT / NO BOOKING)
+        // Branch A: Setting LR Copy to one of the non-file transport options (DispatchLog::LR_MODES)
         if (!$request->hasFile('lr_file') && !$request->filled('lr_image') && $request->filled('lr_type')) {
             $normalizedLrType = DispatchLog::normalizeLrType((string) $request->input('lr_type'));
             if (!$normalizedLrType) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Invalid LR option. Allowed options: OUR EECO, OUR BOLERO, LOCAL TRANSPORT, NO BOOKING.',
+                    'message' => 'Invalid LR option. Allowed options: ' . implode(', ', array_values(DispatchLog::LR_MODES)) . '.',
                 ], 422);
             }
 
