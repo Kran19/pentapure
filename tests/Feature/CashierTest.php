@@ -652,6 +652,123 @@ class CashierTest extends TestCase
         $contentDisposition = $resp->headers->get('content-disposition');
         $this->assertStringContainsString('ALL_RECORDS', $contentDisposition);
     }
+
+    public function test_team_ledger_filters_specific_date_range_member_balance_and_js_integrity(): void
+    {
+        $managerCash = User::create([
+            'name' => 'Manager Cash',
+            'username' => 'mgr_cash_factory',
+            'phone' => '+91 9898007701',
+            'password' => bcrypt('secret'),
+            'role' => 'CASHIER',
+            'status' => 'ACTIVE',
+            'branch' => 'Factory Office',
+        ]);
+        $otherCashier = User::create([
+            'name' => 'Site Helper',
+            'username' => 'site_helper_branch',
+            'phone' => '+91 9898007702',
+            'password' => bcrypt('secret'),
+            'role' => 'CASHIER',
+            'status' => 'ACTIVE',
+            'branch' => 'Main Branch',
+        ]);
+        $multiUser = User::create([
+            'name' => 'Ledger Multi User',
+            'username' => 'ledger_multi_2',
+            'phone' => '+91 9898007703',
+            'password' => bcrypt('secret'),
+            'role' => 'MULTI_USER',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_cashier_ledger', 'edit_cashier_ledger', 'view_cashier_action'],
+        ]);
+
+        $targetDate = \Carbon\Carbon::now('Asia/Kolkata')->subDays(12)->startOfDay()->addHours(11);
+        Transaction::create([
+            'user_id' => $managerCash->id,
+            'type' => 'IN',
+            'amount' => 5000,
+            'note' => 'Factory Cash Opening',
+            'site' => 'Factory Office',
+            'date' => $targetDate,
+        ]);
+        Transaction::create([
+            'user_id' => $managerCash->id,
+            'type' => 'OUT',
+            'amount' => 1200,
+            'note' => 'Diesel Generator Fuel',
+            'site' => 'Factory Office',
+            'date' => \Carbon\Carbon::now('Asia/Kolkata')->startOfDay()->addHours(10),
+        ]);
+        Transaction::create([
+            'user_id' => $otherCashier->id,
+            'type' => 'IN',
+            'amount' => 9999,
+            'note' => 'Other Cashier Deposit',
+            'site' => 'Main Branch',
+            'date' => $targetDate,
+        ]);
+
+        $session = ['auth_user' => array_merge($multiUser->toArray(), ['login_slug' => 'multi_user2'])];
+
+        // Helper to extract only rendered <tbody> rows (since window.serverPageData holds full client-filter JSON)
+        $extractTbody = function (string $doc): string {
+            $start = strpos($doc, '<tbody id="ledger-tx-tbody">');
+            $end = ($start !== false) ? strpos($doc, '</tbody>', $start) : false;
+            $this->assertNotFalse($start, 'Expected #ledger-tx-tbody in ledger HTML');
+            $this->assertNotFalse($end, 'Expected closing </tbody> in ledger HTML');
+            return substr($doc, $start, $end - $start);
+        };
+
+        // 1. Team Ledger filtered by Manager Cash (All Time): isolates rows + computes member balance cleanly
+        $teamResp = $this->withSession($session)
+            ->get("/multi_user2/cashier/ledger?tab=team&team_member={$managerCash->id}&range=all")
+            ->assertStatus(200);
+        $html = $teamResp->getContent();
+        $teamTbody = $extractTbody($html);
+        $this->assertStringContainsString('MANAGER CASH (FACTORY OFFICE)', $html);
+        $this->assertStringContainsString('Factory Cash Opening', $teamTbody);
+        $this->assertStringContainsString('Diesel Generator Fuel', $teamTbody);
+        $this->assertStringNotContainsString('Other Cashier Deposit', $teamTbody);
+        $this->assertStringContainsString('₹3,800.00', $html); // 5000 - 1200 net balance
+
+        // 2. Specific Date + conflicting range=today still filters accurately to specific_date
+        $dateStr = $targetDate->format('Y-m-d');
+        $dateHtml = $this->withSession($session)
+            ->get("/multi_user2/cashier/ledger?tab=team&team_member={$managerCash->id}&specific_date={$dateStr}&range=today")
+            ->assertStatus(200)
+            ->getContent();
+        $dateTbody = $extractTbody($dateHtml);
+        $this->assertStringContainsString('Factory Cash Opening', $dateTbody);
+        $this->assertStringNotContainsString('Diesel Generator Fuel', $dateTbody);
+        $this->assertStringNotContainsString('Other Cashier Deposit', $dateTbody);
+
+        // 3. Branch / keyword search query filters accurately
+        $branchSearchHtml = $this->withSession($session)
+            ->get('/multi_user2/cashier/ledger?tab=team&q=' . urlencode('Diesel'))
+            ->assertStatus(200)
+            ->getContent();
+        $searchTbody = $extractTbody($branchSearchHtml);
+        $this->assertStringContainsString('Diesel Generator Fuel', $searchTbody);
+        $this->assertStringNotContainsString('Other Cashier Deposit', $searchTbody);
+
+        // 4. Verify runtime JS integrity (no ReferenceError on `d.getHours()` and proper subpath export URL)
+        $this->assertStringNotContainsString('d.getHours()', $html);
+        $this->assertStringContainsString('formatIstTime(t.date)', $html);
+        $this->assertStringContainsString('window.lastLedgerFiltered', $html);
+        $this->assertStringContainsString('getLedgerRangeBoundsYmd', $html);
+        $this->assertStringContainsString('/cashier/history/pdf?', $html);
+        $this->assertStringContainsString('syncLedgerUrlParams', $html);
+
+        // 5. Multi-page SSR pagination (?page=2&per_page=2): shows slice 3..3 of 3 cleanly with enabled Prev and disabled Next
+        $pagHtml = $this->withSession($session)
+            ->get('/multi_user2/cashier/ledger?page=2&per_page=2')
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringContainsString('Showing 3 to 3 of 3 entries', $pagHtml);
+        $this->assertStringContainsString('onclick="changeLedgerPage(1)"', $pagHtml);
+        $this->assertStringContainsString('onclick="changeLedgerPage(2)"', $pagHtml);
+    }
 }
 
 

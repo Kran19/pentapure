@@ -53,46 +53,64 @@
     $filtered = $filtered->filter(function($t) use ($q) {
       $query = strtolower($q);
       $dateStr = \Carbon\Carbon::parse($t['date'])->timezone('Asia/Kolkata')->format('d M Y');
-      $details = ($t['note'] ?? '') . ' ' . ($t['description'] ?? '') . ' ' . ($t['reference'] ?? '') . ' ' . ($t['cashier_name'] ?? '') . ' ' . $dateStr;
+      $details = ($t['note'] ?? '') . ' ' . ($t['description'] ?? '') . ' ' . ($t['reference'] ?? '') . ' ' . ($t['cashier_name'] ?? '') . ' ' . ($t['site'] ?? '') . ' ' . ($t['user_branch'] ?? '') . ' ' . ($t['type'] ?? '') . ' ' . $dateStr;
       return str_contains(strtolower($details), $query) || str_contains((string)$t['amount'], $query);
     });
   }
 
-  if ($dateRange && $dateRange !== 'all') {
-    $now = \Carbon\Carbon::now();
+  if (!$specificDate && $dateRange && $dateRange !== 'all') {
+    $now = \Carbon\Carbon::now('Asia/Kolkata');
     $start = null;
-    $end = \Carbon\Carbon::now();
+    $end = \Carbon\Carbon::now('Asia/Kolkata')->endOfDay();
 
     if ($dateRange === 'today') {
-      $start = \Carbon\Carbon::today();
+      $start = \Carbon\Carbon::today('Asia/Kolkata');
     } elseif ($dateRange === 'this_week') {
-      $start = \Carbon\Carbon::now()->startOfWeek();
+      $start = \Carbon\Carbon::now('Asia/Kolkata')->startOfWeek();
     } elseif ($dateRange === 'last_week') {
-      $start = \Carbon\Carbon::now()->subWeek()->startOfWeek();
-      $end = \Carbon\Carbon::now()->subWeek()->endOfWeek();
+      $start = \Carbon\Carbon::now('Asia/Kolkata')->subWeek()->startOfWeek();
+      $end = \Carbon\Carbon::now('Asia/Kolkata')->subWeek()->endOfWeek();
     } elseif ($dateRange === 'this_month') {
-      $start = \Carbon\Carbon::now()->startOfMonth();
+      $start = \Carbon\Carbon::now('Asia/Kolkata')->startOfMonth();
     } elseif ($dateRange === 'last_month') {
-      $start = \Carbon\Carbon::now()->subMonth()->startOfMonth();
-      $end = \Carbon\Carbon::now()->subMonth()->endOfMonth();
+      $start = \Carbon\Carbon::now('Asia/Kolkata')->subMonth()->startOfMonth();
+      $end = \Carbon\Carbon::now('Asia/Kolkata')->subMonth()->endOfMonth();
     } elseif ($dateRange === 'custom') {
-      if ($startDate) $start = \Carbon\Carbon::parse($startDate)->startOfDay();
-      if ($endDate) $end = \Carbon\Carbon::parse($endDate)->endOfDay();
+      if ($startDate) $start = \Carbon\Carbon::parse($startDate, 'Asia/Kolkata')->startOfDay();
+      if ($endDate) $end = \Carbon\Carbon::parse($endDate, 'Asia/Kolkata')->endOfDay();
     }
 
-    if ($start) {
+    if ($start || $end) {
       $filtered = $filtered->filter(function($item) use ($start, $end) {
-        $date = \Carbon\Carbon::parse($item['date']);
-        return $date->greaterThanOrEqualTo($start) && $date->lessThanOrEqualTo($end);
+        $date = \Carbon\Carbon::parse($item['date'])->timezone('Asia/Kolkata');
+        if ($start && $date->lessThan($start)) return false;
+        if ($end && $date->greaterThan($end)) return false;
+        return true;
       });
     }
   }
 
-  // Build running balance map from pre-computed authoritative balances
+  // Build running balance map (per selected team member when filtering team_member, else server authoritative)
   $balMap = [];
-  foreach ($sourceData as $item) {
-    if (isset($item['balance']) && $item['balance'] !== null) {
-      $balMap[$item['id']] = (float)$item['balance'];
+  if ($activeTab === 'team' && $teamMember && $teamMember !== 'all') {
+    $chronoMember = collect($sourceData)->filter(function($t) use ($teamMember) {
+      return (string)($t['user_id'] ?? '') === (string)$teamMember
+          || strtolower($t['cashier_name'] ?? '') === strtolower($teamMember);
+    })->sort(function($a, $b) {
+      $tA = strtotime($a['date']);
+      $tB = strtotime($b['date']);
+      return ($tA === $tB) ? (($a['id'] ?? 0) <=> ($b['id'] ?? 0)) : ($tA <=> $tB);
+    })->values();
+    $mBal = 0.0;
+    foreach ($chronoMember as $item) {
+      $mBal += (($item['type'] ?? 'OUT') === 'IN') ? (float)($item['amount'] ?? 0) : -(float)($item['amount'] ?? 0);
+      $balMap[$item['id']] = $mBal;
+    }
+  } else {
+    foreach ($sourceData as $item) {
+      if (isset($item['balance']) && $item['balance'] !== null) {
+        $balMap[$item['id']] = (float)$item['balance'];
+      }
     }
   }
 
@@ -193,7 +211,7 @@
 </div>
 
 <!-- Filters Form -->
-<form id="ledger-filter-form" method="GET" action="{{ url()->current() }}" onsubmit="event.preventDefault(); applyLedgerFilters();" style="margin-bottom:1.2rem;">
+<form id="ledger-filter-form" method="GET" action="{{ url()->current() }}" onsubmit="event.preventDefault(); applyLedgerFilters(true);" style="margin-bottom:1.2rem;">
   <div class="form-group" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:1rem;">
     
     <!-- Ledger Type (Personal / Team) -->
@@ -215,10 +233,10 @@
     </select>
 
     <!-- Specific Date -->
-    <input type="date" name="specific_date" id="ledger-specific-date" value="{{ request('specific_date') }}" onchange="applyLedgerFilters(true)" style="width:auto; flex:1; min-width:140px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333);" title="Search by specific date">
+    <input type="date" name="specific_date" id="ledger-specific-date" value="{{ request('specific_date') }}" onchange="onLedgerSpecificDateChange()" style="width:auto; flex:1; min-width:140px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333);" title="Search by specific date">
 
     <!-- Date Range -->
-    <select name="range" id="ledger-range-select" onchange="toggleCustomDates(this.value); applyLedgerFilters(true);" style="width:auto; flex:1; min-width:140px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333);">
+    <select name="range" id="ledger-range-select" onchange="onLedgerRangeChange(this.value);" style="width:auto; flex:1; min-width:140px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333);">
       <option value="today" {{ $dateRange==='today'?'selected':'' }}>Today</option>
       <option value="this_week" {{ $dateRange==='this_week'?'selected':'' }}>This Week</option>
       <option value="last_week" {{ $dateRange==='last_week'?'selected':'' }}>Last Week</option>
@@ -428,7 +446,7 @@
       Showing {{ $total > 0 ? (($page - 1) * $perPage + 1) : 0 }} to {{ min($page * $perPage, $total) }} of {{ $total }} entries
     </div>
     <div id="ledger-pagination-controls" style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-      <button type="button" class="btn btn-sm btn-secondary pag-prev" onclick="changeLedgerPage({{ $page - 1 }})" {{ $page <= 1 ? 'disabled style=opacity:0.5;cursor:not-allowed;' : '' }} style="padding:4px 10px; font-size:0.8rem; font-weight:600;">Prev</button>
+      <button type="button" class="btn btn-sm btn-secondary pag-prev" onclick="changeLedgerPage({{ $page - 1 }})" {{ $page <= 1 ? 'disabled' : '' }} style="padding:4px 10px; font-size:0.8rem; font-weight:600;{{ $page <= 1 ? ' opacity:0.5; cursor:not-allowed;' : '' }}">Prev</button>
       @for($p = 1; $p <= $totalPages; $p++)
         @if($totalPages > 7 && abs($p - $page) > 2 && $p !== 1 && $p !== $totalPages)
           @if($p === 2 && $page > 4) <span style="padding:0 4px; color:var(--text-muted);">...</span> @endif
@@ -440,14 +458,117 @@
           {{ $p }}
         </button>
       @endfor
-      <button type="button" class="btn btn-sm btn-secondary pag-next" onclick="changeLedgerPage({{ $page + 1 }})" {{ $page >= $totalPages ? 'disabled style=opacity:0.5;cursor:not-allowed;' : '' }} style="padding:4px 10px; font-size:0.8rem; font-weight:600;">Next</button>
+      <button type="button" class="btn btn-sm btn-secondary pag-next" onclick="changeLedgerPage({{ $page + 1 }})" {{ $page >= $totalPages ? 'disabled' : '' }} style="padding:4px 10px; font-size:0.8rem; font-weight:600;{{ $page >= $totalPages ? ' opacity:0.5; cursor:not-allowed;' : '' }}">Next</button>
     </div>
   </div>
 </div>
 
 <script>
   window.serverPageData = @json($pageData);
+  window.lastLedgerFiltered = [];
   let ledgerCurrentPage = {{ (int)$page }};
+
+  function getIstYmd(dInput) {
+    if (!dInput) return '';
+    const d = (dInput instanceof Date) ? dInput : new Date(dInput);
+    if (isNaN(d.getTime())) return '';
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(d);
+    } catch (e) {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+  }
+
+  function addDaysToYmd(ymd, deltaDays) {
+    if (!ymd) return '';
+    const parts = ymd.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return '';
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function formatIstTime(dStr) {
+    if (!dStr) return '';
+    const dt = new Date(dStr);
+    if (isNaN(dt.getTime())) return '';
+    try {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      }).format(dt);
+    } catch (e) {
+      let hours = dt.getHours();
+      const minutes = String(dt.getMinutes()).padStart(2, '0');
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12;
+      hours = hours ? hours : 12;
+      return String(hours).padStart(2, '0') + ':' + minutes + ' ' + ampm;
+    }
+  }
+
+  function onLedgerSpecificDateChange() {
+    const specificEl = document.getElementById('ledger-specific-date');
+    const rangeEl = document.getElementById('ledger-range-select');
+    if (specificEl && specificEl.value && rangeEl && rangeEl.value !== 'all') {
+      rangeEl.value = 'all';
+      toggleCustomDates('all');
+    }
+    applyLedgerFilters(true);
+  }
+
+  function getLedgerRangeBoundsYmd(rangeVal, startDate, endDate) {
+    const todayYmd = getIstYmd(new Date());
+    let startYmd = '';
+    let endYmd = todayYmd;
+
+    if (rangeVal === 'today') {
+      startYmd = todayYmd;
+      endYmd = todayYmd;
+    } else if (rangeVal === 'this_week') {
+      const p = todayYmd.split('-').map(Number);
+      const dow = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+      const mondayOffset = dow === 0 ? -6 : (1 - dow);
+      startYmd = addDaysToYmd(todayYmd, mondayOffset);
+    } else if (rangeVal === 'last_week') {
+      const p = todayYmd.split('-').map(Number);
+      const dow = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+      const mondayOffset = dow === 0 ? -6 : (1 - dow);
+      const thisMonday = addDaysToYmd(todayYmd, mondayOffset);
+      startYmd = addDaysToYmd(thisMonday, -7);
+      endYmd = addDaysToYmd(thisMonday, -1);
+    } else if (rangeVal === 'this_month') {
+      startYmd = todayYmd.slice(0, 7) + '-01';
+    } else if (rangeVal === 'last_month') {
+      const p = todayYmd.split('-').map(Number);
+      const firstLastMonth = new Date(Date.UTC(p[0], p[1] - 2, 1));
+      const lastDayLastMonth = new Date(Date.UTC(p[0], p[1] - 1, 0));
+      startYmd = firstLastMonth.toISOString().slice(0, 10);
+      endYmd = lastDayLastMonth.toISOString().slice(0, 10);
+    } else if (rangeVal === 'custom') {
+      startYmd = startDate || '';
+      endYmd = endDate || '';
+    }
+    return { startYmd, endYmd };
+  }
+
+  function onLedgerRangeChange(val) {
+    const specificEl = document.getElementById('ledger-specific-date');
+    if (val && val !== 'all' && specificEl && specificEl.value) {
+      specificEl.value = '';
+    }
+    toggleCustomDates(val);
+    applyLedgerFilters(true);
+  }
 
   function escapeLedgerHtml(str) {
     if (str === null || str === undefined) return '';
@@ -640,57 +761,21 @@
       });
     }
 
-    // 3. Specific Date filter
+    // 3. Specific Date filter (IST YYYY-MM-DD exact match)
     if (specificDate) {
-      filtered = filtered.filter(t => {
-        if (!t.date) return false;
-        const d = new Date(t.date);
-        const yyyy = d.getFullYear();
-        const mm = String(d.getMonth() + 1).padStart(2, '0');
-        const dd = String(d.getDate()).padStart(2, '0');
-        const localDateStr = `${yyyy}-${mm}-${dd}`;
-        return localDateStr === specificDate;
-      });
+      filtered = filtered.filter(t => getIstYmd(t.date) === specificDate);
     }
 
-    // 4. Date Range filter
-    if (rangeVal && rangeVal !== 'all') {
-      const now = new Date();
-      let start = null;
-      let end = new Date();
-      end.setHours(23, 59, 59, 999);
-
-      if (rangeVal === 'today') {
-        start = new Date();
-        start.setHours(0, 0, 0, 0);
-      } else if (rangeVal === 'this_week') {
-        start = new Date();
-        const day = start.getDay();
-        const diff = start.getDate() - day + (day === 0 ? -6 : 1);
-        start.setDate(diff);
-        start.setHours(0, 0, 0, 0);
-      } else if (rangeVal === 'last_week') {
-        const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        const day = lastWeek.getDay();
-        const diff = lastWeek.getDate() - day + (day === 0 ? -6 : 1);
-        start = new Date(lastWeek.setDate(diff));
-        start.setHours(0, 0, 0, 0);
-        end = new Date(start.getTime() + 6 * 24 * 60 * 60 * 1000);
-        end.setHours(23, 59, 59, 999);
-      } else if (rangeVal === 'this_month') {
-        start = new Date(now.getFullYear(), now.getMonth(), 1);
-      } else if (rangeVal === 'last_month') {
-        start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-        end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
-      } else if (rangeVal === 'custom') {
-        if (startDate) start = new Date(startDate + 'T00:00:00');
-        if (endDate) end = new Date(endDate + 'T23:59:59');
-      }
-
-      if (start) {
+    // 4. Date Range filter (IST YYYY-MM-DD bounds when specificDate is not overriding)
+    if (!specificDate && rangeVal && rangeVal !== 'all') {
+      const { startYmd, endYmd } = getLedgerRangeBoundsYmd(rangeVal, startDate, endDate);
+      if (startYmd || endYmd) {
         filtered = filtered.filter(t => {
-          const d = new Date(t.date);
-          return d >= start && d <= end;
+          const ymd = getIstYmd(t.date);
+          if (!ymd) return false;
+          if (startYmd && ymd < startYmd) return false;
+          if (endYmd && ymd > endYmd) return false;
+          return true;
         });
       }
     }
@@ -699,10 +784,12 @@
     if (q) {
       filtered = filtered.filter(t => {
         const dateStr = formatDate(t.date);
-        const combined = `${t.note || ''} ${t.description || ''} ${t.reference || ''} ${t.cashier_name || ''} ${dateStr} ${t.amount || ''}`.toLowerCase();
+        const combined = `${t.note || ''} ${t.description || ''} ${t.reference || ''} ${t.cashier_name || ''} ${t.site || ''} ${t.user_branch || ''} ${t.type || ''} ${dateStr} ${t.amount || ''}`.toLowerCase();
         return combined.includes(q);
       });
     }
+
+    window.lastLedgerFiltered = filtered;
 
     // Compute running balance per item
     const balanceMap = {};
@@ -801,17 +888,15 @@
         </tr>
       `;
       renderLedgerPagination(0, 0, 0, 1);
+      syncLedgerScrollbars();
+      syncLedgerUrlParams(tabVal, selectedMember, specificDate, rangeVal, startDate, endDate, q, pageSizeVal);
+      syncSearchExportButton();
       return;
     }
 
     tbody.innerHTML = pageItems.map(t => {
       const dateFormatted = formatDate(t.date);
-      let hours = d.getHours();
-      const minutes = String(d.getMinutes()).padStart(2, '0');
-      const ampm = hours >= 12 ? 'PM' : 'AM';
-      hours = hours % 12;
-      hours = hours ? hours : 12;
-      const timeFormatted = String(hours).padStart(2, '0') + ':' + minutes + ' ' + ampm;
+      const timeFormatted = formatIstTime(t.date);
 
       const amtFormatted = (t.type === 'IN' ? '+' : '-') + '₹' + Number(t.amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const amtColor = (t.type === 'IN') ? '#16a34a' : '#dc2626';
@@ -907,14 +992,17 @@
 
     renderLedgerPagination(total, startIdx, endIdx, totalPages);
     syncLedgerScrollbars();
+    syncLedgerUrlParams(tabVal, selectedMember, specificDate, rangeVal, startDate, endDate, q, pageSizeVal);
+    syncSearchExportButton();
+  }
 
-    // Update browser URL query params without reloading page
+  function syncLedgerUrlParams(tabVal, selectedMember, specificDate, rangeVal, startDate, endDate, q, pageSizeVal) {
     const params = new URLSearchParams();
     if (tabVal && tabVal !== 'personal') params.set('tab', tabVal);
     if (tabVal === 'team' && selectedMember && selectedMember !== 'all') params.set('team_member', selectedMember);
     if (specificDate) params.set('specific_date', specificDate);
-    if (rangeVal && rangeVal !== 'all') params.set('range', rangeVal);
-    if (rangeVal === 'custom') {
+    if (!specificDate && rangeVal && rangeVal !== 'all') params.set('range', rangeVal);
+    if (!specificDate && rangeVal === 'custom') {
       if (startDate) params.set('start', startDate);
       if (endDate) params.set('end', endDate);
     }
@@ -924,8 +1012,6 @@
 
     const newUrl = window.location.pathname + (params.toString() ? ('?' + params.toString()) : '');
     window.history.replaceState({}, '', newUrl);
-
-    syncSearchExportButton();
   }
 
   function syncSearchExportButton() {
@@ -970,8 +1056,8 @@
 
     // Collect matching transaction IDs currently filtered on screen
     let txIds = '';
-    if (typeof filtered !== 'undefined' && Array.isArray(filtered) && filtered.length > 0) {
-      txIds = filtered.map(t => t.id).filter(Boolean).join(',');
+    if (Array.isArray(window.lastLedgerFiltered) && window.lastLedgerFiltered.length > 0) {
+      txIds = window.lastLedgerFiltered.map(t => t.id).filter(Boolean).join(',');
     }
 
     const params = new URLSearchParams();
@@ -981,11 +1067,13 @@
       params.set('cashier_id', selectedMember);
       params.set('team_member', selectedMember);
     }
-    if (specificDate) params.set('specific_date', specificDate);
-    if (rangeVal && rangeVal !== 'all') params.set('range', rangeVal);
-    if (rangeVal === 'custom') {
-      if (startDate) params.set('from', startDate);
-      if (endDate) params.set('to', endDate);
+    if (specificDate) {
+      params.set('specific_date', specificDate);
+    } else if (rangeVal && rangeVal !== 'all') {
+      params.set('range', rangeVal);
+      const { startYmd, endYmd } = getLedgerRangeBoundsYmd(rangeVal, startDate, endDate);
+      if (startYmd) params.set('from', startYmd);
+      if (endYmd) params.set('to', endYmd);
     }
     // Only search results table, no heavy bill attachment pages
     params.set('include_bills', 'no');
@@ -993,7 +1081,10 @@
 
     const baseUrl = (typeof app?.getBaseUrl === 'function') ? app.getBaseUrl() : window.location.origin;
     const slug = (typeof app?.getCurrentSlug === 'function') ? app.getCurrentSlug('cashier') : 'cashier';
-    const exportUrl = `${baseUrl}/${slug}/history/pdf?${params.toString()}`;
+    const isCashierSubpath = (slug === 'admin' || slug.startsWith('admin') || slug.startsWith('sub_admin') || slug.startsWith('multi_user'));
+    const exportUrl = isCashierSubpath
+      ? `${baseUrl}/${slug}/cashier/history/pdf?${params.toString()}`
+      : `${baseUrl}/${slug}/history/pdf?${params.toString()}`;
 
     const btn = document.getElementById('btn-export-search-pdf') || document.getElementById('header-export-pdf-btn');
     if (typeof app?.toast === 'function') {
@@ -1008,7 +1099,8 @@
   }
 
   function changeLedgerPage(newPage) {
-    ledgerCurrentPage = newPage;
+    const parsedPage = parseInt(newPage, 10);
+    ledgerCurrentPage = (!isNaN(parsedPage) && parsedPage >= 1) ? parsedPage : 1;
     applyLedgerFilters(false);
     const container = document.getElementById('ledger-table-container');
     if (container) {
@@ -1046,7 +1138,7 @@
 
     let html = '';
     const prevDisabled = ledgerCurrentPage <= 1;
-    html += `<button type="button" class="btn btn-sm btn-secondary pag-prev" onclick="changeLedgerPage(${ledgerCurrentPage - 1})" ${prevDisabled ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : ''} style="padding:4px 10px; font-size:0.8rem; font-weight:600;">Prev</button>`;
+    html += `<button type="button" class="btn btn-sm btn-secondary pag-prev" onclick="changeLedgerPage(${ledgerCurrentPage - 1})" ${prevDisabled ? 'disabled' : ''} style="padding:4px 10px; font-size:0.8rem; font-weight:600;${prevDisabled ? ' opacity:0.5; cursor:not-allowed;' : ''}">Prev</button>`;
 
     for (let p = 1; p <= totalPages; p++) {
       if (totalPages > 7 && Math.abs(p - ledgerCurrentPage) > 2 && p !== 1 && p !== totalPages) {
@@ -1062,7 +1154,7 @@
     }
 
     const nextDisabled = ledgerCurrentPage >= totalPages;
-    html += `<button type="button" class="btn btn-sm btn-secondary pag-next" onclick="changeLedgerPage(${ledgerCurrentPage + 1})" ${nextDisabled ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : ''} style="padding:4px 10px; font-size:0.8rem; font-weight:600;">Next</button>`;
+    html += `<button type="button" class="btn btn-sm btn-secondary pag-next" onclick="changeLedgerPage(${ledgerCurrentPage + 1})" ${nextDisabled ? 'disabled' : ''} style="padding:4px 10px; font-size:0.8rem; font-weight:600;${nextDisabled ? ' opacity:0.5; cursor:not-allowed;' : ''}">Next</button>`;
 
     controlsEl.innerHTML = html;
   }
@@ -1077,7 +1169,7 @@
     document.getElementById('ledger-end-date').value = '';
     document.getElementById('ledger-search-input').value = '';
     const pageSizeSelect = document.getElementById('ledger-page-size');
-    if (pageSizeSelect) pageSizeSelect.value = '10';
+    if (pageSizeSelect) pageSizeSelect.value = '20';
     ledgerCurrentPage = 1;
     toggleCustomDates('all');
     onLedgerTabChange('personal');
@@ -1085,10 +1177,12 @@
 
   function formatDate(dStr) {
     if (!dStr) return '';
-    const d = new Date(dStr);
-    if (isNaN(d.getTime())) return '';
+    const ymd = getIstYmd(dStr);
+    if (!ymd) return '';
+    const parts = ymd.split('-');
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+    const mIdx = parseInt(parts[1], 10) - 1;
+    return parts[2] + ' ' + (months[mIdx] || '') + ' ' + parts[0];
   }
 
   // Background live sync every 4 seconds so newly added users & entries appear automatically
@@ -1146,7 +1240,8 @@
               let html = `<option value="all" ${currentVal === 'all' ? 'selected' : ''}>ALL TEAM MEMBERS</option>`;
               newMembers.forEach(tm => {
                 const isSelected = (String(currentVal) === String(tm.id) || currentVal.toLowerCase() === tm.name.toLowerCase());
-                html += `<option value="${tm.id}" ${isSelected ? 'selected' : ''}>${tm.name.toUpperCase()}</option>`;
+                const branchSuffix = tm.branch ? ` (${escapeLedgerHtml(tm.branch.toUpperCase())})` : '';
+                html += `<option value="${tm.id}" data-branch="${escapeLedgerHtml(tm.branch || '')}" ${isSelected ? 'selected' : ''}>${escapeLedgerHtml(tm.name.toUpperCase())}${branchSuffix}</option>`;
               });
               memberSelect.innerHTML = html;
             }

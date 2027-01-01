@@ -182,7 +182,7 @@
     let buttonsHtml = `<div style="display:flex; align-items:center; gap:4px;">`;
     
     // Prev Button
-    buttonsHtml += `<button type="button" class="btn btn-sm btn-secondary pag-prev" ${currentPage <= 1 ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : ''} style="padding:3px 8px; font-size:0.8rem;">Prev</button>`;
+    buttonsHtml += `<button type="button" class="btn btn-sm btn-secondary pag-prev" ${currentPage <= 1 ? 'disabled' : ''} style="padding:3px 8px; font-size:0.8rem;${currentPage <= 1 ? ' opacity:0.5; cursor:not-allowed;' : ''}">Prev</button>`;
 
     // Page numbers
     for (let p = 1; p <= totalPages; p++) {
@@ -197,7 +197,7 @@
     }
 
     // Next Button
-    buttonsHtml += `<button type="button" class="btn btn-sm btn-secondary pag-next" ${currentPage >= totalPages ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : ''} style="padding:3px 8px; font-size:0.8rem;">Next</button></div>`;
+    buttonsHtml += `<button type="button" class="btn btn-sm btn-secondary pag-next" ${currentPage >= totalPages ? 'disabled' : ''} style="padding:3px 8px; font-size:0.8rem;${currentPage >= totalPages ? ' opacity:0.5; cursor:not-allowed;' : ''}">Next</button></div>`;
 
     footer.innerHTML = `
       <div style="font-weight:500;">Showing ${showingFrom} to ${showingTo} of ${total} entries</div>
