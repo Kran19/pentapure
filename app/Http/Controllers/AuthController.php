@@ -99,7 +99,7 @@ class AuthController extends Controller
             'login_slug'  => $login_slug,
         ]]);
 
-        if (in_array(strtoupper((string) $user->role), ['VAULT_HUB', 'ADMIN', 'SUB_ADMIN'], true)) {
+        if (in_array(strtoupper((string) $user->role), ['VAULT_HUB', 'ADMIN', 'SUB_ADMIN', 'MULTI_USER'], true)) {
             try {
                 app(\App\Services\VaultActivityService::class)->log(
                     \App\Models\VaultActivityLog::TYPE_USER_LOGIN,
@@ -136,7 +136,7 @@ class AuthController extends Controller
     public function logout(\Illuminate\Http\Request $request = null)
     {
         $prevUser = session('auth_user');
-        if (is_array($prevUser) && in_array(strtoupper((string) ($prevUser['role'] ?? '')), ['VAULT_HUB', 'ADMIN', 'SUB_ADMIN'], true)) {
+        if (is_array($prevUser) && in_array(strtoupper((string) ($prevUser['role'] ?? '')), ['VAULT_HUB', 'ADMIN', 'SUB_ADMIN', 'MULTI_USER'], true)) {
             try {
                 app(\App\Services\VaultActivityService::class)->log(
                     \App\Models\VaultActivityLog::TYPE_USER_LOGOUT,
@@ -168,7 +168,7 @@ class AuthController extends Controller
         $role = $role ?? (session('auth_user')['role'] ?? null);
         $slug = session('auth_user')['login_slug'] ?? strtolower($role ?? '');
 
-        if (in_array($role, ['SUB_ADMIN', 'STOCK_MANAGER'])) {
+        if (in_array($role, ['SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER'])) {
             $perms = session('auth_user')['permissions'] ?? [];
             if (is_string($perms)) {
                 $perms = json_decode($perms, true) ?: [];
@@ -221,7 +221,7 @@ class AuthController extends Controller
                 return false;
             };
 
-            $isSubAdmin = ($role === 'SUB_ADMIN');
+            $isSubAdmin = in_array($role, ['SUB_ADMIN', 'MULTI_USER'], true);
             $routeMap = [
                 'admin_dashboard' => $slug . '.home',
                 'admin_users' => $slug . '.users',

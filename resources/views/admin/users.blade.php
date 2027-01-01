@@ -151,8 +151,14 @@
         <label>Role <span class="required-star" style="color:#dc2626 !important; font-weight:700;">*</span></label>
         <select id="u-role" onchange="toggleRoleFields(this.value)">
           <option value="">-- Select Role --</option>
-          @foreach([/*'RAW','SEMI','FINISHED',*/'SUB_ADMIN','CASHIER','SALES','DISPATCH','ATTENDANCE','VAULT_HUB','STOCK_MANAGER','ADMIN'] as $r)
-            <option value="{{ $r }}">{{ $r === 'SUB_ADMIN' ? 'MULTI MANAGEMENT (SUB ADMIN)' : ($r === 'VAULT_HUB' ? 'VAULT HUB' : ($r === 'STOCK_MANAGER' ? 'STOCK MANAGER' : $r)) }}</option>
+          @foreach([/*'RAW','SEMI','FINISHED',*/'CASHIER','SALES','DISPATCH','ATTENDANCE','VAULT_HUB','ADMIN','SUB_ADMIN','MULTI_USER','STOCK_MANAGER'] as $r)
+            <option value="{{ $r }}">{{ match($r) {
+                'VAULT_HUB' => 'VAULT HUB',
+                'STOCK_MANAGER' => 'STOCK MANAGER',
+                'SUB_ADMIN' => 'SUB ADMIN',
+                'MULTI_USER' => 'MULTI USER (MULTI MANAGEMENT)',
+                default => $r,
+            } }}</option>
           @endforeach
         </select>
       </div>
@@ -316,12 +322,12 @@
     ];
     @endphp
 
-    {{-- STEP 1: MULTI MANAGEMENT — MULTIPLE DEPARTMENT CHECKLIST --}}
+    {{-- STEP 1: MULTI USER (MULTI MANAGEMENT) — MULTIPLE DEPARTMENT CHECKLIST --}}
     <div id="multi-dept-checklist-container" style="display:none; margin-top:1rem; border:1.5px solid #f59e0b; padding:1.2rem; border-radius:12px; background:#fffdf7;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; margin-bottom:0.9rem; padding-bottom:0.75rem; border-bottom:1px solid #fde68a;">
         <div>
-          <h4 style="margin:0; color:#0f172a; font-size:1.05rem; font-weight:800;">Step 1: Select Departments (Multi Management)</h4>
-          <div style="font-size:0.83rem; color:#475569; margin-top:2px;">Check one or more departments below. Selected department pages will open in Step 2 so you can set exact View &amp; Edit access.</div>
+          <h4 style="margin:0; color:#0f172a; font-size:1.05rem; font-weight:800;">Step 1: Select Departments (Multi User)</h4>
+          <div style="font-size:0.83rem; color:#475569; margin-top:2px;">Check one or more departments below for this Multi User. Selected department pages will open in Step 2 so you can set exact View &amp; Edit access.</div>
         </div>
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
           <button type="button" onclick="toggleAllMultiDepts(true)" style="padding:0.38rem 0.85rem; font-size:0.78rem; font-weight:700; background:#f59e0b; color:#111827; border:none; border-radius:7px; cursor:pointer;">Select All Departments</button>
@@ -481,7 +487,7 @@
               data-username="{{ strtolower($user['username'] ?? '') }}" 
               data-phone="{{ strtolower($user['phone'] ?? '') }}" 
               data-email="{{ strtolower($user['email'] ?? '') }}" 
-              data-role="{{ strtolower($user['role'] ?? '') }}{{ ($user['role'] ?? '') === 'SUB_ADMIN' ? ' multi management' : '' }}" 
+              data-role="{{ strtolower($user['role'] ?? '') }}{{ ($user['role'] ?? '') === 'MULTI_USER' ? ' multi user multi management' : '' }}" 
               data-branch="{{ strtolower($user['branch'] ?? '') }}">
             <td>{{ $loop->iteration }}</td>
             <td style="font-weight:600;">
@@ -493,7 +499,11 @@
                 @if($user['email'])<div style="font-size:0.75rem;">{{ $user['email'] }}</div>@endif
             </td>
             <td>
-              <span class="badge badge-info">{{ $user['role'] === 'SUB_ADMIN' ? 'MULTI MANAGEMENT' : str_replace('_', ' ', $user['role']) }}</span>
+              @if($user['role'] === 'MULTI_USER')
+                <span class="badge" style="background:#ede9fe; color:#6d28d9; border:1px solid #c4b5fd;">MULTI USER</span>
+              @else
+                <span class="badge badge-info">{{ str_replace('_', ' ', $user['role']) }}</span>
+              @endif
               @if($user['role'] === 'CASHIER')
                 @if(!empty($user['branch']))
                   <div style="display:inline-flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--text-muted); margin-top:3px;">
@@ -513,7 +523,7 @@
                 <div style="font-size:0.72rem; color:{{ $vcCount > 0 ? '#10b981' : 'var(--text-muted)' }}; margin-top:2px; font-weight:600;">
                   👁️ {{ $vcCount }} visible cashier{{ $vcCount === 1 ? '' : 's' }}
                 </div>
-              @elseif(in_array($user['role'], ['SUB_ADMIN', 'STOCK_MANAGER', 'VAULT_HUB']))
+              @elseif(in_array($user['role'], ['SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER', 'VAULT_HUB']))
                 @php
                   $uPerms = $user['permissions'] ?? [];
                   if (is_string($uPerms)) $uPerms = json_decode($uPerms, true) ?? [];
@@ -547,6 +557,19 @@
                   </div>
                 @endif
                 @if($user['role'] === 'SUB_ADMIN')
+                  @if(!empty($uDeptIds))
+                    @php
+                      $deptNames = $pageData['departments']->whereIn('id', $uDeptIds)->pluck('name')->toArray();
+                    @endphp
+                    <div style="font-size:0.72rem; color:#059669; margin-top:2px; font-weight:600;" title="{{ implode(', ', $deptNames) }}">
+                      🏢 {{ count($deptNames) }} Dept{{ count($deptNames) > 1 ? 's' : '' }}: {{ implode(', ', array_slice($deptNames, 0, 2)) }}{{ count($deptNames) > 2 ? '...' : '' }}
+                    </div>
+                  @else
+                    <div style="font-size:0.72rem; color:#64748b; margin-top:2px; font-weight:500;">
+                      🏢 All Depts
+                    </div>
+                  @endif
+                @elseif($user['role'] === 'MULTI_USER')
                   @php
                     $normUP = array_map(fn($p) => is_string($p) ? strtolower(trim($p)) : $p, $uPerms);
                     $assignedPanels = [];
@@ -572,7 +595,7 @@
                     }
                   @endphp
                   @if(!empty($assignedPanels))
-                    <div style="font-size:0.72rem; color:#b45309; margin-top:2px; font-weight:700;" title="{{ implode(', ', $assignedPanels) }}">
+                    <div style="font-size:0.72rem; color:#6d28d9; margin-top:2px; font-weight:700;" title="{{ implode(', ', $assignedPanels) }}">
                       📂 {{ implode(', ', $assignedPanels) }}
                     </div>
                   @endif
@@ -759,7 +782,7 @@ function toggleGroupPerms(groupSlug, check) {
 
 function syncMultiDeptUI() {
   const role = document.getElementById('u-role')?.value || '';
-  const isMulti = (role === 'SUB_ADMIN');
+  const isMulti = (role === 'MULTI_USER');
   const emptyHint = document.getElementById('multi-dept-empty-hint');
   const attPermContainer = document.getElementById('attendance-permissions-container');
   let selectedCount = 0;
@@ -781,7 +804,7 @@ function syncMultiDeptUI() {
 
   if (attPermContainer) {
     const attDeptChecked = Boolean(document.getElementById('dept-cb-perm-group-attendance-hr-panel')?.checked);
-    if (role === 'ATTENDANCE' || (isMulti && attDeptChecked)) {
+    if (role === 'ATTENDANCE' || role === 'SUB_ADMIN' || (isMulti && attDeptChecked)) {
       attPermContainer.style.display = 'block';
     } else {
       attPermContainer.style.display = 'none';
@@ -1011,15 +1034,17 @@ function toggleRoleFields(role) {
   }
 
   if (multiDeptContainer) {
-    multiDeptContainer.style.display = (role === 'SUB_ADMIN') ? 'block' : 'none';
+    multiDeptContainer.style.display = (role === 'MULTI_USER') ? 'block' : 'none';
   }
   
-  if (role === 'SUB_ADMIN' || role === 'STOCK_MANAGER' || role === 'VAULT_HUB') {
+  if (role === 'SUB_ADMIN' || role === 'MULTI_USER' || role === 'STOCK_MANAGER' || role === 'VAULT_HUB') {
     permContainer.style.display = 'block';
     if (permHeading) {
-      permHeading.innerText = role === 'SUB_ADMIN'
+      permHeading.innerText = role === 'MULTI_USER'
         ? 'Step 2: Selected Department Pages (View / Edit)'
-        : (role === 'STOCK_MANAGER' ? 'Stock Manager Page Permissions (View / Edit)' : 'Company Vault Page Permissions (View / Edit)');
+        : (role === 'SUB_ADMIN'
+            ? 'Page Permissions (Sub-Admin)'
+            : (role === 'STOCK_MANAGER' ? 'Stock Manager Page Permissions (View / Edit)' : 'Company Vault Page Permissions (View / Edit)'));
     }
 
     document.querySelectorAll('.perm-group-card').forEach(card => {
@@ -1027,9 +1052,12 @@ function toggleRoleFields(role) {
         card.style.display = (card.id === 'perm-group-stock-manager-panel') ? 'block' : 'none';
       } else if (role === 'VAULT_HUB') {
         card.style.display = (card.id === 'perm-group-company-vault-panel') ? 'block' : 'none';
-      } else {
+      } else if (role === 'MULTI_USER') {
         const deptCb = document.getElementById('dept-cb-' + card.id);
         card.style.display = (deptCb && deptCb.checked) ? 'block' : 'none';
+      } else {
+        // SUB_ADMIN keeps all permission cards directly visible (original behavior)
+        card.style.display = 'block';
       }
     });
 
@@ -1170,7 +1198,7 @@ function adminEditUser(user) {
     const shouldSelect = checkedCount > 0 || isAttWithDepts;
     const deptCb = document.getElementById('dept-cb-' + card.id);
     if (deptCb) {
-      deptCb.checked = (String(user.role || '').toUpperCase() === 'SUB_ADMIN') && shouldSelect;
+      deptCb.checked = (String(user.role || '').toUpperCase() === 'MULTI_USER') && shouldSelect;
     }
     const body = card.querySelector('.perm-group-body');
     const icon = card.querySelector('.drawer-toggle-icon');
@@ -1224,7 +1252,7 @@ function adminSaveUser() {
   }
   const perms = [];
   const selectedRole = document.getElementById('u-role').value;
-  if (selectedRole === 'SUB_ADMIN' || selectedRole === 'STOCK_MANAGER' || selectedRole === 'VAULT_HUB') {
+  if (selectedRole === 'SUB_ADMIN' || selectedRole === 'MULTI_USER' || selectedRole === 'STOCK_MANAGER' || selectedRole === 'VAULT_HUB') {
     document.querySelectorAll('.perm-view-cb:checked').forEach(cb => {
       const card = cb.closest('.perm-group-card');
       if (card && card.style.display === 'none') return;
@@ -1274,8 +1302,8 @@ function adminSaveUser() {
   if (!payload.name || !payload.username || !payload.role || !payload.phone) {
     Swal.fire('Required', 'Name, User ID, Phone and Role are required', 'warning'); return;
   }
-  if (payload.role === 'SUB_ADMIN' && perms.length === 0) {
-    Swal.fire('Select Department', 'Please select at least one department and page permission for a Multi Management user.', 'warning'); return;
+  if (payload.role === 'MULTI_USER' && perms.length === 0) {
+    Swal.fire('Select Department', 'Please select at least one department and page permission for a Multi User.', 'warning'); return;
   }
   if (payload.role === 'CASHIER' && !payload.branch.trim()) {
     Swal.fire('Required', 'Assigned Branch is required for Cashier role', 'warning'); return;

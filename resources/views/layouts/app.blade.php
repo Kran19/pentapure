@@ -70,7 +70,7 @@
         @php
           $sessUser = session('auth_user') ?? (auth()->user() ? auth()->user()->toArray() : null);
           $role = strtolower($sessUser['role'] ?? 'user');
-          if ($role === 'sub_admin') $role = 'admin';
+          if (in_array($role, ['sub_admin', 'multi_user'], true)) $role = 'admin';
           if (str_contains($role, 'stock_manager')) $role = 'stock_manager';
           if (str_contains($role, 'vault_hub')) $role = 'vault_hub';
           if (str_contains($role, 'cashier')) $role = 'cashier';
@@ -189,12 +189,14 @@
                   'stock_manager' => ['Stock Manager', 'STOCK MANAGER'],
                   'admin' => ['Admin', 'ADMIN'],
                   'sub_admin' => ['Sub Admin', 'SUB ADMIN'],
+                  'multi_user' => ['Multi User', 'MULTI USER'],
                 ];
                 $userName = $sessUser['name'] ?? ($segments[$role][0] ?? 'User');
                 $rawRole = $sessUser['role'] ?? ($segments[$role][1] ?? strtoupper($role));
                 $userRole = match(strtoupper(trim($rawRole))) {
                     'ADMIN' => 'ADMIN',
                     'SUB_ADMIN', 'SUBADMIN' => 'SUB ADMIN',
+                    'MULTI_USER', 'MULTIUSER' => 'MULTI USER',
                     'STOCK_MANAGER', 'STOCK MANAGEMENT' => 'STOCK MANAGER',
                     'CASHIER', 'FINANCE' => 'CASHIER',
                     'SALES' => 'SALES',

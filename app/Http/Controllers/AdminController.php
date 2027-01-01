@@ -183,7 +183,7 @@ class AdminController extends Controller
         $rules = [
             'name'     => 'required|string|max:100',
             'username' => 'required|string|max:50|unique:users,username,' . ($request->user_id ?? 'NULL') . ',id',
-            'role'     => 'required|in:ADMIN,SUB_ADMIN,STOCK_MANAGER,CASHIER,SALES,DISPATCH,ATTENDANCE,VAULT_HUB', // RAW, SEMI, FINISHED disabled
+            'role'     => 'required|in:ADMIN,SUB_ADMIN,MULTI_USER,STOCK_MANAGER,CASHIER,SALES,DISPATCH,ATTENDANCE,VAULT_HUB', // RAW, SEMI, FINISHED disabled
             'branch'   => 'required_if:role,CASHIER|nullable|string|max:100',
             'phone'    => 'nullable|string|max:20',
             'email'    => 'nullable|email',
@@ -214,7 +214,7 @@ class AdminController extends Controller
             return $s !== '' ? $s : null;
         }, $permissions), fn ($v) => $v !== null)));
 
-        if (!in_array($request->role, ['SUB_ADMIN', 'STOCK_MANAGER', 'ATTENDANCE', 'VAULT_HUB'])) {
+        if (!in_array($request->role, ['SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER', 'ATTENDANCE', 'VAULT_HUB'])) {
             $permissions = [];
         }
 
@@ -806,7 +806,7 @@ class AdminController extends Controller
         if ($canEdit) {
             return true;
         }
-        if (in_array($userRole, ['SUB_ADMIN', 'STOCK_MANAGER'], true)) {
+        if (in_array($userRole, ['SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER'], true)) {
             return false;
         }
         return true;
@@ -1678,7 +1678,7 @@ class AdminController extends Controller
     public function clearStock(Request $request)
     {
         $authUser = session('auth_user') ?? [];
-        if (!empty($authUser['role']) && !in_array($authUser['role'], ['ADMIN', 'SUB_ADMIN'])) {
+        if (!empty($authUser['role']) && !in_array($authUser['role'], ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json(['success' => false, 'message' => 'Unauthorized. Only Admin can clear stock data.'], 403);
             }

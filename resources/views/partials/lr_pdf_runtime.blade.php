@@ -75,6 +75,7 @@
       || window.location.pathname.includes('/dispatch-activity')
       || currentSlug === 'admin'
       || currentSlug.startsWith('sub_admin')
+      || currentSlug.startsWith('multi_user')
       || currentSlug.startsWith('stock_manager');
     const endpoint = useDispatchSubpath
       ? (this.getBaseUrl() + '/' + currentSlug + '/dispatch/update-lr')
@@ -269,7 +270,7 @@
     if (!check.valid) { event.target.value = ''; return this.toast(check.message, 'error'); }
     const doUpload = (dataUrl, isPdf) => {
       const currentSlug = this.getCurrentSlug('dispatch');
-      const useDispatchSubpath = window.location.pathname.includes('/dispatch/') || currentSlug === 'admin' || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('stock_manager');
+      const useDispatchSubpath = window.location.pathname.includes('/dispatch/') || currentSlug === 'admin' || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('multi_user') || currentSlug.startsWith('stock_manager');
       const endpoint = useDispatchSubpath ? (this.getBaseUrl() + '/' + currentSlug + '/dispatch/update-lr') : (this.getBaseUrl() + '/' + currentSlug + '/update-lr');
       this.toast(isPdf ? 'Uploading PDF LR Copy...' : 'Uploading LR Copy...', 'info');
       fetch(endpoint, {

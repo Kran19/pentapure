@@ -1,4 +1,4 @@
-@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
+@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'multi_user') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
 
 @section('content')
 @if(session('success'))
@@ -157,7 +157,7 @@
         🏢 BRANCH: {{ strtoupper($currentBranch) }}
       </span>
     @endif
-    @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN']) && empty($isReadOnly))
+    @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) && empty($isReadOnly))
       <button type="button" class="btn btn-sm" onclick="confirmClearLedgerData()" style="width:auto; padding:0.5rem 1.1rem; background:#dc2626; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer;" title="Permanently clear all cashier ledger transactions, bills, and logs">
         🗑️ Clear All Ledger Data
       </button>

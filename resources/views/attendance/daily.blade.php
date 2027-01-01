@@ -39,7 +39,7 @@
 
       @php 
         $isSuperAdmin = in_array(strtoupper($authUser['role'] ?? ''), ['ADMIN', 'SUPER_ADMIN']);
-        $canEditDaily = $isSuperAdmin || (($authUser['role'] ?? '') === 'SUB_ADMIN' && empty($isReadOnly));
+        $canEditDaily = $isSuperAdmin || (in_array($authUser['role'] ?? '', ['SUB_ADMIN', 'MULTI_USER'], true) && empty($isReadOnly));
         $isSubmitted = ($submission && $submission->status === 'SUBMITTED');
         $isLocked = ($isSubmitted && !$isSuperAdmin);
       @endphp
@@ -48,7 +48,7 @@
         @php
             $seg = (request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1)) ?? 'admin';
             $userRole = strtoupper(session('auth_user.role') ?? '');
-            $isAdminRole = in_array($userRole, ['ADMIN', 'SUB_ADMIN']) || str_starts_with((string)$seg, 'admin') || str_starts_with((string)$seg, 'sub_admin');
+            $isAdminRole = in_array($userRole, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) || str_starts_with((string)$seg, 'admin') || str_starts_with((string)$seg, 'sub_admin') || str_starts_with((string)$seg, 'multi_user');
             $pdfRoute = $isAdminRole ? ($seg . '.attendance.daily.pdf') : ($seg . '.daily.pdf');
             if (Route::has($pdfRoute)) {
                 $dailyPdfUrl = route($pdfRoute, ['date' => $date]);

@@ -19,7 +19,7 @@
 @php
   $seg = (request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1));
   $userRole = strtoupper(session('auth_user.role') ?? '');
-  $isAdmin = in_array($userRole, ['ADMIN', 'SUB_ADMIN']) || str_starts_with((string)$seg, 'admin') || str_starts_with((string)$seg, 'sub_admin');
+  $isAdmin = in_array($userRole, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) || str_starts_with((string)$seg, 'admin') || str_starts_with((string)$seg, 'sub_admin') || str_starts_with((string)$seg, 'multi_user');
   $roleSlug = $seg ?: ($isAdmin ? 'admin' : 'attendance');
   $prefix = $isAdmin ? 'admin' : 'attendance';
   $workersUrl = $isAdmin 

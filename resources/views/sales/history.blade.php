@@ -1,4 +1,4 @@
-@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
+@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'multi_user') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
 
 @section('content')
 <style>
@@ -330,7 +330,7 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
     @php $pdfUrl = route('history.pdf', ['user_slug' => request()->segment(1) ?: 'sales', 'panel' => 'sales']) . '?range=' . urlencode((string)$dateRange) . '&start=' . urlencode((string)$startDate) . '&end=' . urlencode((string)$endDate) . '&company_id=' . urlencode((string)$companyId) . '&status=' . urlencode((string)$statusFilter) . '&q=' . urlencode((string)$q) . '&due=' . urlencode((string)$dueFilter); @endphp
     <button id="export-pdf-btn" class="btn btn-sm btn-secondary" style="width:auto; padding:0.5rem 1rem;"
       onclick="app.exportHistoryPdf(this, '{{ $pdfUrl }}')">📄 Export PDF</button>
-    @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN']) && empty($isReadOnly))
+    @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) && empty($isReadOnly))
       <button type="button" class="btn btn-sm" onclick="confirmClearSalesHistory()" style="width:auto; padding:0.5rem 1rem; background:#dc2626; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer;" title="Permanently clear all sales orders and dispatch records">
         🗑️ Clear All Sales History
       </button>

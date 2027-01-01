@@ -874,7 +874,7 @@ class VaultHubController extends Controller
             ->paginate(25)
             ->withQueryString();
 
-        $users = User::whereIn('role', ['ADMIN', 'SUB_ADMIN', 'VAULT_HUB'])
+        $users = User::whereIn('role', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'VAULT_HUB'])
             ->orderBy('name')
             ->get(['id', 'name', 'role']);
 

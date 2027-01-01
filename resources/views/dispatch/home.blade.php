@@ -1,4 +1,4 @@
-@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
+@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'multi_user') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
 
 @section('content')
 @php
@@ -61,7 +61,7 @@
   // Do NOT show rate to DISPATCH user (or when accessing the dispatch portal)
   $isDispatchRoute = str_contains(strtolower(request()->path()), 'dispatch');
   $isDispatchUser = in_array($authUserRole, ['DISPATCH', 'DISPATCH_USER', 'DISPATCHER', 'DISPATCH_MANAGER']);
-  $showRate = in_array($authUserRole, ['ADMIN', 'SUB_ADMIN']) && !$isDispatchRoute && !$isDispatchUser;
+  $showRate = in_array($authUserRole, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) && !$isDispatchRoute && !$isDispatchUser;
 @endphp
 
 <style>

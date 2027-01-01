@@ -1,4 +1,4 @@
-@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
+@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'multi_user') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
 
 @section('content')
 @php
@@ -177,7 +177,7 @@
 @endphp
 
 @php
-  $userSlug = in_array(request()->segment(1), ['admin', 'sub_admin', 'dispatch', 'sales', 'stock_manager'])
+  $userSlug = in_array(request()->segment(1), ['admin', 'sub_admin', 'multi_user', 'dispatch', 'sales', 'stock_manager']) || str_starts_with((string) request()->segment(1), 'sub_admin') || str_starts_with((string) request()->segment(1), 'multi_user')
     ? request()->segment(1)
     : (session('auth_user')['login_slug'] ?? strtolower(session('auth_user')['role'] ?? 'dispatch'));
   $pdfUrl = route('history.pdf', ['user_slug' => $userSlug, 'panel' => 'dispatch']) . '?range=' . $dateRange . '&start=' . $startDate . '&end=' . $endDate . '&company_id=' . $companyId . '&status=' . $statusFilter . '&q=' . $q;
@@ -186,7 +186,7 @@
   // Do NOT show rate to DISPATCH user (or when accessing the dispatch portal)
   $isDispatchRoute = str_contains(strtolower(request()->path()), 'dispatch');
   $isDispatchUser = in_array($authUserRole, ['DISPATCH', 'DISPATCH_USER', 'DISPATCHER', 'DISPATCH_MANAGER']);
-  $showRate = in_array($authUserRole, ['ADMIN', 'SUB_ADMIN']) && !$isDispatchRoute && !$isDispatchUser;
+  $showRate = in_array($authUserRole, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) && !$isDispatchRoute && !$isDispatchUser;
 @endphp
 <style>
 .status-tabs-wrapper {

@@ -38,7 +38,7 @@ class AttendanceController extends Controller
             return array_values(array_filter(array_map('intval', $perms)));
         }
 
-        if (($user['role'] ?? '') === 'SUB_ADMIN') {
+        if (in_array($user['role'] ?? '', ['SUB_ADMIN', 'MULTI_USER'], true)) {
             $deptIds = [];
             foreach ($perms as $p) {
                 if (is_numeric($p) && (int)$p > 0) {
@@ -65,7 +65,7 @@ class AttendanceController extends Controller
             return true;
         }
 
-        if ($role === 'SUB_ADMIN' || $role === 'ATTENDANCE') {
+        if (in_array($role, ['SUB_ADMIN', 'MULTI_USER', 'ATTENDANCE'], true)) {
             $perms = $user['permissions'] ?? [];
             if (is_string($perms)) {
                 $perms = json_decode($perms, true) ?? [];
@@ -359,7 +359,7 @@ class AttendanceController extends Controller
     public function destroyAttendanceDate(Request $request)
     {
         $user = $this->authUser();
-        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'ATTENDANCE'])) {
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'ATTENDANCE'])) {
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
             }
@@ -1818,7 +1818,7 @@ class AttendanceController extends Controller
     private function getLayout(Request $request)
     {
         $role = session('auth_user')['role'] ?? '';
-        if (in_array($role, ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || str_contains($request->path(), 'admin') || str_contains($request->path(), 'sub_admin')) {
+        if (in_array($role, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || str_contains($request->path(), 'admin') || str_contains($request->path(), 'sub_admin') || str_contains($request->path(), 'multi_user')) {
             return 'layouts.admin';
         }
         return 'layouts.attendance';

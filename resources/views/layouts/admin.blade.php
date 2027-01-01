@@ -81,7 +81,8 @@
           $rawRole = $headerUser['role'] ?? ($role ?? 'ADMIN');
           $roleLabel = match(strtoupper(trim($rawRole))) {
               'ADMIN' => 'ADMIN',
-              'SUB_ADMIN', 'SUBADMIN' => 'MULTI MANAGEMENT',
+              'SUB_ADMIN', 'SUBADMIN' => 'SUB ADMIN',
+              'MULTI_USER', 'MULTIUSER' => 'MULTI USER',
               'STOCK_MANAGER', 'STOCK MANAGEMENT' => 'STOCK MANAGER',
               'CASHIER', 'FINANCE' => 'CASHIER',
               'SALES' => 'SALES',
@@ -278,7 +279,7 @@
             </a>
             @endif
 
-          @elseif($role === 'SUB_ADMIN')
+          @elseif(in_array($role, ['SUB_ADMIN', 'MULTI_USER']))
             @php
               $hasAdminPanel = $can('admin_dashboard') || $can('admin_users') || $can('admin_products') || 
                                $can('admin_stock') || $can('admin_po') || $can('admin_logs') || 

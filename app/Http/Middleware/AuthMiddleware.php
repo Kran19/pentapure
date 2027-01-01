@@ -37,15 +37,15 @@ class AuthMiddleware
 
         $userRoleUpper = strtoupper($user['role'] ?? '');
         if (!empty($roles) && !in_array($userRoleUpper, array_map('strtoupper', $roles))) {
-            if (in_array($userRoleUpper, ['SUB_ADMIN', 'STOCK_MANAGER'])) {
+            if (in_array($userRoleUpper, ['SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER'])) {
                 // Allowed into middleware check for granular module evaluation below
             } else {
                 abort(403, 'Unauthorized. You do not have access to this section.');
             }
         }
 
-        // Granular permission check for SUB_ADMIN, STOCK_MANAGER, and VAULT_HUB
-        if (in_array($userRoleUpper, ['SUB_ADMIN', 'STOCK_MANAGER', 'VAULT_HUB'])) {
+        // Granular permission check for SUB_ADMIN, MULTI_USER, STOCK_MANAGER, and VAULT_HUB
+        if (in_array($userRoleUpper, ['SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER', 'VAULT_HUB'])) {
             $pathLower = strtolower($request->path());
             $isExport = str_ends_with($pathLower, '/pdf')
                 || str_ends_with($pathLower, '/csv')
@@ -213,7 +213,7 @@ class AuthMiddleware
                     // Legacy / default VAULT_HUB accounts without custom restrictions retain full 6-page access
                     $hasView = true;
                     $hasEdit = true;
-                } elseif ($user['role'] === 'SUB_ADMIN' && !$hasConfiguredPerms && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home'])) {
+                } elseif (in_array($user['role'], ['SUB_ADMIN', 'MULTI_USER'], true) && !$hasConfiguredPerms && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home'])) {
                     $hasView = true;
                     $hasEdit = false;
                 }
@@ -286,12 +286,13 @@ class AuthMiddleware
             }
         }
 
-        // Check if $seg1 is a role or user slug prefix (e.g. admin, sub_admin, sub_admin2, cashier, vault_hub, etc.)
-        $isRoleSlug = preg_match('/^(admin|sub_admin|subadmin|stock_manager|stockmanager|cashier|sales|dispatch|attendance|vault_hub|vaulthub|raw|semi|finished)\d*$/i', $seg1);
+        // Check if $seg1 is a role or user slug prefix (e.g. admin, sub_admin, multi_user, cashier, vault_hub, etc.)
+        $isRoleSlug = preg_match('/^(admin|sub_admin|subadmin|multi_user|multiuser|stock_manager|stockmanager|cashier|sales|dispatch|attendance|vault_hub|vaulthub|raw|semi|finished)\d*$/i', $seg1);
 
         if ($isRoleSlug) {
             $prefix = preg_replace('/\d+$/', '', $seg1);
             if ($prefix === 'subadmin') $prefix = 'sub_admin';
+            if ($prefix === 'multiuser') $prefix = 'multi_user';
             if ($prefix === 'stockmanager') $prefix = 'stock_manager';
             if ($prefix === 'vaulthub') $prefix = 'vault_hub';
             $section = $seg2;
@@ -450,9 +451,9 @@ class AuthMiddleware
             return 'vault_hub_home';
         }
 
-        // 6. Admin Panel routes (or under admin / sub_admin prefix)
+        // 6. Admin Panel routes (or under admin / sub_admin / multi_user prefix)
         if (in_array($section, ['home', 'dashboard', ''])) {
-            if ($prefix === 'sub_admin' && in_array($section, ['home', ''])) {
+            if (in_array($prefix, ['sub_admin', 'multi_user'], true) && in_array($section, ['home', ''])) {
                 return 'stock_manager_home';
             }
             return 'admin_dashboard';
@@ -486,7 +487,7 @@ class AuthMiddleware
     protected function getFirstPermittedUrl(array $user, array $normalizedPerms, ?Request $request = null): ?string
     {
         $slug = $user['login_slug'] ?? ($request?->segment(1) ?: strtolower($user['role'] ?? 'sub_admin'));
-        $isSubAdmin = ($user['role'] === 'SUB_ADMIN');
+        $isSubAdmin = in_array($user['role'] ?? '', ['SUB_ADMIN', 'MULTI_USER'], true);
         $vaultPrefix = $isSubAdmin ? '/' . $slug . '/vault-hub' : '/' . ($user['role'] === 'VAULT_HUB' ? $slug : 'vault_hub');
 
         $routeMap = [

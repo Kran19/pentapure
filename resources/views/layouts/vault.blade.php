@@ -34,6 +34,7 @@
     $userRoleDisplay = match ($userRoleRaw) {
         'ADMIN' => 'Admin',
         'SUB_ADMIN' => 'Sub-Admin',
+        'MULTI_USER' => 'Multi User',
         'VAULT_HUB' => 'Vault Manager',
         default => ucwords(strtolower(str_replace('_', ' ', $userRoleRaw))),
     };
@@ -45,7 +46,7 @@
     $base = $vaultBasePath ?? '/vault_hub';
     $active = $activeVaultPage ?? 'dashboard';
     $unreadCount = (int) ($vaultUnreadNotifCount ?? 0);
-    $isAdminOrSub = in_array($userRoleRaw, ['ADMIN', 'SUB_ADMIN'], true);
+    $isAdminOrSub = in_array($userRoleRaw, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'], true);
     $adminSlug = $vaultUser['login_slug'] ?? strtolower($userRoleRaw);
     $searchAction = in_array($active, ['certificates', 'insurance', 'other-documents'], true)
         ? url($base . '/' . $active)
@@ -58,7 +59,7 @@
     $normVaultPerms = is_array($rawVaultPerms)
         ? array_map(fn ($p) => is_string($p) ? strtolower(trim($p)) : $p, $rawVaultPerms)
         : [];
-    $hasGranularVaultPerms = in_array($userRoleRaw, ['SUB_ADMIN', 'VAULT_HUB'], true)
+    $hasGranularVaultPerms = in_array($userRoleRaw, ['SUB_ADMIN', 'MULTI_USER', 'VAULT_HUB'], true)
         && !empty($normVaultPerms)
         && !in_array('can_manage', $normVaultPerms, true);
     $canVaultPage = function (string $key) use ($userRoleRaw, $hasGranularVaultPerms, $normVaultPerms): bool {

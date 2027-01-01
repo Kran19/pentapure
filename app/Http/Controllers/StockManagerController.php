@@ -673,7 +673,7 @@ class StockManagerController extends Controller
     {
         $user = $this->authUser();
         $poQuery = PurchaseOrder::with(['user', 'product']);
-        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
             $poQuery->where('user_id', $user['id']);
         }
         $pos = $poQuery->orderByDesc('created_at')->paginate(15);
@@ -724,7 +724,7 @@ class StockManagerController extends Controller
 
         $user = $this->authUser();
         $poQuery = PurchaseOrder::where('id', $id);
-        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
             $poQuery->where('user_id', $user['id']);
         }
         $po = $poQuery->firstOrFail();
@@ -753,7 +753,7 @@ class StockManagerController extends Controller
         $user = $this->authUser();
         DB::transaction(function() use ($request, $user) {
             $query = PurchaseOrder::where('id', $request->po_id);
-            if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+            if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
                 $query->where('user_id', $user['id']);
             }
             $po = $query->firstOrFail();
@@ -782,7 +782,7 @@ class StockManagerController extends Controller
     {
         $user = $this->authUser();
         $poQuery = PurchaseOrder::where('id', $id);
-        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
             $poQuery->where('user_id', $user['id']);
         }
         $po = $poQuery->firstOrFail();

@@ -1,4 +1,4 @@
-@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
+@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'multi_user') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
 
 @section('content')
 @if(session('success'))
@@ -170,7 +170,7 @@
 @endphp
 
 @php
-  $userSlug = in_array(request()->segment(1), ['admin', 'sub_admin', 'dispatch', 'sales', 'stock_manager'])
+  $userSlug = in_array(request()->segment(1), ['admin', 'sub_admin', 'multi_user', 'dispatch', 'sales', 'stock_manager']) || str_starts_with((string) request()->segment(1), 'sub_admin') || str_starts_with((string) request()->segment(1), 'multi_user')
     ? request()->segment(1)
     : (session('auth_user')['login_slug'] ?? strtolower(session('auth_user')['role'] ?? 'dispatch'));
   $pdfUrl = route('history.pdf', ['user_slug' => $userSlug, 'panel' => 'dispatch']) . '?range=' . $dateRange . '&start=' . $startDate . '&end=' . $endDate . '&company_id=' . $companyId . '&status=' . ($statusFilter === 'ALL' ? '' : $statusFilter) . '&q=' . $q;
@@ -178,7 +178,7 @@
   $authUserRole = strtoupper(session('auth_user')['role'] ?? auth()->user()->role ?? '');
   $isDispatchRoute = str_contains(strtolower(request()->path()), 'dispatch');
   $isDispatchUser = in_array($authUserRole, ['DISPATCH', 'DISPATCH_USER', 'DISPATCHER', 'DISPATCH_MANAGER']);
-  $showRate = in_array($authUserRole, ['ADMIN', 'SUB_ADMIN']) && !$isDispatchRoute && !$isDispatchUser;
+  $showRate = in_array($authUserRole, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) && !$isDispatchRoute && !$isDispatchUser;
 @endphp
 <style>
 /* Dispatch Item Badges */
@@ -495,7 +495,7 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
     </button>
     <button id="export-pdf-btn" class="btn btn-sm btn-secondary" style="width:auto; padding:0.5rem 1rem;"
       onclick="app.exportHistoryPdf(this, '{{ $pdfUrl }}')">📄 Export PDF</button>
-    @if((session('auth_user')['role'] ?? '') === 'ADMIN' && !str_contains(request()->path(), 'sub_admin'))
+    @if((session('auth_user')['role'] ?? '') === 'ADMIN' && !str_contains(request()->path(), 'sub_admin') && !str_contains(request()->path(), 'multi_user'))
       <button type="button" class="btn btn-sm" onclick="confirmClearDispatchHistory()" style="width:auto; padding:0.5rem 1rem; background:#dc2626; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer;" title="Permanently clear all dispatch logs and sales orders">
         🗑️ Clear All Dispatch History
       </button>

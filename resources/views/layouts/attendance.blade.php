@@ -41,6 +41,7 @@
           $roleLabel = match(strtoupper(trim($rawRole))) {
               'ADMIN' => 'ADMIN',
               'SUB_ADMIN', 'SUBADMIN' => 'SUB ADMIN',
+              'MULTI_USER', 'MULTIUSER' => 'MULTI USER',
               'STOCK_MANAGER', 'STOCK MANAGEMENT' => 'STOCK MANAGER',
               'CASHIER', 'FINANCE' => 'CASHIER',
               'SALES' => 'SALES',

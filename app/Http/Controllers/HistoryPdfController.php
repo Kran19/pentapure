@@ -47,7 +47,7 @@ class HistoryPdfController extends Controller
         }
         abort_unless(in_array($panel, ['RAW', 'SEMI', 'FINISHED', 'SALES', 'DISPATCH', 'CASHIER', 'ATTENDANCE'], true), 404);
         $user = $this->authUser();
-        abort_unless(in_array(($user['role'] ?? null), ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || in_array($panel, ['RAW', 'SEMI', 'FINISHED', 'SALES', 'DISPATCH', 'CASHIER', 'ATTENDANCE'], true), 403);
+        abort_unless(in_array(($user['role'] ?? null), ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || in_array($panel, ['RAW', 'SEMI', 'FINISHED', 'SALES', 'DISPATCH', 'CASHIER', 'ATTENDANCE'], true), 403);
 
         if ($panel === 'CASHIER') {
             return app(\App\Http\Controllers\CashierController::class)->downloadPdf($request);

@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 // ── Root Redirect ──────────────────────────────────────────────────────────
 Route::get('/', fn () => redirect('/login'));
 Route::get('/sub_admin', fn () => redirect('/sub_admin/home'));
+Route::get('/multi_user', fn () => redirect('/multi_user/home'));
 Route::get('/admin', fn () => redirect('/admin/home'));
 Route::get('/stock_manager', fn () => redirect('/stock_manager/home'));
 Route::get('/dispatch', fn () => redirect('/dispatch/home'));
@@ -57,6 +58,7 @@ $defaultRoleSlugs = [
     'DISPATCH' => array_merge(['dispatch'], array_map(fn($i) => "dispatch{$i}", range(2, 50))),
     'ATTENDANCE' => array_merge(['attendance'], array_map(fn($i) => "attendance{$i}", range(2, 50))),
     'SUB_ADMIN' => array_merge(['sub_admin'], array_map(fn($i) => "sub_admin{$i}", range(2, 50))),
+    'MULTI_USER' => array_merge(['multi_user'], array_map(fn($i) => "multi_user{$i}", range(2, 50))),
     'STOCK_MANAGER' => array_merge(['stock_manager'], array_map(fn($i) => "stock_manager{$i}", range(2, 50))),
     'VAULT_HUB' => array_merge(['vault_hub'], array_map(fn($i) => "vault_hub{$i}", range(2, 50))),
 ];
@@ -80,7 +82,7 @@ Route::match(['get', 'post'], '/api/notifications/read-all', [\App\Http\Controll
 // ── Shared Routes (Under {user_slug} prefix) ──────────────────────────────
 
 // ─── Global Direct Fallback PDF Routes ─────────────────────────────
-Route::middleware('auth.role:ADMIN,SUB_ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER,VAULT_HUB')->group(function() {
+Route::middleware('auth.role:ADMIN,SUB_ADMIN,MULTI_USER,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER,VAULT_HUB')->group(function() {
     Route::get('/history/{panel}/pdf', [\App\Http\Controllers\HistoryPdfController::class, 'download']);
     Route::get('/dispatch/history/pdf', fn(\Illuminate\Http\Request $r) => app(\App\Http\Controllers\HistoryPdfController::class)->download($r, 'DISPATCH'));
     Route::get('/dispatch/report/pdf', fn(\Illuminate\Http\Request $r) => app(\App\Http\Controllers\HistoryPdfController::class)->download($r, 'DISPATCH'));
@@ -132,7 +134,7 @@ Route::middleware('auth.role:ADMIN,SUB_ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CA
     Route::match(['post', 'delete'], '/order/{id}', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
     Route::match(['post', 'delete'], '/order/{id}/delete', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
 });
-Route::prefix('{user_slug}')->middleware('auth.role:ADMIN,SUB_ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER,VAULT_HUB')->group(function() {
+Route::prefix('{user_slug}')->middleware('auth.role:ADMIN,SUB_ADMIN,MULTI_USER,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER,VAULT_HUB')->group(function() {
     Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout']);
     Route::get('/bill/{id}/view', [\App\Http\Controllers\CashierController::class, 'viewBill']);
     Route::get('/cashier/bill/{id}/view', [\App\Http\Controllers\CashierController::class, 'viewBill']);
@@ -202,7 +204,7 @@ foreach ($roleSlugs['RAW'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:RAW,SUB_ADMIN,STOCK_MANAGER')->controller(RawController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:RAW,SUB_ADMIN,MULTI_USER,STOCK_MANAGER')->controller(RawController::class)->group(function () use ($slug) {
 
     Route::get('/home',    'home')->name($slug.'.home');
     Route::get('/action',  'action')->name($slug.'.action');
@@ -221,7 +223,7 @@ foreach ($roleSlugs['SEMI'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:SEMI,SUB_ADMIN,STOCK_MANAGER')->controller(SemiController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:SEMI,SUB_ADMIN,MULTI_USER,STOCK_MANAGER')->controller(SemiController::class)->group(function () use ($slug) {
 
     Route::get('/home',    'home')->name($slug.'.home');
     Route::get('/action',  'action')->name($slug.'.action');
@@ -240,7 +242,7 @@ foreach ($roleSlugs['FINISHED'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:FINISHED,SUB_ADMIN,STOCK_MANAGER')->controller(FinishedController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:FINISHED,SUB_ADMIN,MULTI_USER,STOCK_MANAGER')->controller(FinishedController::class)->group(function () use ($slug) {
 
     Route::get('/home',    'home')->name($slug.'.home');
     Route::get('/action',  'action')->name($slug.'.action');
@@ -260,7 +262,7 @@ foreach ($roleSlugs['SALES'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:SALES,SUB_ADMIN,STOCK_MANAGER')->controller(SalesController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:SALES,SUB_ADMIN,MULTI_USER,STOCK_MANAGER')->controller(SalesController::class)->group(function () use ($slug) {
 
     Route::get('/home',          'home')->name($slug.'.home');
     Route::get('/action',        'action')->name($slug.'.action');
@@ -306,7 +308,7 @@ foreach ($roleSlugs['DISPATCH'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:DISPATCH,SUB_ADMIN,STOCK_MANAGER')->controller(DispatchController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:DISPATCH,SUB_ADMIN,MULTI_USER,STOCK_MANAGER')->controller(DispatchController::class)->group(function () use ($slug) {
 
     Route::get('/',         fn() => redirect("/{$slug}/home"));
     Route::get('/home',     'home')->name($slug.'.home');
@@ -346,7 +348,7 @@ foreach ($roleSlugs['CASHIER'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:ADMIN,CASHIER,SUB_ADMIN,STOCK_MANAGER')->controller(CashierController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:ADMIN,CASHIER,SUB_ADMIN,MULTI_USER,STOCK_MANAGER')->controller(CashierController::class)->group(function () use ($slug) {
 
     Route::get('/',                    fn() => redirect("/{$slug}/home"));
     Route::get('/home',                'home')->name($slug.'.home');
@@ -389,7 +391,7 @@ foreach ($roleSlugs['STOCK_MANAGER'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:STOCK_MANAGER,SUB_ADMIN,ADMIN')->controller(\App\Http\Controllers\StockManagerController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:STOCK_MANAGER,SUB_ADMIN,MULTI_USER,ADMIN')->controller(\App\Http\Controllers\StockManagerController::class)->group(function () use ($slug) {
         Route::get('/',            fn() => redirect("/{$slug}/home"));
         Route::get('/home',        'home')->name($slug.'.home');
         Route::get('/action',      'action')->name($slug.'.action');
@@ -448,21 +450,25 @@ foreach ($roleSlugs['STOCK_MANAGER'] ?? [] as $slug) {
     });
 }
 
-// === ADMIN ROUTES ===
+// === ADMIN / SUB_ADMIN / MULTI_USER ROUTES ===
 $adminSlugs = array_merge(
     $roleSlugs['ADMIN'] ?? [],
-    $roleSlugs['SUB_ADMIN'] ?? []
+    $roleSlugs['SUB_ADMIN'] ?? [],
+    $roleSlugs['MULTI_USER'] ?? []
 );
 foreach ($adminSlugs as $slug) {
     Route::prefix($slug)->group(function () use ($slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:ADMIN,SUB_ADMIN')->controller(AdminController::class)->group(function () use ($slug, $roleSlugs) {
+    Route::prefix($slug)->middleware('auth.role:ADMIN,SUB_ADMIN,MULTI_USER')->controller(AdminController::class)->group(function () use ($slug, $roleSlugs) {
 
     Route::get('/',                   fn() => redirect("/{$slug}/home"));
     Route::get('/dashboard',          'dashboard')->name($slug.'.dashboard');
-    $isSubAdminSlug = in_array($slug, $roleSlugs['SUB_ADMIN'] ?? []) || str_starts_with($slug, 'sub_admin');
+    $isSubAdminSlug = in_array($slug, $roleSlugs['SUB_ADMIN'] ?? [])
+        || in_array($slug, $roleSlugs['MULTI_USER'] ?? [])
+        || str_starts_with($slug, 'sub_admin')
+        || str_starts_with($slug, 'multi_user');
     if ($isSubAdminSlug) {
         Route::get('/home',           [\App\Http\Controllers\StockManagerController::class, 'home'])->name($slug.'.home');
     } else {
@@ -743,10 +749,10 @@ foreach ($adminSlugs as $slug) {
 
     // Shared Bill View (Admin & Cashier)
     Route::get("/{$slug}/cashier/bill/{id}/view", [CashierController::class, 'viewBill'])
-        ->middleware('auth.role:ADMIN,CASHIER,SUB_ADMIN')
+        ->middleware('auth.role:ADMIN,CASHIER,SUB_ADMIN,MULTI_USER')
         ->name($slug.'.cashier.bill.view');
     Route::get("/{$slug}/bill/{id}/view", [CashierController::class, 'viewBill'])
-        ->middleware('auth.role:ADMIN,CASHIER,SUB_ADMIN')
+        ->middleware('auth.role:ADMIN,CASHIER,SUB_ADMIN,MULTI_USER')
         ->name($slug.'.bill.view');
 }
 
@@ -756,7 +762,7 @@ foreach ($roleSlugs['ATTENDANCE'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:ATTENDANCE,SUB_ADMIN,STOCK_MANAGER,ADMIN')->controller(AttendanceController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:ATTENDANCE,SUB_ADMIN,MULTI_USER,STOCK_MANAGER,ADMIN')->controller(AttendanceController::class)->group(function () use ($slug) {
 
     Route::get('/',                   fn() => redirect("/{$slug}/dashboard"));
     Route::get('/home',               'home')->name($slug.'.home');
@@ -811,7 +817,7 @@ foreach ($roleSlugs['VAULT_HUB'] ?? [] as $slug) {
         Route::match(['get', 'post'], '/logout', [\App\Http\Controllers\AuthController::class, 'logout'])->name($slug.'.logout');
     });
 
-    Route::prefix($slug)->middleware('auth.role:VAULT_HUB,SUB_ADMIN,ADMIN')->controller(VaultHubController::class)->group(function () use ($slug) {
+    Route::prefix($slug)->middleware('auth.role:VAULT_HUB,SUB_ADMIN,MULTI_USER,ADMIN')->controller(VaultHubController::class)->group(function () use ($slug) {
         Route::get('/',                           fn () => redirect("/{$slug}/home"));
         Route::get('/home',                       'home')->name($slug.'.home');
         Route::get('/dashboard',                  'home')->name($slug.'.dashboard');
@@ -844,7 +850,7 @@ foreach ($roleSlugs['VAULT_HUB'] ?? [] as $slug) {
 }
 
 // ── Global Catch-all Bill View Routes ──────────────────────────────────────
-Route::middleware('auth.role:ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,SUB_ADMIN,STOCK_MANAGER')->group(function() {
+Route::middleware('auth.role:ADMIN,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,SUB_ADMIN,MULTI_USER,STOCK_MANAGER')->group(function() {
     Route::get('/cashier/bill/{id}/view', [\App\Http\Controllers\CashierController::class, 'viewBill']);
     Route::get('/bill/{id}/view', [\App\Http\Controllers\CashierController::class, 'viewBill']);
     Route::get('/{user_slug}/bill/{id}/view', [\App\Http\Controllers\CashierController::class, 'viewBill']);

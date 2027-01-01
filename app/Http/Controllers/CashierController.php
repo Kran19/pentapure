@@ -101,8 +101,8 @@ class CashierController extends Controller
                   ->orWhereRaw('LOWER(site) = ?', [strtolower(trim($userBranch))])
                   ->orWhere('user_id', $user['id']);
             });
-        } elseif (in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
-            // Admin / Multi-Management users see all company cashier transactions
+        } elseif (in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
+            // Admin / Sub-Admin / Multi User see all company cashier transactions
         } else {
             $txQuery->where('user_id', $user['id']);
         }
@@ -206,7 +206,7 @@ class CashierController extends Controller
         }
         $visibleIds = array_map('intval', $visibleIds);
 
-        $isAllowed = in_array($user['role'], ['ADMIN', 'SUB_ADMIN']) || 
+        $isAllowed = in_array($user['role'], ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) || 
                      ((int)$tx->user_id === (int)$user['id']) || 
                      in_array((int)$tx->user_id, $visibleIds);
 
@@ -259,7 +259,7 @@ class CashierController extends Controller
         }
         $visibleIds = array_map('intval', $visibleIds);
 
-        $isAllowed = in_array($user['role'], ['ADMIN', 'SUB_ADMIN']) || 
+        $isAllowed = in_array($user['role'], ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) || 
                      ((int)$tx->user_id === (int)$user['id']) || 
                      in_array((int)$tx->user_id, $visibleIds);
 
@@ -308,7 +308,7 @@ class CashierController extends Controller
         }
         $visibleIds = array_map('intval', $visibleIds);
 
-        $isAllowed = in_array($user['role'], ['ADMIN', 'SUB_ADMIN']) || 
+        $isAllowed = in_array($user['role'], ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) || 
                      ((int)$tx->user_id === (int)$user['id']) || 
                      in_array((int)$tx->user_id, $visibleIds);
 
@@ -344,7 +344,7 @@ class CashierController extends Controller
         }
         $visibleIds = array_map('intval', $visibleIds);
 
-        $isAllowed = in_array($user['role'], ['ADMIN', 'SUB_ADMIN']) || 
+        $isAllowed = in_array($user['role'], ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) || 
                      ((int)$bill->transaction->user_id === (int)$user['id']) || 
                      in_array((int)$bill->transaction->user_id, $visibleIds);
 
@@ -412,7 +412,7 @@ class CashierController extends Controller
         $visibleIds = array_map('intval', $visibleIds);
 
         $role = $user['role'] ?? '';
-        $isAllowed = in_array($role, ['ADMIN', 'SUB_ADMIN', 'STOCK_MANAGER']) || 
+        $isAllowed = in_array($role, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || 
                      ($bill->transaction && (int)$bill->transaction->user_id === (int)$user['id']) || 
                      ($bill->transaction && in_array((int)$bill->transaction->user_id, $visibleIds));
 
@@ -510,7 +510,7 @@ class CashierController extends Controller
     public function autoRecoverBills()
     {
         $user = $this->authUser();
-        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'CASHIER'])) {
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'CASHIER'])) {
             return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
         }
 
@@ -662,7 +662,7 @@ class CashierController extends Controller
                   ->orWhereRaw('LOWER(site) = ?', [strtolower(trim($userBranch))])
                   ->orWhere('user_id', $user['id']);
             });
-        } elseif (in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+        } elseif (in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
             // Admin or Sub-Admin can view all cashier transactions
         } else {
             $txQuery->where('user_id', $user['id']);
@@ -690,8 +690,8 @@ class CashierController extends Controller
                   ->orWhereRaw('LOWER(site) = ?', [strtolower(trim($userBranch))])
                   ->orWhere('user_id', $user['id']);
             });
-        } elseif (in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
-            // Admin / Multi-Management users see all company cashier ledger data
+        } elseif (in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
+            // Admin / Sub-Admin / Multi User see all company cashier ledger data
         } else {
             $txQuery->where('user_id', $user['id']);
         }
@@ -714,7 +714,7 @@ class CashierController extends Controller
             'balance'  => (float)($txs->where('type', 'IN')->sum('amount') - $txs->where('type', 'OUT')->sum('amount')),
         ];
 
-        $isAdmin = in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN']);
+        $isAdmin = in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']);
         $visibleIds = $userModel ? ($userModel->visible_cashiers ?? []) : [];
         if (is_string($visibleIds)) {
             $visibleIds = json_decode($visibleIds, true) ?? [];
@@ -879,7 +879,7 @@ class CashierController extends Controller
 
         $user = $this->authUser();
         $cashierId = $request->cashier_id;
-        $isAdmin = in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN']);
+        $isAdmin = in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']);
         $userModel = User::find($user['id']);
         $visibleIds = $userModel ? ($userModel->visible_cashiers ?? []) : [];
         if (is_string($visibleIds)) $visibleIds = json_decode($visibleIds, true) ?? [];
@@ -1674,7 +1674,7 @@ class CashierController extends Controller
     public function clearLedger(Request $request)
     {
         $user = $this->authUser();
-        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'])) {
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json(['success' => false, 'message' => 'Unauthorized. Only Admin can clear cashier ledger data.'], 403);
             }

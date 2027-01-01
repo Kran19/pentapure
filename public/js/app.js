@@ -2740,7 +2740,7 @@ const app = {
     if (!imageData) return this.toast('No image data found', 'error');
     
     const currentSlug = this.getCurrentSlug('dispatch');
-    const endpoint = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin'))
+    const endpoint = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('multi_user'))
       ? `${this.getBaseUrl()}/${currentSlug}/dispatch/update-lr`
       : `${this.getBaseUrl()}/${currentSlug}/update-lr`;
 
@@ -2796,6 +2796,7 @@ const app = {
       const useDispatchSubpath = window.location.pathname.includes('/dispatch/')
         || currentSlug === 'admin'
         || currentSlug.startsWith('sub_admin')
+        || currentSlug.startsWith('multi_user')
         || currentSlug.startsWith('stock_manager');
       const endpoint = useDispatchSubpath
         ? `${this.getBaseUrl()}/${currentSlug}/dispatch/update-lr`
@@ -3048,6 +3049,7 @@ const app = {
       || window.location.pathname.includes('/dispatch-activity')
       || currentSlug === 'admin'
       || currentSlug.startsWith('sub_admin')
+      || currentSlug.startsWith('multi_user')
       || currentSlug.startsWith('stock_manager');
     const endpoint = useDispatchSubpath
       ? `${this.getBaseUrl()}/${currentSlug}/dispatch/update-lr`
@@ -3570,7 +3572,7 @@ const app = {
     }).then(result => {
       if (!result.isConfirmed) return;
       const currentSlug = this.getCurrentSlug('cashier');
-      const deleteUrl = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin'))
+      const deleteUrl = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('multi_user'))
         ? `${this.getBaseUrl()}/${currentSlug}/cashier/action/${id}`
         : `${this.getBaseUrl()}/${currentSlug}/action/${id}`;
 
@@ -3616,7 +3618,7 @@ const app = {
 
   getSalesPrefix() {
     const segments = window.location.pathname.split('/').filter(s => s && s !== 'penta-pure' && s !== 'public');
-    if (segments.length >= 2 && ['admin', 'sub_admin'].includes(segments[0])) {
+    if (segments.length >= 2 && (segments[0] === 'admin' || segments[0].startsWith('admin') || segments[0].startsWith('sub_admin') || segments[0].startsWith('multi_user'))) {
       return `${this.getBaseUrl()}/${segments[0]}/sales`;
     }
     if (segments.length >= 1 && segments[0] === 'sales') {
@@ -4335,7 +4337,7 @@ const app = {
 
     const token = window.csrfToken || document.querySelector('meta[name="csrf-token"]')?.content || '';
     const currentSlug = this.getCurrentSlug('dispatch');
-    const updateUrl = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin'))
+    const updateUrl = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('multi_user'))
       ? `${this.getBaseUrl()}/${currentSlug}/dispatch/update/${d.id}`
       : `${this.getBaseUrl()}/${currentSlug}/update/${d.id}`;
 
@@ -4494,7 +4496,7 @@ const app = {
     }).then(result => {
       if (result.isConfirmed) {
         const currentSlug = this.getCurrentSlug('dispatch');
-        const revertUrl = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin'))
+        const revertUrl = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('multi_user'))
           ? `${this.getBaseUrl()}/${currentSlug}/dispatch/revert/${id}`
           : `${this.getBaseUrl()}/${currentSlug}/revert/${id}`;
 
