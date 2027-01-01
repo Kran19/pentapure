@@ -283,9 +283,9 @@
                     <td>
                         <strong>{{ $orderItem->product ? $orderItem->product->formatName($orderItem->grade) : 'Unknown' }}</strong>
                     </td>
-                    <td class="text-right text-green">{{ $fmtPdfQty($orderedQtyVal) }} KG</td>
+                    <td class="text-right" style="color: #000000; font-weight: bold;">{{ $fmtPdfQty($orderedQtyVal) }} KG</td>
                     <td class="text-right">{{ $fmtPdfQty($prevDispatched) }} KG</td>
-                    <td class="text-right"><strong>{{ $fmtPdfQty($currDispVal) }} KG</strong></td>
+                    <td class="text-right text-green"><strong>{{ $fmtPdfQty($currDispVal) }} KG</strong></td>
                     <td class="text-right">
                         @if($orderItem->price > 0)
                             &#8377;{{ number_format($orderItem->price, 2) }}
@@ -308,9 +308,9 @@
             @endforeach
             <tr class="total-row">
                 <td colspan="2" style="text-align: right; padding-right: 8px;">TOTAL</td>
-                <td class="text-right text-green" style="text-align: right;">{{ $fmtPdfQty($totalOrderedQty) }}&nbsp;KG</td>
+                <td class="text-right" style="text-align: right; color: #000000; font-weight: bold;">{{ $fmtPdfQty($totalOrderedQty) }}&nbsp;KG</td>
                 <td class="text-right" style="text-align: right;">{{ $fmtPdfQty($totalPrevDispatchedQty) }}&nbsp;KG</td>
-                <td class="text-right" style="text-align: right;"><strong>{{ $fmtPdfQty($totalDispatchedQty) }}&nbsp;KG</strong></td>
+                <td class="text-right text-green" style="text-align: right;"><strong>{{ $fmtPdfQty($totalDispatchedQty) }}&nbsp;KG</strong></td>
                 <td class="text-right"></td>
                 <td class="text-right" style="text-align: right;">&#8377;{{ number_format($totalAmount, 2) }}</td>
                 <td class="text-right text-red" style="text-align: right;">{{ $fmtPdfQty($totalPendingQty) }}&nbsp;KG</td>

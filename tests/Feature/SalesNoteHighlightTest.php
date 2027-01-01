@@ -230,6 +230,11 @@ class SalesNoteHighlightTest extends TestCase
         $this->assertStringContainsString('color: #000000', $dispatchNoteHtml);
         $this->assertStringContainsString('color: #dc2626', $dispatchNoteHtml);
         $this->assertStringContainsString('font-weight: bold', $dispatchNoteHtml);
+        // Ordered Qty is black; Current Disp. Qty. is green (both item rows and TOTAL row)
+        $this->assertStringContainsString('<td class="text-right" style="color: #000000; font-weight: bold;">30 KG</td>', $dispatchNoteHtml);
+        $this->assertStringContainsString('<td class="text-right text-green"><strong>30 KG</strong></td>', $dispatchNoteHtml);
+        $this->assertStringContainsString('<td class="text-right" style="text-align: right; color: #000000; font-weight: bold;">30&nbsp;KG</td>', $dispatchNoteHtml);
+        $this->assertStringContainsString('<td class="text-right text-green" style="text-align: right;"><strong>30&nbsp;KG</strong></td>', $dispatchNoteHtml);
 
         // 11. Admin Dispatch Activity PDF (admin.dispatch_activity_pdf)
         $actPdfHtml = view('admin.dispatch_activity_pdf', [
