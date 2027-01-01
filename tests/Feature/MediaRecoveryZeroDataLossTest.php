@@ -152,11 +152,11 @@ class MediaRecoveryZeroDataLossTest extends TestCase
             'file_size'      => strlen($this->samplePngBytes()),
         ]);
 
-        // Ensure Cashier Overview renders warning banner + Restore Bill Backup button when bill is missing
+        // Ensure Cashier Overview keeps header Restore Bill Backup button without showing the missing-files alert banner
         $overviewResp = $this->withSession($adminSession)->get('/admin/cashier-overview');
         $overviewResp->assertStatus(200);
         $overviewResp->assertSee('Restore Bill Backup');
-        $overviewResp->assertSee('missing from server storage');
+        $overviewResp->assertDontSee('missing from server storage');
 
         // Build a ZIP mimicking Hostinger File Backup structure + one invalid fake PHP file that must be rejected
         $tmpZip = storage_path('framework/testing/test_bills_backup_' . uniqid() . '.zip');

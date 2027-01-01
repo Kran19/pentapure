@@ -231,35 +231,6 @@
         }
     @endphp
 
-    @php
-        $missingOverviewBillCount = 0;
-        foreach ($pageData['transactions'] as $txCheck) {
-            if ($txCheck->bills && $txCheck->bills->count() > 0) {
-                foreach ($txCheck->bills as $billCheck) {
-                    if (!$billCheck->hasAvailableFile()) {
-                        $missingOverviewBillCount++;
-                    }
-                }
-            }
-        }
-    @endphp
-
-    @if($missingOverviewBillCount > 0 && empty($isReadOnly))
-    <div class="card" style="padding:0.9rem 1.2rem; margin-bottom:1.25rem; background:#fffbeb; border:1px dashed #f59e0b; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
-        <div style="font-size:0.86rem; color:#92400e; font-weight:600;">
-            ⚠️ <strong>{{ $missingOverviewBillCount }}</strong> bill {{ $missingOverviewBillCount === 1 ? 'file is' : 'files are' }} missing from server storage. Click <strong>Recover Bills</strong> to restore from database/server backups, or upload a Hostinger backup ZIP via <strong>Restore Bill Backup</strong>.
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm" onclick="recoverOldBillsPrompt()" style="width:auto; padding:0.4rem 0.85rem; font-size:0.78rem; background:#2563eb; color:#ffffff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer;">
-                🔄 Recover Bills
-            </button>
-            <button type="button" class="btn btn-sm" onclick="document.getElementById('cashier-bulk-restore-bills-input').click()" style="width:auto; padding:0.4rem 0.85rem; font-size:0.78rem; background:#0284c7; color:#ffffff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer;">
-                📦 Restore Bill Backup
-            </button>
-        </div>
-    </div>
-    @endif
-
     <!-- Details Table -->
     <div class="card cashier-ledger-card" style="padding:1.2rem; margin-bottom:2rem; border:1.5px solid #000000;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
