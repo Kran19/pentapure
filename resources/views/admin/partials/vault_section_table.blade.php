@@ -41,6 +41,7 @@
             $isStopped = $doc->is_stopped;
             $isIns = $doc->is_insurance;
             $ver = max(1, (int) ($doc->current_version ?: 1));
+            $currentFileCount = $doc->current_file_count;
             $txDateStr = $doc->transaction_date?->format('d M Y') ?? $doc->created_at?->timezone('Asia/Kolkata')->format('d M Y');
             $isImg = $doc->file_mime && str_starts_with($doc->file_mime, 'image/');
             $days = $doc->days_remaining;
@@ -85,6 +86,11 @@
                       {{ $doc->title }}
                     </button>
                     <span class="cv-badge-ver">v{{ $ver }}</span>
+                    @if($currentFileCount > 1)
+                      <button type="button" class="vm-media-count-pill" onclick="cvOpenPreviewModal({{ $doc->id }})" title="Preview all {{ $currentFileCount }} attached files">
+                        {{ $currentFileCount }} files
+                      </button>
+                    @endif
                   </div>
                   @if(!empty($doc->document_number))
                     <div class="vm-doc-ref {{ $isExpired ? 'is-expired-sub' : '' }}">
@@ -197,24 +203,51 @@
                       $vDateSpan = $v->is_lifetime
                           ? 'Issued ' . ($v->issue_date?->format('d M Y') ?? '—')
                           : ($v->issue_date?->format('d M Y') ?? '—') . ' – ' . ($v->expiry_date?->format('d M Y') ?? '—');
+                      $vFiles = $v->resolvedFileEntries($vaultBasePath);
+                      $vFileCount = count($vFiles);
                     @endphp
                     <div class="vm-version-line">
                       <div class="vm-version-info">
                         <strong>v{{ $v->version_number }}</strong>
                         <span>&bull;</span>
-                        <span>{{ $v->file_original_name ?: $v->document_name }}</span>
+                        @if($vFileCount > 1)
+                          <span>{{ $vFileCount }} attached files</span>
+                        @else
+                          <span>{{ $v->file_original_name ?: $v->document_name }}</span>
+                        @endif
                         <span class="vm-ver-dates">({{ $vDateSpan }})</span>
                         <span class="cv-badge {{ $vBadgeCls }}">{{ $vStatusText }}</span>
                       </div>
                       <div class="vm-version-links">
-                        @if($v->file_path)
-                          <button type="button" class="vm-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }})">View</button>
-                          <a href="{{ url($vaultBasePath . '/version/' . $v->id . '/file?download=1') }}" class="vm-inline-link">Download</a>
+                        @if($vFileCount === 1)
+                          <button type="button" class="vm-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }}, {{ $vFiles[0]['id'] !== null ? $vFiles[0]['id'] : 'null' }})">View</button>
+                          <a href="{{ $vFiles[0]['download_url'] }}" class="vm-inline-link">Download</a>
+                        @elseif($vFileCount > 1)
+                          <button type="button" class="vm-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }})">Preview All ({{ $vFileCount }})</button>
                         @else
                           <span class="vm-ver-nofile">No file attached</span>
                         @endif
                       </div>
                     </div>
+                    @if($vFileCount > 1)
+                      <div class="vm-version-files-sublist">
+                        @foreach($vFiles as $vfIdx => $vf)
+                          <div class="vm-version-file-item">
+                            <div class="vm-version-file-left">
+                              <span class="vm-media-idx">{{ $vfIdx + 1 }}</span>
+                              <span class="vm-media-name" title="{{ $vf['original_name'] }}">{{ $vf['original_name'] }}</span>
+                              @if(!empty($vf['size_kb']))
+                                <span class="vm-ver-dates">({{ $vf['size_kb'] }} KB)</span>
+                              @endif
+                            </div>
+                            <div class="vm-version-links">
+                              <button type="button" class="vm-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }}, {{ $vf['id'] !== null ? $vf['id'] : 'null' }})">View</button>
+                              <a href="{{ $vf['download_url'] }}" class="vm-inline-link">Download</a>
+                            </div>
+                          </div>
+                        @endforeach
+                      </div>
+                    @endif
                   @empty
                     <div class="vm-version-line">
                       <span>v{{ $ver }} &bull; {{ $doc->title }}</span>

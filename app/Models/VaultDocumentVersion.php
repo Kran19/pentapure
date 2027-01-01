@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class VaultDocumentVersion extends Model
 {
@@ -53,6 +54,52 @@ class VaultDocumentVersion extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function files(): HasMany
+    {
+        return $this->hasMany(VaultDocumentFile::class, 'vault_document_version_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    /**
+     * Returns normalized attachment descriptors for this version, with seamless fallback
+     * for pre-migration versions that only have the primary file_path column populated.
+     *
+     * @return array<int, array{id:?int,original_name:string,mime:?string,size:?int,size_kb:?float,is_image:bool,preview_url:string,download_url:string}>
+     */
+    public function resolvedFileEntries(string $basePath): array
+    {
+        if ($this->relationLoaded('files') && $this->files->isNotEmpty()) {
+            return $this->files->map(function (VaultDocumentFile $f) use ($basePath) {
+                return [
+                    'id' => $f->id,
+                    'original_name' => $f->file_original_name ?: basename((string) $f->file_path),
+                    'mime' => $f->file_mime,
+                    'size' => $f->file_size,
+                    'size_kb' => $f->file_size ? round($f->file_size / 1024, 1) : null,
+                    'is_image' => $f->file_mime !== null && str_starts_with($f->file_mime, 'image/'),
+                    'preview_url' => url($basePath . '/file/' . $f->id . '?preview=1'),
+                    'download_url' => url($basePath . '/file/' . $f->id . '?download=1'),
+                ];
+            })->values()->all();
+        }
+
+        if (! empty($this->file_path)) {
+            return [[
+                'id' => null,
+                'original_name' => $this->file_original_name ?: $this->document_name ?: basename((string) $this->file_path),
+                'mime' => $this->file_mime,
+                'size' => $this->file_size,
+                'size_kb' => $this->file_size ? round($this->file_size / 1024, 1) : null,
+                'is_image' => $this->file_mime !== null && str_starts_with($this->file_mime, 'image/'),
+                'preview_url' => url($basePath . '/version/' . $this->id . '/file?preview=1'),
+                'download_url' => url($basePath . '/version/' . $this->id . '/file?download=1'),
+            ]];
+        }
+
+        return [];
     }
 
     public function getComputedStatusAttribute(): string

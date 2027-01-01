@@ -50,6 +50,70 @@
   cursor: not-allowed !important;
   pointer-events: auto !important;
 }
+.multi-dept-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0.78rem 0.9rem;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  user-select: none;
+}
+.multi-dept-card:hover {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+.multi-dept-card.is-selected {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
+}
+.multi-dept-card input[type="checkbox"] {
+  width: 18px !important;
+  height: 18px !important;
+  margin: 2px 0 0 0 !important;
+  accent-color: #d97706;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.multi-dept-meta {
+  flex: 1;
+  min-width: 0;
+}
+.multi-dept-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+.multi-dept-sub {
+  font-size: 0.74rem;
+  color: #64748b;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+.multi-dept-pill {
+  display: inline-block;
+  margin-top: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+}
+.multi-dept-card.is-selected .multi-dept-pill {
+  background: #dbeafe;
+  color: #1e40af;
+}
+@media (max-width: 768px) {
+  .user-form-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+}
 </style>
 <div style="padding:1.5rem;">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
@@ -67,7 +131,7 @@
   <!-- Add/Edit Form -->
   <div id="user-form-card" class="card white-orange-card" style="display:none; margin-bottom:1.5rem; padding:1.2rem;">
     <div class="card-title">Create New User</div>
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem;">
+    <div class="user-form-grid-2" style="display:grid; grid-template-columns:1fr 1fr; gap:1rem;">
       <div class="form-group">
         <label>Full Name <span class="required-star" style="color:#dc2626 !important; font-weight:700;">*</span></label>
         <input type="text" id="u-name" placeholder="User name">
@@ -87,8 +151,8 @@
         <label>Role <span class="required-star" style="color:#dc2626 !important; font-weight:700;">*</span></label>
         <select id="u-role" onchange="toggleRoleFields(this.value)">
           <option value="">-- Select Role --</option>
-          @foreach([/*'RAW','SEMI','FINISHED',*/'CASHIER','SALES','DISPATCH','ATTENDANCE','VAULT_HUB','ADMIN','SUB_ADMIN','STOCK_MANAGER'] as $r)
-            <option value="{{ $r }}">{{ $r === 'VAULT_HUB' ? 'VAULT HUB' : ($r === 'STOCK_MANAGER' ? 'STOCK MANAGER' : ($r === 'SUB_ADMIN' ? 'SUB ADMIN' : $r)) }}</option>
+          @foreach([/*'RAW','SEMI','FINISHED',*/'SUB_ADMIN','CASHIER','SALES','DISPATCH','ATTENDANCE','VAULT_HUB','STOCK_MANAGER','ADMIN'] as $r)
+            <option value="{{ $r }}">{{ $r === 'SUB_ADMIN' ? 'MULTI MANAGEMENT (SUB ADMIN)' : ($r === 'VAULT_HUB' ? 'VAULT HUB' : ($r === 'STOCK_MANAGER' ? 'STOCK MANAGER' : $r)) }}</option>
           @endforeach
         </select>
       </div>
@@ -159,67 +223,135 @@
       @php
     $permissionGroups = [
         'Admin Panel' => [
-            ['key' => 'admin_dashboard', 'name' => 'Admin Dashboard', 'url' => '/admin/dashboard'],
-            ['key' => 'admin_users', 'name' => 'Users & Hierarchy', 'url' => '/admin/users'],
-            ['key' => 'admin_products', 'name' => 'Products Master', 'url' => '/admin/products'],
-            ['key' => 'admin_stock', 'name' => 'Live Stock', 'url' => '/admin/stock'],
-            ['key' => 'admin_po', 'name' => 'Purchase Requests', 'url' => '/admin/po'],
-            ['key' => 'admin_logs', 'name' => 'Activity Logs', 'url' => '/admin/logs'],
-            ['key' => 'admin_grades', 'name' => 'Grades Master', 'url' => '/admin/grades'],
-            ['key' => 'admin_locations', 'name' => 'Storage Location', 'url' => '/admin/locations'],
-            ['key' => 'admin_dispatch_activity', 'name' => 'Dispatch Overview', 'url' => '/admin/dispatch-activity'],
-            ['key' => 'admin_cashier_overview', 'name' => 'Cashier Overview', 'url' => '/admin/cashier-overview'],
-            ['key' => 'admin_notifications', 'name' => 'Notifications', 'url' => '/admin/notifications'],
-        ],
-        'Company Vault Panel' => [
-            ['key' => 'vault_hub_home', 'name' => 'Dashboard', 'url' => '/vault_hub/home'],
-            ['key' => 'vault_hub_certificates', 'name' => 'Certificates & Licenses', 'url' => '/vault_hub/certificates'],
-            ['key' => 'vault_hub_insurance', 'name' => 'Insurance', 'url' => '/vault_hub/insurance'],
-            ['key' => 'vault_hub_other_documents', 'name' => 'Other Documents', 'url' => '/vault_hub/other-documents'],
-            ['key' => 'vault_hub_notifications', 'name' => 'Notifications', 'url' => '/vault_hub/notifications'],
-            ['key' => 'vault_hub_activity_log', 'name' => 'Activity Log', 'url' => '/vault_hub/activity-log'],
-        ],
-        'Cashier Panel' => [
-            ['key' => 'cashier_action', 'name' => 'Cashier Action / Entry', 'url' => '/cashier2/action'],
-            ['key' => 'cashier_history', 'name' => 'Cashier History', 'url' => '/cashier2/history'],
-            ['key' => 'cashier_ledger', 'name' => 'Cashier Ledger', 'url' => '/cashier2/ledger'],
-        ],
-        'Sales Panel' => [
-            ['key' => 'sales_home', 'name' => 'Sales Dashboard', 'url' => '/sales/home'],
-            ['key' => 'sales_action', 'name' => 'Sales Action / Orders', 'url' => '/sales/action'],
-            ['key' => 'sales_history', 'name' => 'Sales History', 'url' => '/sales/history'],
-        ],
-        'Dispatch Panel' => [
-            ['key' => 'dispatch_home', 'name' => 'Dispatch Dashboard', 'url' => '/dispatch/home'],
-            ['key' => 'dispatch_action', 'name' => 'Dispatch Action / Entry', 'url' => '/dispatch/action'],
-            ['key' => 'dispatch_history', 'name' => 'Dispatch History', 'url' => '/dispatch/history'],
-            ['key' => 'dispatch_report', 'name' => 'Order Report', 'url' => '/dispatch/report'],
+            'icon' => '🏢',
+            'short' => 'Admin',
+            'desc' => 'Dashboard, Users, Stock, PO, Overview & Logs',
+            'modules' => [
+                ['key' => 'admin_dashboard', 'name' => 'Admin Dashboard', 'url' => '/admin/dashboard'],
+                ['key' => 'admin_users', 'name' => 'Users & Hierarchy', 'url' => '/admin/users'],
+                ['key' => 'admin_products', 'name' => 'Products Master', 'url' => '/admin/products'],
+                ['key' => 'admin_stock', 'name' => 'Live Stock', 'url' => '/admin/stock'],
+                ['key' => 'admin_po', 'name' => 'Purchase Requests', 'url' => '/admin/po'],
+                ['key' => 'admin_logs', 'name' => 'Activity Logs', 'url' => '/admin/logs'],
+                ['key' => 'admin_grades', 'name' => 'Grades Master', 'url' => '/admin/grades'],
+                ['key' => 'admin_locations', 'name' => 'Storage Location', 'url' => '/admin/locations'],
+                ['key' => 'admin_dispatch_activity', 'name' => 'Dispatch Overview', 'url' => '/admin/dispatch-activity'],
+                ['key' => 'admin_cashier_overview', 'name' => 'Cashier Overview', 'url' => '/admin/cashier-overview'],
+                ['key' => 'admin_categories', 'name' => 'Expense Categories', 'url' => '/admin/categories'],
+                ['key' => 'admin_notifications', 'name' => 'Notifications', 'url' => '/admin/notifications'],
+            ],
         ],
         'Stock Manager Panel' => [
-            ['key' => 'stock_manager_home', 'name' => 'Stock Manager Home', 'url' => '/stock_manager/home'],
-            ['key' => 'stock_manager_action', 'name' => 'Stock Action', 'url' => '/stock_manager/action'],
-            ['key' => 'stock_manager_stock', 'name' => 'Live Stock View', 'url' => '/stock_manager/stock'],
-            ['key' => 'stock_manager_po', 'name' => 'Purchase Orders', 'url' => '/stock_manager/po'],
-            ['key' => 'stock_manager_history', 'name' => 'Stock Manager History', 'url' => '/stock_manager/history'],
-            ['key' => 'stock_manager_products', 'name' => 'Products Master', 'url' => '/stock_manager/products'],
-            ['key' => 'stock_manager_grades', 'name' => 'Grades Master', 'url' => '/stock_manager/grades'],
-            ['key' => 'stock_manager_locations', 'name' => 'Storage Location', 'url' => '/stock_manager/locations'],
+            'icon' => '📦',
+            'short' => 'Stock Management',
+            'desc' => 'Home, Stock Action, Live Stock, PO, History & Masters',
+            'modules' => [
+                ['key' => 'stock_manager_home', 'name' => 'Stock Manager Home', 'url' => '/stock_manager/home'],
+                ['key' => 'stock_manager_action', 'name' => 'Stock Action', 'url' => '/stock_manager/action'],
+                ['key' => 'stock_manager_stock', 'name' => 'Live Stock View', 'url' => '/stock_manager/stock'],
+                ['key' => 'stock_manager_po', 'name' => 'Purchase Orders', 'url' => '/stock_manager/po'],
+                ['key' => 'stock_manager_history', 'name' => 'Stock Manager History', 'url' => '/stock_manager/history'],
+                ['key' => 'stock_manager_products', 'name' => 'Products Master', 'url' => '/stock_manager/products'],
+                ['key' => 'stock_manager_grades', 'name' => 'Grades Master', 'url' => '/stock_manager/grades'],
+                ['key' => 'stock_manager_locations', 'name' => 'Storage Location', 'url' => '/stock_manager/locations'],
+            ],
+        ],
+        'Sales Panel' => [
+            'icon' => '📈',
+            'short' => 'Sales',
+            'desc' => 'Sales Dashboard, Orders Entry & Sales History',
+            'modules' => [
+                ['key' => 'sales_home', 'name' => 'Sales Dashboard', 'url' => '/sales/home'],
+                ['key' => 'sales_action', 'name' => 'Sales Action / Orders', 'url' => '/sales/action'],
+                ['key' => 'sales_history', 'name' => 'Sales History', 'url' => '/sales/history'],
+            ],
+        ],
+        'Dispatch Panel' => [
+            'icon' => '🚚',
+            'short' => 'Dispatch',
+            'desc' => 'Dispatch Dashboard, Entry, History & Order Report',
+            'modules' => [
+                ['key' => 'dispatch_home', 'name' => 'Dispatch Dashboard', 'url' => '/dispatch/home'],
+                ['key' => 'dispatch_action', 'name' => 'Dispatch Action / Entry', 'url' => '/dispatch/action'],
+                ['key' => 'dispatch_history', 'name' => 'Dispatch History', 'url' => '/dispatch/history'],
+                ['key' => 'dispatch_report', 'name' => 'Order Report', 'url' => '/dispatch/report'],
+            ],
+        ],
+        'Cashier Panel' => [
+            'icon' => '💵',
+            'short' => 'Cashier',
+            'desc' => 'Cashier Entry, History, Account Ledger & Categories',
+            'modules' => [
+                ['key' => 'cashier_action', 'name' => 'Cashier Action / Entry', 'url' => '/cashier/action'],
+                ['key' => 'cashier_history', 'name' => 'Cashier History', 'url' => '/cashier/history'],
+                ['key' => 'cashier_ledger', 'name' => 'Cashier Ledger', 'url' => '/cashier/ledger'],
+                ['key' => 'cashier_categories', 'name' => 'Cashier Categories', 'url' => '/categories'],
+            ],
         ],
         'Attendance & HR Panel' => [
-            ['key' => 'attendance_dashboard', 'name' => 'Attendance Dashboard', 'url' => '/attendance/dashboard'],
-            ['key' => 'attendance_departments', 'name' => 'Departments Master', 'url' => '/attendance/departments'],
-            ['key' => 'attendance_workers', 'name' => 'Workers Master', 'url' => '/attendance/workers'],
-            ['key' => 'attendance_daily', 'name' => 'Daily Attendance Entry', 'url' => '/attendance/daily'],
-            ['key' => 'attendance_reports', 'name' => 'Reports & Payroll', 'url' => '/attendance/reports'],
+            'icon' => '👥',
+            'short' => 'Attendance & HR',
+            'desc' => 'Dashboard, Departments, Workers, Daily Entry & Payroll',
+            'modules' => [
+                ['key' => 'attendance_dashboard', 'name' => 'Attendance Dashboard', 'url' => '/attendance/dashboard'],
+                ['key' => 'attendance_departments', 'name' => 'Departments Master', 'url' => '/attendance/departments'],
+                ['key' => 'attendance_workers', 'name' => 'Workers Master', 'url' => '/attendance/workers'],
+                ['key' => 'attendance_daily', 'name' => 'Daily Attendance Entry', 'url' => '/attendance/daily'],
+                ['key' => 'attendance_reports', 'name' => 'Reports & Payroll', 'url' => '/attendance/reports'],
+            ],
+        ],
+        'Company Vault Panel' => [
+            'icon' => '🛡️',
+            'short' => 'Company Vault',
+            'desc' => 'Vault Management, Certificates, Insurance, Docs & Logs',
+            'modules' => [
+                ['key' => 'vault_hub_home', 'name' => 'Dashboard', 'url' => '/vault_hub/home'],
+                ['key' => 'vault_hub_certificates', 'name' => 'Certificates & Licenses', 'url' => '/vault_hub/certificates'],
+                ['key' => 'vault_hub_insurance', 'name' => 'Insurance', 'url' => '/vault_hub/insurance'],
+                ['key' => 'vault_hub_other_documents', 'name' => 'Other Documents', 'url' => '/vault_hub/other-documents'],
+                ['key' => 'vault_hub_notifications', 'name' => 'Notifications', 'url' => '/vault_hub/notifications'],
+                ['key' => 'vault_hub_activity_log', 'name' => 'Activity Log', 'url' => '/vault_hub/activity-log'],
+            ],
         ],
     ];
     @endphp
 
+    {{-- STEP 1: MULTI MANAGEMENT — MULTIPLE DEPARTMENT CHECKLIST --}}
+    <div id="multi-dept-checklist-container" style="display:none; margin-top:1rem; border:1.5px solid #f59e0b; padding:1.2rem; border-radius:12px; background:#fffdf7;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; margin-bottom:0.9rem; padding-bottom:0.75rem; border-bottom:1px solid #fde68a;">
+        <div>
+          <h4 style="margin:0; color:#0f172a; font-size:1.05rem; font-weight:800;">Step 1: Select Departments (Multi Management)</h4>
+          <div style="font-size:0.83rem; color:#475569; margin-top:2px;">Check one or more departments below. Selected department pages will open in Step 2 so you can set exact View &amp; Edit access.</div>
+        </div>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <button type="button" onclick="toggleAllMultiDepts(true)" style="padding:0.38rem 0.85rem; font-size:0.78rem; font-weight:700; background:#f59e0b; color:#111827; border:none; border-radius:7px; cursor:pointer;">Select All Departments</button>
+          <button type="button" onclick="toggleAllMultiDepts(false)" style="padding:0.38rem 0.85rem; font-size:0.78rem; font-weight:700; background:#64748b; color:#ffffff; border:none; border-radius:7px; cursor:pointer;">Clear All</button>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(235px, 1fr)); gap:0.75rem;">
+        @foreach($permissionGroups as $groupIndex => $groupData)
+          @php
+            $gSlug = 'perm-group-' . \Illuminate\Support\Str::slug($groupIndex);
+            $gMods = $groupData['modules'] ?? [];
+          @endphp
+          <label class="multi-dept-card" id="dept-card-{{ $gSlug }}" for="dept-cb-{{ $gSlug }}">
+            <input type="checkbox" class="multi-dept-cb" id="dept-cb-{{ $gSlug }}" data-group="{{ $gSlug }}" onchange="onDeptChecklistToggle(this)">
+            <div class="multi-dept-meta">
+              <div class="multi-dept-name">{{ $groupData['icon'] ?? '📂' }} {{ $groupData['short'] ?? $groupIndex }}</div>
+              <div class="multi-dept-sub">{{ $groupData['desc'] ?? (count($gMods) . ' pages') }}</div>
+              <span class="multi-dept-pill" id="dept-pill-{{ $gSlug }}">{{ count($gMods) }} pages</span>
+            </div>
+          </label>
+        @endforeach
+      </div>
+    </div>
+
     <div id="permissions-container" style="display:none; margin-top:1rem; border:1px solid #cbd5e1; padding:1.2rem; border-radius:10px; background:#f8fafc;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; padding-bottom:0.8rem; border-bottom:1px solid #cbd5e1;">
         <div>
-          <h4 style="margin:0; color:#1e293b; font-size:1.1rem; font-weight:700;">Page Permissions (Sub-Admin / Stock Manager / Vault Hub)</h4>
-          <div style="font-size:0.85rem; color:#64748b; margin-top:2px;">Configure View (Read) & Edit (Write) permissions for each page across assigned panels.</div>
+          <h4 id="permissions-heading" style="margin:0; color:#1e293b; font-size:1.1rem; font-weight:700;">Step 2: Selected Department Pages (View / Edit)</h4>
+          <div style="font-size:0.85rem; color:#64748b; margin-top:2px;">Configure exact View (Read-Only) &amp; Edit (Full Action) permissions for each page in the selected departments.</div>
         </div>
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
           <button type="button" onclick="toggleAllPerms('view', true)" style="padding:0.35rem 0.8rem; font-size:0.8rem; font-weight:600; background:#2563eb; color:#fff; border:none; border-radius:6px; cursor:pointer;">Select All View</button>
@@ -228,34 +360,40 @@
         </div>
       </div>
 
+      <div id="multi-dept-empty-hint" style="display:none; text-align:center; padding:1.5rem 1rem; color:#64748b; font-size:0.9rem; background:#ffffff; border:1px dashed #cbd5e1; border-radius:8px; margin-bottom:0.5rem;">
+        Select one or more departments in <strong>Step 1</strong> above to configure their page-level <strong>View</strong> and <strong>Edit</strong> permissions.
+      </div>
+
       @foreach($permissionGroups as $groupIndex => $groupData)
         @php
           $groupName = is_array($groupData) && isset($groupData['name']) ? $groupData['name'] : (is_string($groupIndex) ? $groupIndex : '');
           $modules = is_array($groupData) && isset($groupData['modules']) ? $groupData['modules'] : $groupData;
+          $groupIcon = is_array($groupData) ? ($groupData['icon'] ?? '📂') : '📂';
           $gSlug = 'perm-group-' . \Illuminate\Support\Str::slug($groupName);
         @endphp
-        <div class="perm-group-card" id="{{ $gSlug }}" style="margin-bottom:1.2rem; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; overflow:hidden;">
-          <div style="background:#f1f5f9; padding:0.6rem 1rem; font-weight:700; color:#334155; font-size:0.95rem; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; cursor:pointer;" onclick="togglePermDrawer('{{ $gSlug }}', event)">
-            <div style="display:flex; align-items:center; gap:10px;">
-              <span>{{ $groupName }}</span>
+        <div class="perm-group-card" id="{{ $gSlug }}" style="margin-bottom:1.1rem; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; overflow:hidden;">
+          <div style="background:#f1f5f9; padding:0.65rem 1rem; font-weight:700; color:#334155; font-size:0.95rem; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; cursor:pointer;" onclick="togglePermDrawer('{{ $gSlug }}', event)">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span>{{ $groupIcon }} {{ $groupName }}</span>
               <label style="display:flex; align-items:center; gap:6px; margin:0; font-size:0.8rem; font-weight:600; color:#475569; cursor:pointer;" onclick="event.stopPropagation();">
                 <input type="checkbox" class="group-select-all-cb" data-group="{{ $gSlug }}" onchange="toggleGroupPerms('{{ $gSlug }}', this.checked)" style="width:16px; height:16px; margin:0; cursor:pointer;">
-                <span>Select All</span>
+                <span>Full Access</span>
               </label>
+              <button type="button" onclick="event.stopPropagation(); setGroupMode('{{ $gSlug }}', 'view')" style="padding:2px 8px; font-size:0.73rem; font-weight:700; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:5px; cursor:pointer;">View Only</button>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
               <span class="drawer-status-badge" style="font-size:0.75rem; font-weight:600; color:#64748b; background:#e2e8f0; padding:2px 8px; border-radius:12px;">Closed</span>
               <span class="drawer-toggle-icon" style="transition:transform 0.3s ease; display:inline-block; font-size:1.1rem; color:#475569; line-height:1;">▼</span>
             </div>
           </div>
-          <div class="perm-group-body" style="display:none; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:0.6rem; padding:0.8rem;">
+          <div class="perm-group-body" style="display:none; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:0.6rem; padding:0.8rem;">
             @foreach($modules as $m)
-              <div style="display:flex; justify-content:space-between; align-items:center; padding:0.5rem 0.8rem; border:1px solid #f1f5f9; border-radius:6px; background:#ffffff;">
-                <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; padding:0.55rem 0.8rem; border:1px solid #f1f5f9; border-radius:6px; background:#ffffff; gap:8px;">
+                <div style="min-width:0;">
                   <div style="font-weight:600; font-size:0.85rem; color:#1e293b;">{{ $m['name'] }}</div>
-                  <div style="font-size:0.75rem; color:#94a3b8; font-family:monospace;">{{ $m['url'] }}</div>
+                  <div style="font-size:0.74rem; color:#94a3b8; font-family:monospace;">{{ $m['url'] }}</div>
                 </div>
-                <div style="display:flex; align-items:center; gap:0.6rem; flex-shrink:0;">
+                <div style="display:flex; align-items:center; gap:0.55rem; flex-shrink:0;">
                   <label style="display:flex; align-items:center; gap:4px; margin:0; font-size:0.8rem; cursor:pointer; background:#eff6ff; color:#1e40af; padding:3px 8px; border-radius:4px; border:1px solid #bfdbfe; font-weight:600;">
                     <input type="checkbox" class="perm-view-cb" data-group="{{ $gSlug }}" data-module="{{ $m['key'] }}" value="view_{{ $m['key'] }}" onchange="onPermViewToggle(this)" style="margin:0; width:14px; height:14px; cursor:pointer;">
                     View
@@ -343,7 +481,7 @@
               data-username="{{ strtolower($user['username'] ?? '') }}" 
               data-phone="{{ strtolower($user['phone'] ?? '') }}" 
               data-email="{{ strtolower($user['email'] ?? '') }}" 
-              data-role="{{ strtolower($user['role'] ?? '') }}" 
+              data-role="{{ strtolower($user['role'] ?? '') }}{{ ($user['role'] ?? '') === 'SUB_ADMIN' ? ' multi management' : '' }}" 
               data-branch="{{ strtolower($user['branch'] ?? '') }}">
             <td>{{ $loop->iteration }}</td>
             <td style="font-weight:600;">
@@ -355,7 +493,7 @@
                 @if($user['email'])<div style="font-size:0.75rem;">{{ $user['email'] }}</div>@endif
             </td>
             <td>
-              <span class="badge badge-info">{{ $user['role'] }}</span>
+              <span class="badge badge-info">{{ $user['role'] === 'SUB_ADMIN' ? 'MULTI MANAGEMENT' : str_replace('_', ' ', $user['role']) }}</span>
               @if($user['role'] === 'CASHIER')
                 @if(!empty($user['branch']))
                   <div style="display:inline-flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--text-muted); margin-top:3px;">
@@ -409,17 +547,48 @@
                   </div>
                 @endif
                 @if($user['role'] === 'SUB_ADMIN')
-                  @if(!empty($uDeptIds))
-                    @php
-                      $deptNames = $pageData['departments']->whereIn('id', $uDeptIds)->pluck('name')->toArray();
-                    @endphp
-                    <div style="font-size:0.72rem; color:#059669; margin-top:2px; font-weight:600;" title="{{ implode(', ', $deptNames) }}">
-                      🏢 {{ count($deptNames) }} Dept{{ count($deptNames) > 1 ? 's' : '' }}: {{ implode(', ', array_slice($deptNames, 0, 2)) }}{{ count($deptNames) > 2 ? '...' : '' }}
+                  @php
+                    $normUP = array_map(fn($p) => is_string($p) ? strtolower(trim($p)) : $p, $uPerms);
+                    $assignedPanels = [];
+                    $panelChecks = [
+                        'Admin' => 'admin_',
+                        'Stock' => 'stock_manager_',
+                        'Sales' => 'sales_',
+                        'Dispatch' => 'dispatch_',
+                        'Cashier' => 'cashier_',
+                        'Attendance' => 'attendance_',
+                        'Vault' => 'vault_hub_',
+                    ];
+                    foreach ($panelChecks as $pLabel => $pPrefix) {
+                        foreach ($normUP as $np) {
+                            if (is_string($np) && (str_contains($np, $pPrefix) || ($pLabel === 'Vault' && str_contains($np, 'company_vault')))) {
+                                $assignedPanels[] = $pLabel;
+                                break;
+                            }
+                        }
+                    }
+                    if (!empty($uDeptIds) && !in_array('Attendance', $assignedPanels, true)) {
+                        $assignedPanels[] = 'Attendance';
+                    }
+                  @endphp
+                  @if(!empty($assignedPanels))
+                    <div style="font-size:0.72rem; color:#b45309; margin-top:2px; font-weight:700;" title="{{ implode(', ', $assignedPanels) }}">
+                      📂 {{ implode(', ', $assignedPanels) }}
                     </div>
-                  @else
-                    <div style="font-size:0.72rem; color:#64748b; margin-top:2px; font-weight:500;">
-                      🏢 All Departments
-                    </div>
+                  @endif
+                  @if(in_array('Attendance', $assignedPanels, true))
+                    @if(!empty($uDeptIds))
+                      @php
+                        $deptNames = $pageData['departments']->whereIn('id', $uDeptIds)->pluck('name')->toArray();
+                      @endphp
+                      <div style="font-size:0.72rem; color:#059669; margin-top:2px; font-weight:600;" title="{{ implode(', ', $deptNames) }}">
+                        🏢 {{ count($deptNames) }} HR Dept{{ count($deptNames) > 1 ? 's' : '' }}: {{ implode(', ', array_slice($deptNames, 0, 2)) }}{{ count($deptNames) > 2 ? '...' : '' }}
+                      </div>
+                    @else
+                      <div style="font-size:0.72rem; color:#64748b; margin-top:2px; font-weight:500;">
+                        🏢 All HR Departments
+                      </div>
+                    @endif
                   @endif
                 @endif
               @elseif($user['role'] === 'ATTENDANCE')
@@ -547,6 +716,31 @@ function togglePermDrawer(groupSlug, event) {
   syncGroupSelectAll(groupSlug);
 }
 
+function setGroupMode(groupSlug, mode) {
+  const card = document.getElementById(groupSlug);
+  if (!card) return;
+  const viewCbs = card.querySelectorAll('.perm-view-cb');
+  const editCbs = card.querySelectorAll('.perm-edit-cb');
+  const body = card.querySelector('.perm-group-body');
+  const icon = card.querySelector('.drawer-toggle-icon');
+
+  if (mode === 'view') {
+    viewCbs.forEach(cb => cb.checked = true);
+    editCbs.forEach(cb => cb.checked = false);
+  } else if (mode === 'edit') {
+    viewCbs.forEach(cb => cb.checked = true);
+    editCbs.forEach(cb => cb.checked = true);
+  } else {
+    viewCbs.forEach(cb => cb.checked = false);
+    editCbs.forEach(cb => cb.checked = false);
+  }
+  if (mode !== 'clear' && body) {
+    body.style.display = 'grid';
+    if (icon) icon.style.transform = 'rotate(180deg)';
+  }
+  syncGroupSelectAll(groupSlug);
+}
+
 function toggleGroupPerms(groupSlug, check) {
   const card = document.getElementById(groupSlug);
   if (!card) return;
@@ -554,7 +748,86 @@ function toggleGroupPerms(groupSlug, check) {
   const editCbs = card.querySelectorAll('.perm-edit-cb');
   viewCbs.forEach(cb => cb.checked = check);
   editCbs.forEach(cb => cb.checked = check);
+  if (check) {
+    const body = card.querySelector('.perm-group-body');
+    const icon = card.querySelector('.drawer-toggle-icon');
+    if (body) body.style.display = 'grid';
+    if (icon) icon.style.transform = 'rotate(180deg)';
+  }
   syncGroupSelectAll(groupSlug);
+}
+
+function syncMultiDeptUI() {
+  const role = document.getElementById('u-role')?.value || '';
+  const isMulti = (role === 'SUB_ADMIN');
+  const emptyHint = document.getElementById('multi-dept-empty-hint');
+  const attPermContainer = document.getElementById('attendance-permissions-container');
+  let selectedCount = 0;
+
+  document.querySelectorAll('.multi-dept-cb').forEach(cb => {
+    const gSlug = cb.dataset.group;
+    const deptCard = document.getElementById('dept-card-' + gSlug);
+    const permCard = document.getElementById(gSlug);
+    if (deptCard) deptCard.classList.toggle('is-selected', cb.checked);
+    if (isMulti && permCard) {
+      permCard.style.display = cb.checked ? 'block' : 'none';
+    }
+    if (cb.checked) selectedCount++;
+  });
+
+  if (emptyHint) {
+    emptyHint.style.display = (isMulti && selectedCount === 0) ? 'block' : 'none';
+  }
+
+  if (attPermContainer) {
+    const attDeptChecked = Boolean(document.getElementById('dept-cb-perm-group-attendance-hr-panel')?.checked);
+    if (role === 'ATTENDANCE' || (isMulti && attDeptChecked)) {
+      attPermContainer.style.display = 'block';
+    } else {
+      attPermContainer.style.display = 'none';
+      if (isMulti && !attDeptChecked) {
+        document.querySelectorAll('.attendance-dept-cb').forEach(cb => cb.checked = false);
+      }
+    }
+  }
+}
+
+function onDeptChecklistToggle(cb) {
+  const gSlug = cb.dataset.group;
+  const permCard = document.getElementById(gSlug);
+  if (!permCard) return;
+
+  const body = permCard.querySelector('.perm-group-body');
+  const icon = permCard.querySelector('.drawer-toggle-icon');
+
+  if (cb.checked) {
+    permCard.style.display = 'block';
+    if (body) body.style.display = 'grid';
+    if (icon) icon.style.transform = 'rotate(180deg)';
+    // Default newly selected department to View-Only across all its pages so it works immediately
+    const existingChecked = permCard.querySelectorAll('.perm-view-cb:checked, .perm-edit-cb:checked').length;
+    if (existingChecked === 0) {
+      permCard.querySelectorAll('.perm-view-cb').forEach(v => v.checked = true);
+    }
+  } else {
+    permCard.style.display = 'none';
+    permCard.querySelectorAll('.perm-view-cb, .perm-edit-cb').forEach(x => x.checked = false);
+    if (body) body.style.display = 'none';
+    if (icon) icon.style.transform = 'rotate(0deg)';
+  }
+
+  syncGroupSelectAll(gSlug);
+  syncMultiDeptUI();
+}
+
+function toggleAllMultiDepts(check) {
+  document.querySelectorAll('.multi-dept-cb').forEach(cb => {
+    if (cb.checked !== check) {
+      cb.checked = check;
+      onDeptChecklistToggle(cb);
+    }
+  });
+  syncMultiDeptUI();
 }
 
 function syncGroupSelectAll(groupSlug) {
@@ -563,6 +836,8 @@ function syncGroupSelectAll(groupSlug) {
   const groupSelectAll = card.querySelector('.group-select-all-cb');
   const allCbs = card.querySelectorAll('.perm-view-cb, .perm-edit-cb');
   if (allCbs.length === 0) return;
+  const viewChecked = card.querySelectorAll('.perm-view-cb:checked').length;
+  const editChecked = card.querySelectorAll('.perm-edit-cb:checked').length;
   const checkedCbs = card.querySelectorAll('.perm-view-cb:checked, .perm-edit-cb:checked');
   if (groupSelectAll) groupSelectAll.checked = (allCbs.length === checkedCbs.length);
 
@@ -571,13 +846,23 @@ function syncGroupSelectAll(groupSlug) {
   const isOpen = body && (body.style.display === 'grid' || body.style.display === 'flex');
   if (badge) {
     if (checkedCbs.length > 0) {
-      badge.innerText = checkedCbs.length + ' Active';
+      badge.innerText = viewChecked + ' View · ' + editChecked + ' Edit';
       badge.style.background = '#dbeafe';
       badge.style.color = '#1e40af';
     } else {
       badge.innerText = isOpen ? 'Open' : 'Closed';
       badge.style.background = isOpen ? '#e0f2fe' : '#e2e8f0';
       badge.style.color = isOpen ? '#0369a1' : '#64748b';
+    }
+  }
+
+  const pill = document.getElementById('dept-pill-' + groupSlug);
+  if (pill) {
+    const totalPages = card.querySelectorAll('.perm-view-cb').length;
+    if (checkedCbs.length > 0) {
+      pill.innerText = viewChecked + ' View · ' + editChecked + ' Edit';
+    } else {
+      pill.innerText = totalPages + ' pages';
     }
   }
 }
@@ -683,6 +968,8 @@ function resetUserForm() {
   
   document.querySelectorAll('.perm-view-cb, .perm-edit-cb').forEach(cb => cb.checked = false);
   document.querySelectorAll('.group-select-all-cb').forEach(cb => cb.checked = false);
+  document.querySelectorAll('.multi-dept-cb').forEach(cb => cb.checked = false);
+  document.querySelectorAll('.multi-dept-card').forEach(c => c.classList.remove('is-selected'));
   document.querySelectorAll('.perm-group-card').forEach(card => {
     const body = card.querySelector('.perm-group-body');
     const icon = card.querySelector('.drawer-toggle-icon');
@@ -705,7 +992,9 @@ function resetUserForm() {
 
 function toggleRoleFields(role) {
   const branchContainer = document.getElementById('branch-field-container');
+  const multiDeptContainer = document.getElementById('multi-dept-checklist-container');
   const permContainer = document.getElementById('permissions-container');
+  const permHeading = document.getElementById('permissions-heading');
   const visibilityContainer = document.getElementById('visible-cashiers-container');
   const attPermContainer = document.getElementById('attendance-permissions-container');
   
@@ -720,9 +1009,18 @@ function toggleRoleFields(role) {
     }
     document.getElementById('u-branch').value = '';
   }
+
+  if (multiDeptContainer) {
+    multiDeptContainer.style.display = (role === 'SUB_ADMIN') ? 'block' : 'none';
+  }
   
   if (role === 'SUB_ADMIN' || role === 'STOCK_MANAGER' || role === 'VAULT_HUB') {
     permContainer.style.display = 'block';
+    if (permHeading) {
+      permHeading.innerText = role === 'SUB_ADMIN'
+        ? 'Step 2: Selected Department Pages (View / Edit)'
+        : (role === 'STOCK_MANAGER' ? 'Stock Manager Page Permissions (View / Edit)' : 'Company Vault Page Permissions (View / Edit)');
+    }
 
     document.querySelectorAll('.perm-group-card').forEach(card => {
       if (role === 'STOCK_MANAGER') {
@@ -730,7 +1028,8 @@ function toggleRoleFields(role) {
       } else if (role === 'VAULT_HUB') {
         card.style.display = (card.id === 'perm-group-company-vault-panel') ? 'block' : 'none';
       } else {
-        card.style.display = 'block';
+        const deptCb = document.getElementById('dept-cb-' + card.id);
+        card.style.display = (deptCb && deptCb.checked) ? 'block' : 'none';
       }
     });
 
@@ -767,19 +1066,19 @@ function toggleRoleFields(role) {
         if (groupSlug) syncGroupSelectAll(groupSlug);
       });
     }
+    syncMultiDeptUI();
   } else {
     permContainer.style.display = 'none';
     document.querySelectorAll('.perm-group-card').forEach(card => {
       card.style.display = 'block';
     });
-  }
-
-  if (role === 'ATTENDANCE' || role === 'SUB_ADMIN') {
-    if(attPermContainer) attPermContainer.style.display = 'block';
-  } else {
-    if(attPermContainer) {
+    if (attPermContainer) {
+      if (role === 'ATTENDANCE') {
+        attPermContainer.style.display = 'block';
+      } else {
         attPermContainer.style.display = 'none';
         document.querySelectorAll('.attendance-dept-cb').forEach(cb => cb.checked = false);
+      }
     }
   }
 }
@@ -858,12 +1157,24 @@ function adminEditUser(user) {
     if (groupSlug) syncGroupSelectAll(groupSlug);
   });
 
-  // Auto-expand drawer cards that contain active permissions
+  document.querySelectorAll('.attendance-dept-cb').forEach(cb => {
+      const val = parseInt(cb.value);
+      cb.checked = permsArr.includes(val) || permsArr.includes(cb.value) || permsArr.includes(val.toString());
+  });
+  const hasAnyAttDeptChecked = document.querySelectorAll('.attendance-dept-cb:checked').length > 0;
+
+  // Auto-check selected departments in Step 1 & expand active drawer cards in Step 2
   document.querySelectorAll('.perm-group-card').forEach(card => {
     const checkedCount = card.querySelectorAll('.perm-view-cb:checked, .perm-edit-cb:checked').length;
+    const isAttWithDepts = (card.id === 'perm-group-attendance-hr-panel' && hasAnyAttDeptChecked);
+    const shouldSelect = checkedCount > 0 || isAttWithDepts;
+    const deptCb = document.getElementById('dept-cb-' + card.id);
+    if (deptCb) {
+      deptCb.checked = (String(user.role || '').toUpperCase() === 'SUB_ADMIN') && shouldSelect;
+    }
     const body = card.querySelector('.perm-group-body');
     const icon = card.querySelector('.drawer-toggle-icon');
-    if (checkedCount > 0 && body) {
+    if (shouldSelect && body) {
       body.style.display = 'grid';
       if (icon) icon.style.transform = 'rotate(180deg)';
     } else if (body) {
@@ -873,11 +1184,7 @@ function adminEditUser(user) {
     const groupSlug = card.id;
     if (groupSlug) syncGroupSelectAll(groupSlug);
   });
-  
-  document.querySelectorAll('.attendance-dept-cb').forEach(cb => {
-      const val = parseInt(cb.value);
-      cb.checked = permsArr.includes(val) || permsArr.includes(cb.value) || permsArr.includes(val.toString());
-  });
+  syncMultiDeptUI();
 
   // Set visible cashiers if it's a CASHIER
   let visCashiers = user.visible_cashiers || [];
@@ -966,6 +1273,9 @@ function adminSaveUser() {
   
   if (!payload.name || !payload.username || !payload.role || !payload.phone) {
     Swal.fire('Required', 'Name, User ID, Phone and Role are required', 'warning'); return;
+  }
+  if (payload.role === 'SUB_ADMIN' && perms.length === 0) {
+    Swal.fire('Select Department', 'Please select at least one department and page permission for a Multi Management user.', 'warning'); return;
   }
   if (payload.role === 'CASHIER' && !payload.branch.trim()) {
     Swal.fire('Required', 'Assigned Branch is required for Cashier role', 'warning'); return;

@@ -101,6 +101,8 @@ class CashierController extends Controller
                   ->orWhereRaw('LOWER(site) = ?', [strtolower(trim($userBranch))])
                   ->orWhere('user_id', $user['id']);
             });
+        } elseif (in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+            // Admin / Multi-Management users see all company cashier transactions
         } else {
             $txQuery->where('user_id', $user['id']);
         }
@@ -688,6 +690,8 @@ class CashierController extends Controller
                   ->orWhereRaw('LOWER(site) = ?', [strtolower(trim($userBranch))])
                   ->orWhere('user_id', $user['id']);
             });
+        } elseif (in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+            // Admin / Multi-Management users see all company cashier ledger data
         } else {
             $txQuery->where('user_id', $user['id']);
         }

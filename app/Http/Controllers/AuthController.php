@@ -245,6 +245,7 @@ class AuthController extends Controller
                 'dispatch_home' => $isSubAdmin ? '/' . $slug . '/dispatch/home' : '/dispatch/home',
                 'dispatch_action' => $isSubAdmin ? '/' . $slug . '/dispatch/action' : '/dispatch/action',
                 'dispatch_history' => $isSubAdmin ? '/' . $slug . '/dispatch/history' : '/dispatch/history',
+                'dispatch_report' => $isSubAdmin ? '/' . $slug . '/dispatch/report' : '/dispatch/report',
                 'stock_manager_home' => '/' . $slug . '/home',
                 'stock_manager_action' => $isSubAdmin ? '/' . $slug . '/stock-manager/action' : '/' . $slug . '/action',
                 'stock_manager_stock' => $isSubAdmin ? '/' . $slug . '/stock-manager/stock' : '/' . $slug . '/stock',

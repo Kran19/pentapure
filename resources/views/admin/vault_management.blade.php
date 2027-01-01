@@ -1105,6 +1105,118 @@ html.dark-mode .vm-countdown-pill.is-exp {
 .vm-inline-link:hover {
   text-decoration: underline;
 }
+.vm-media-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--cv-yellow-light);
+  border: 1px solid var(--cv-yellow-border);
+  color: var(--cv-amber) !important;
+  font-size: 0.69rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vm-media-count-pill:hover {
+  background: var(--cv-yellow);
+  border-color: #D99B00;
+  color: #141414 !important;
+}
+.vm-version-files-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 4px 0 8px 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--cv-yellow-border);
+}
+.vm-version-file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--cv-surface-subtle);
+  border: 1px solid var(--cv-border-soft);
+  font-size: 0.78rem;
+}
+.vm-version-file-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.vm-media-idx {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--cv-yellow-light);
+  border: 1px solid var(--cv-yellow-border);
+  color: var(--cv-amber) !important;
+  font-size: 0.69rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.vm-media-name {
+  font-weight: 600;
+  color: var(--cv-text) !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-preview-files-bar {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0 0 11px;
+}
+.cv-preview-files-bar.has-multiple {
+  display: flex;
+}
+.cv-preview-files-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--cv-text-muted) !important;
+  margin-right: 3px;
+}
+.cv-preview-file-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1.5px solid var(--cv-border);
+  background: var(--cv-surface);
+  color: var(--cv-text-secondary) !important;
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 240px;
+}
+.cv-preview-file-tab:hover {
+  border-color: var(--cv-yellow);
+  background: var(--cv-yellow-light);
+  color: var(--cv-text) !important;
+}
+.cv-preview-file-tab.active {
+  background: var(--cv-yellow);
+  border-color: #D99B00;
+  color: #141414 !important;
+  font-weight: 700;
+}
+.cv-preview-file-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .vm-table-footer {
   display: flex;
   justify-content: space-between;
@@ -1365,6 +1477,9 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
 .cv-toast-error { background: #DC2626; color: #FFFFFF !important; }
 
 /* Modals */
+body.cv-modal-open {
+  overflow: hidden;
+}
 .cv-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1375,6 +1490,8 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
   align-items: center;
   justify-content: center;
   padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .cv-modal-backdrop.open {
   display: flex;
@@ -1382,7 +1499,8 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
 .cv-modal {
   width: 100%;
   max-width: 620px;
-  max-height: 92vh;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   background: var(--cv-surface);
   color: var(--cv-text);
   border-radius: 14px;
@@ -1391,6 +1509,15 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  margin: auto;
+}
+.cv-modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0;
 }
 .cv-modal-sm { max-width: 480px; }
 .cv-modal-lg { max-width: 860px; }
@@ -1402,6 +1529,7 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
   justify-content: space-between;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
 }
 .cv-modal-title-row {
   display: flex;
@@ -1426,7 +1554,11 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
 .cv-modal-body {
   padding: 16px 18px;
   overflow-y: auto;
-  flex: 1;
+  overflow-x: hidden;
+  flex: 1 1 auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 .cv-modal-foot {
   padding: 12px 18px;
@@ -1436,6 +1568,7 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 .cv-prev-pill {
   display: inline-flex;
@@ -2261,6 +2394,7 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
     </div>
 
     <div class="cv-modal-body" style="padding:14px 18px; background:var(--cv-surface-subtle);">
+      <div id="cv-preview-files-bar" class="cv-preview-files-bar"></div>
       <div id="cv-preview-stage" style="background:var(--cv-surface); border:1px solid var(--cv-border); border-radius:10px; min-height:420px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
         <span style="color:var(--cv-text-muted); font-size:0.86rem;">Loading preview...</span>
       </div>
@@ -2275,15 +2409,24 @@ function cvEscape(v) {
 
 function cvOpenModal(id) {
   const el = document.getElementById(id);
-  if (el) el.classList.add('open');
+  if (!el) return;
+  el.classList.add('open');
+  document.body.classList.add('cv-modal-open');
+  const body = el.querySelector('.cv-modal-body');
+  if (body) body.scrollTop = 0;
 }
 
 function cvCloseModal(id) {
   const el = document.getElementById(id);
   if (el) el.classList.remove('open');
+  if (!document.querySelector('.cv-modal-backdrop.open')) {
+    document.body.classList.remove('cv-modal-open');
+  }
   if (id === 'cv-preview-modal') {
     const stage = document.getElementById('cv-preview-stage');
     if (stage) stage.innerHTML = '';
+    const bar = document.getElementById('cv-preview-files-bar');
+    if (bar) { bar.innerHTML = ''; bar.classList.remove('has-multiple'); }
   }
 }
 
@@ -2304,11 +2447,51 @@ function cvStatusBadgeClass(label) {
 }
 
 let cvPreviewRequestSeq = 0;
+let cvPreviewState = { files: [], baseMeta: '', docTitle: '', verNum: 1 };
 
-async function cvOpenPreviewModal(docId, versionId = null) {
+function cvSelectPreviewFile(idx) {
+  const files = cvPreviewState.files || [];
+  const file = files[idx];
+  const stage = document.getElementById('cv-preview-stage');
+  const dlBtn = document.getElementById('cv-preview-download');
+  const metaEl = document.getElementById('cv-preview-meta');
+
+  document.querySelectorAll('#cv-preview-files-bar .cv-preview-file-tab').forEach((btn, i) => {
+    btn.classList.toggle('active', i === idx);
+  });
+
+  if (!file || !file.preview_url) {
+    if (dlBtn) dlBtn.style.display = 'none';
+    stage.innerHTML = `<div style="text-align:center; padding:3rem 1.5rem; color:var(--cv-text-muted);">
+      <div style="font-weight:700; color:var(--cv-text); margin-bottom:6px;">No file attached to version v${cvPreviewState.verNum}</div>
+      <div style="font-size:0.84rem;">This version does not have a PDF or image file attached.</div>
+    </div>`;
+    return;
+  }
+
+  if (dlBtn) {
+    dlBtn.href = file.download_url || file.preview_url;
+    dlBtn.style.display = 'inline-flex';
+  }
+  if (metaEl) {
+    const sizeText = file.size_kb ? ` (${file.size_kb} KB)` : '';
+    metaEl.textContent = `${cvPreviewState.baseMeta} · File ${idx + 1} of ${files.length}: ${file.original_name || 'Document'}${sizeText}`;
+  }
+
+  const isImg = Boolean(file.is_image) || (file.mime && file.mime.startsWith('image/'));
+  if (isImg) {
+    stage.innerHTML = `<img src="${cvEscape(file.preview_url)}" alt="${cvEscape(file.original_name || cvPreviewState.docTitle)}" style="max-width:100%; max-height:70vh; object-fit:contain; display:block;">`;
+  } else {
+    stage.innerHTML = `<iframe src="${cvEscape(file.preview_url)}" title="${cvEscape(file.original_name || cvPreviewState.docTitle)}" style="width:100%; height:68vh; border:none;"></iframe>`;
+  }
+}
+
+async function cvOpenPreviewModal(docId, versionId = null, fileId = null) {
   const reqId = ++cvPreviewRequestSeq;
   const stage = document.getElementById('cv-preview-stage');
+  const bar = document.getElementById('cv-preview-files-bar');
   stage.innerHTML = '<span style="color:var(--cv-text-muted); padding:2rem;">Loading preview...</span>';
+  if (bar) { bar.innerHTML = ''; bar.classList.remove('has-multiple'); }
   cvOpenModal('cv-preview-modal');
 
   try {
@@ -2327,44 +2510,63 @@ async function cvOpenPreviewModal(docId, versionId = null) {
     }
 
     const verNum = targetVersion ? targetVersion.version_number : d.current_version;
-    const previewUrl = targetVersion ? targetVersion.preview_url : d.file_preview_url;
-    const downloadUrl = targetVersion ? targetVersion.download_url : d.file_download_url;
-    const mime = targetVersion ? targetVersion.file_mime : d.file_mime;
-    const fileName = targetVersion ? targetVersion.file_original_name : d.file_original_name;
     const issueStr = targetVersion ? targetVersion.issue_date : d.issue_date;
     const expiryStr = targetVersion ? targetVersion.expiry_date : d.expiry_date;
     const statusLabel = targetVersion ? targetVersion.version_status : d.computed_status_label;
     const issuer = targetVersion ? (targetVersion.purchase_from || '—') : (d.purchase_from || '—');
+
+    let files = targetVersion
+      ? (Array.isArray(targetVersion.files) ? targetVersion.files : [])
+      : (Array.isArray(d.files) ? d.files : []);
+
+    if (!files.length) {
+      const fallbackPreview = targetVersion ? targetVersion.preview_url : d.file_preview_url;
+      const fallbackDownload = targetVersion ? targetVersion.download_url : d.file_download_url;
+      if (fallbackPreview) {
+        files = [{
+          id: null,
+          original_name: targetVersion ? targetVersion.file_original_name : d.file_original_name,
+          mime: targetVersion ? targetVersion.file_mime : d.file_mime,
+          size_kb: targetVersion ? targetVersion.file_size_kb : d.file_size_kb,
+          preview_url: fallbackPreview,
+          download_url: fallbackDownload,
+        }];
+      }
+    }
 
     document.getElementById('cv-preview-title').textContent = d.title;
     document.getElementById('cv-preview-version').textContent = `v${verNum}`;
     const statusEl = document.getElementById('cv-preview-status');
     statusEl.textContent = statusLabel;
     statusEl.className = cvStatusBadgeClass(statusLabel);
-    document.getElementById('cv-preview-meta').textContent =
-      `${d.category_name} · Purchase From: ${issuer} · Issue: ${issueStr || '—'} · Expiry: ${expiryStr || '—'}${fileName ? ' · File: ' + fileName : ''}`;
 
-    const dlBtn = document.getElementById('cv-preview-download');
-    if (downloadUrl) {
-      dlBtn.href = downloadUrl;
-      dlBtn.style.display = 'inline-flex';
-    } else {
-      dlBtn.style.display = 'none';
-    }
+    const baseMeta = `${d.category_name} · Purchase From: ${issuer} · Issue: ${issueStr || '—'} · Expiry: ${expiryStr || '—'}`;
+    cvPreviewState = { files, baseMeta, docTitle: d.title, verNum };
 
-    if (!previewUrl) {
-      stage.innerHTML = `<div style="text-align:center; padding:3rem 1.5rem; color:var(--cv-text-muted);">
-        <div style="font-weight:700; color:var(--cv-text); margin-bottom:6px;">No file attached to version v${verNum}</div>
-        <div style="font-size:0.84rem;">This version does not have a PDF or image file attached.</div>
-      </div>`;
+    if (!files.length) {
+      document.getElementById('cv-preview-meta').textContent = baseMeta;
+      cvSelectPreviewFile(0);
       return;
     }
 
-    if (mime && mime.startsWith('image/')) {
-      stage.innerHTML = `<img src="${cvEscape(previewUrl)}" alt="${cvEscape(d.title)}" style="max-width:100%; max-height:70vh; object-fit:contain; display:block;">`;
-    } else {
-      stage.innerHTML = `<iframe src="${cvEscape(previewUrl)}" title="${cvEscape(d.title)}" style="width:100%; height:68vh; border:none;"></iframe>`;
+    let initialIdx = 0;
+    if (fileId !== null && fileId !== undefined) {
+      const foundIdx = files.findIndex(f => Number(f.id) === Number(fileId));
+      if (foundIdx >= 0) initialIdx = foundIdx;
     }
+
+    if (bar && files.length > 1) {
+      bar.classList.add('has-multiple');
+      bar.innerHTML = `<span class="cv-preview-files-label">Attached Files (${files.length}):</span>` +
+        files.map((f, idx) => `
+          <button type="button" class="cv-preview-file-tab ${idx === initialIdx ? 'active' : ''}" onclick="cvSelectPreviewFile(${idx})" title="${cvEscape(f.original_name || ('File ' + (idx + 1)))}">
+            <span>${idx + 1}.</span>
+            <span class="cv-preview-file-tab-name">${cvEscape(f.original_name || ('File ' + (idx + 1)))}</span>
+          </button>
+        `).join('');
+    }
+
+    cvSelectPreviewFile(initialIdx);
   } catch (err) {
     stage.innerHTML = `<div style="padding:2rem; color:#DC2626; font-weight:600;">${cvEscape(err.message)}</div>`;
   }

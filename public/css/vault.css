@@ -1263,6 +1263,10 @@ textarea:focus-visible {
    8. MODALS, FORMS & FILE DROPZONE
    ========================================================================== */
 
+body.cv-modal-open {
+  overflow: hidden;
+}
+
 .cv-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1272,6 +1276,8 @@ textarea:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   backdrop-filter: blur(3px);
 }
 
@@ -1282,8 +1288,8 @@ textarea:focus-visible {
 .cv-modal {
   width: 100%;
   max-width: 620px;
-  max-height: 92vh;
-  max-height: 92dvh;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   background: var(--cv-surface);
   border-radius: var(--cv-radius-lg);
   box-shadow: var(--cv-shadow-lg);
@@ -1291,6 +1297,16 @@ textarea:focus-visible {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--cv-border);
+  margin: auto;
+}
+
+.cv-modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0;
 }
 
 .cv-modal-sm { max-width: 480px; }
@@ -1354,7 +1370,30 @@ textarea:focus-visible {
 .cv-modal-body {
   padding: 16px 20px;
   overflow-y: auto;
-  flex: 1;
+  overflow-x: hidden;
+  flex: 1 1 auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #CFC8B8 transparent;
+}
+
+.cv-modal-body::-webkit-scrollbar {
+  width: 7px;
+}
+
+.cv-modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cv-modal-body::-webkit-scrollbar-thumb {
+  background: #CFC8B8;
+  border-radius: 999px;
+}
+
+.cv-modal-body::-webkit-scrollbar-thumb:hover {
+  background: #B5AC98;
 }
 
 .cv-modal-foot {
@@ -1505,6 +1544,236 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* Multi-Media Queue inside Upload / Update Version / Renew / Add Media Modals */
+.cv-media-list {
+  display: none;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+}
+.cv-media-list.has-items {
+  display: flex;
+}
+.cv-media-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: var(--cv-radius-sm);
+  background: #FFFFFF;
+  border: 1px solid #DCE8D9;
+  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.03);
+}
+.cv-media-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.cv-media-idx {
+  width: 21px;
+  height: 21px;
+  border-radius: 999px;
+  background: #FFF8E1;
+  border: 1px solid #F3DC9B;
+  color: #9A5B00;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.cv-media-type-tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+.cv-media-type-tag.is-pdf {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+.cv-media-type-tag.is-img {
+  background: #FEF3C7;
+  color: #9A5B00;
+}
+.cv-media-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--cv-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-media-size {
+  font-size: 0.73rem;
+  color: var(--cv-text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cv-media-primary-tag {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #DCFCE7;
+  color: #166534;
+  flex-shrink: 0;
+}
+.cv-media-remove {
+  background: none;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.cv-media-remove:hover {
+  background: #FEE2E2;
+}
+.cv-add-more-row {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.cv-add-more-row.is-visible {
+  display: flex;
+}
+.cv-add-more-media-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1.5px dashed #D99B00;
+  background: #FFFBF0;
+  color: #8A5200;
+  font-size: 0.79rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.cv-add-more-media-btn:hover {
+  background: #FFF3CC;
+  border-color: #B47800;
+  color: #141414;
+}
+.cv-media-hint-count {
+  font-size: 0.74rem;
+  color: var(--cv-text-muted);
+  font-weight: 600;
+}
+
+/* Table file-count pill & Expanded Version Multi-File Sub-List */
+.cv-media-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #FFF8E1;
+  border: 1px solid #F3DC9B;
+  color: #8A5200;
+  font-size: 0.69rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease;
+}
+.cv-media-count-pill:hover {
+  background: #F4B400;
+  border-color: #D99B00;
+  color: #141414;
+}
+.cv-version-files-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 4px 0 8px 18px;
+  padding-left: 12px;
+  border-left: 2px solid #F3DC9B;
+}
+.cv-version-file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: #FAF9F6;
+  border: 1px solid #ECE7D9;
+  font-size: 0.77rem;
+}
+.cv-version-file-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+/* Preview Modal Multi-File Switcher Bar */
+.cv-preview-files-bar {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0 0 11px;
+}
+.cv-preview-files-bar.has-multiple {
+  display: flex;
+}
+.cv-preview-files-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--cv-text-muted);
+  margin-right: 3px;
+}
+.cv-preview-file-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1.5px solid var(--cv-border);
+  background: #FFFFFF;
+  color: var(--cv-text-secondary);
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 240px;
+  transition: all 0.14s ease;
+}
+.cv-preview-file-tab:hover {
+  border-color: #F4B400;
+  background: #FFF8E1;
+  color: #141414;
+}
+.cv-preview-file-tab.active {
+  background: #F4B400;
+  border-color: #D99B00;
+  color: #141414;
+  font-weight: 700;
+}
+.cv-preview-file-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ==========================================================================
@@ -1938,7 +2207,8 @@ textarea:focus-visible {
     align-items: flex-end;
   }
   .cv-modal {
-    max-height: 92dvh;
+    max-height: calc(100vh - 20px);
+    max-height: calc(100dvh - 20px);
     border-radius: 14px;
   }
   .cv-modal-head {

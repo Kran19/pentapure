@@ -372,4 +372,211 @@ class AdminUsersViewEditPermissionsTest extends TestCase
             ->deleteJson("/sub_admin/sales/order/{$order->id}/delete")
             ->assertStatus(403);
     }
+
+    public function test_multi_management_user_multiple_departments_shows_all_department_data_and_enforces_view_edit(): void
+    {
+        $admin = $this->createAdmin();
+
+        // 1. /admin/users renders Multi Management role option & Step 1 department checklist
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/users')
+            ->assertStatus(200)
+            ->assertSee('MULTI MANAGEMENT (SUB ADMIN)')
+            ->assertSee('Step 1: Select Departments (Multi Management)')
+            ->assertSee('Step 2: Selected Department Pages (View / Edit)')
+            ->assertSee('multi-dept-checklist-container');
+
+        // Seed real company data created by OTHER staff users across departments
+        $otherCashier = User::create([
+            'name' => 'Factory Cashier One',
+            'username' => 'cashier_other_1',
+            'phone' => '+91 9898000201',
+            'password' => Hash::make('password123'),
+            'role' => 'CASHIER',
+            'branch' => 'Main Factory',
+            'status' => 'ACTIVE',
+        ]);
+        $otherSales = User::create([
+            'name' => 'Sales Rep One',
+            'username' => 'sales_other_1',
+            'phone' => '+91 9898000202',
+            'password' => Hash::make('password123'),
+            'role' => 'SALES',
+            'status' => 'ACTIVE',
+        ]);
+        $otherStock = User::create([
+            'name' => 'Stock Staff One',
+            'username' => 'stock_other_1',
+            'phone' => '+91 9898000203',
+            'password' => Hash::make('password123'),
+            'role' => 'STOCK_MANAGER',
+            'status' => 'ACTIVE',
+        ]);
+
+        $tx = Transaction::create([
+            'user_id' => $otherCashier->id,
+            'type' => 'IN',
+            'amount' => 4500,
+            'site' => 'Main Factory',
+            'note' => 'Client Advance Receipt #901',
+        ]);
+
+        $company = Company::create(['name' => 'DELTA FOODS LLP']);
+        $product = Product::create([
+            'name' => 'CHILLI POWDER SPECIAL',
+            'type' => 'FINISHED',
+            'unit' => 'KG',
+            'is_active' => true,
+            'allowed_roles' => ['SALES', 'ADMIN'],
+        ]);
+        $order = Order::create([
+            'created_by' => $otherSales->id,
+            'company_id' => $company->id,
+            'total' => 12500,
+            'status' => 'OPEN',
+            'dispatch_status' => 'PENDING',
+        ]);
+        OrderItem::create([
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'grade' => 'NONE',
+            'quantity' => 50,
+            'price' => 250,
+        ]);
+
+        $po = PurchaseOrder::create([
+            'user_id' => $otherStock->id,
+            'product_id' => $product->id,
+            'quantity' => 120,
+            'note' => 'Urgent spice batch PO',
+            'status' => 'PENDING',
+        ]);
+
+        $packingDept = \App\Models\Department::create(['name' => 'Packing Unit A', 'is_active' => true]);
+        $grindingDept = \App\Models\Department::create(['name' => 'Grinding Unit B', 'is_active' => true]);
+
+        // 2. Admin creates 1 Multi Management user assigned to Sales (View), Dispatch (View), Cashier Ledger (View), Stock PO (View+Edit), Attendance (Packing Dept only)
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'name' => 'Operations Coordinator',
+                'username' => 'multi_ops_1',
+                'phone' => '+91 9825099111',
+                'role' => 'SUB_ADMIN',
+                'password' => 'multi123',
+                'permissions' => [
+                    'view_sales_home',
+                    'view_sales_history',
+                    'view_dispatch_home',
+                    'view_dispatch_report',
+                    'view_cashier_ledger',
+                    'view_stock_manager_po',
+                    'edit_stock_manager_po',
+                    'view_attendance_dashboard',
+                    $packingDept->id,
+                ],
+            ])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $multiUser = User::where('username', 'multi_ops_1')->firstOrFail();
+
+        // /admin/users lists the user with MULTI MANAGEMENT badge and department summary
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/users?search=multi_ops_1')
+            ->assertStatus(200)
+            ->assertSee('MULTI MANAGEMENT')
+            ->assertSee('Stock, Sales, Dispatch, Cashier, Attendance')
+            ->assertSee('Packing Unit A');
+
+        // 3. Login as Multi Management user -> redirects cleanly to first permitted page (no 403)
+        $loginRes = $this->post('/login', [
+            'username' => 'multi_ops_1',
+            'password' => 'multi123',
+        ]);
+        $loginRes->assertStatus(302);
+        $this->assertNotEquals(url('/login'), $loginRes->headers->get('Location'));
+
+        $session = ['auth_user' => array_merge($multiUser->toArray(), ['login_slug' => 'sub_admin'])];
+
+        // 4. Cashier Ledger shows OTHER cashier's transaction (not empty!) in strict View-Only mode
+        $ledgerRes = $this->withSession($session)->get('/sub_admin/cashier/ledger');
+        $ledgerRes->assertStatus(200)
+            ->assertSee('Client Advance Receipt #901')
+            ->assertSee('4,500.00')
+            ->assertSee('View Only')
+            ->assertDontSee('onclick="confirmClearLedgerData()"', false)
+            ->assertDontSee('onclick="recoverOldBillsPrompt()"', false)
+            ->assertDontSee('app.deleteTransaction(' . $tx->id . ')');
+
+        // View-Only Cashier Ledger blocks clear & transaction delete (403) and preserves all transactions
+        $this->withSession($session)->postJson('/sub_admin/cashier/ledger/clear')->assertStatus(403);
+        $this->withSession($session)->deleteJson("/sub_admin/action/{$tx->id}")->assertStatus(403);
+        $this->assertDatabaseHas('transactions', ['id' => $tx->id]);
+
+        // Sidebar shows ONLY selected department pages (NOT unselected Admin Users / Sales Action / Dispatch Action / Cashier Action)
+        $ledgerHtml = $ledgerRes->getContent();
+        $this->assertStringContainsString('Sales Dashboard', $ledgerHtml);
+        $this->assertStringContainsString('Sales History', $ledgerHtml);
+        $this->assertStringContainsString('Dispatch Dashboard', $ledgerHtml);
+        $this->assertStringContainsString('Order Report', $ledgerHtml);
+        $this->assertStringContainsString('Cashier Ledger', $ledgerHtml);
+        $this->assertStringContainsString('Purchase Orders', $ledgerHtml);
+        $this->assertStringContainsString('Attendance Dashboard', $ledgerHtml);
+        $this->assertStringNotContainsString('Users &amp; Hierarchy', $ledgerHtml);
+        $this->assertStringNotContainsString('Sales Action / Orders', $ledgerHtml);
+        $this->assertStringNotContainsString('Dispatch Action / Entry', $ledgerHtml);
+        $this->assertStringNotContainsString('Cashier Action / Entry', $ledgerHtml);
+
+        // 5. Sales Dashboard & History show OTHER salesperson's order & role-restricted product
+        $this->withSession($session)
+            ->get('/sub_admin/sales/home')
+            ->assertStatus(200)
+            ->assertSee('CHILLI POWDER SPECIAL');
+        $this->withSession($session)
+            ->get('/sub_admin/sales/history')
+            ->assertStatus(200)
+            ->assertSee('DELTA FOODS LLP');
+
+        // 6. Dispatch Dashboard & Order Report show pending order data
+        $this->withSession($session)
+            ->get('/sub_admin/dispatch/home')
+            ->assertStatus(200)
+            ->assertSee('DELTA FOODS LLP');
+        $this->withSession($session)
+            ->get('/sub_admin/dispatch/report')
+            ->assertStatus(200);
+
+        // 7. Stock Manager PO shows OTHER staff member's PO AND allows Edit because edit_stock_manager_po is granted
+        $this->withSession($session)
+            ->get('/sub_admin/stock-manager/po')
+            ->assertStatus(200)
+            ->assertSee('CHILLI POWDER SPECIAL')
+            ->assertSee('Urgent spice batch PO');
+        $this->withSession($session)
+            ->postJson("/sub_admin/stock-manager/po/{$po->id}", [
+                'quantity' => 150,
+                'note' => 'Updated by Multi Management',
+            ])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+        $this->assertDatabaseHas('purchase_orders', [
+            'id' => $po->id,
+            'quantity' => 150,
+            'note' => 'Updated by Multi Management',
+        ]);
+
+        // 8. Attendance Dashboard scopes to Packing Unit A only (not Grinding Unit B)
+        $this->withSession($session)
+            ->get('/sub_admin/attendance/dashboard')
+            ->assertStatus(200)
+            ->assertSee('Packing Unit A')
+            ->assertDontSee('Grinding Unit B');
+
+        // 9. Unselected department pages strictly return 403
+        $this->withSession($session)->get('/sub_admin/users')->assertStatus(403);
+        $this->withSession($session)->get('/sub_admin/sales/action')->assertStatus(403);
+        $this->withSession($session)->get('/sub_admin/dispatch/action')->assertStatus(403);
+        $this->withSession($session)->get('/sub_admin/cashier/action')->assertStatus(403);
+        $this->withSession($session)->get('/sub_admin/vault-hub/certificates')->assertStatus(403);
+    }
 }

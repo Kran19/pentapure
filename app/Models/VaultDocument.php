@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Schema;
 
 class VaultDocument extends Model
 {
@@ -113,6 +114,41 @@ class VaultDocument extends Model
     {
         return $this->hasMany(VaultDocumentVersion::class, 'vault_document_id')
             ->orderByDesc('version_number');
+    }
+
+    public function files(): HasMany
+    {
+        return $this->hasMany(VaultDocumentFile::class, 'vault_document_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    public static function hasFilesTable(): bool
+    {
+        try {
+            return Schema::hasTable('vault_document_files');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Count of media files attached to the current version (falls back safely to primary file_path).
+     */
+    public function getCurrentFileCountAttribute(): int
+    {
+        if ($this->relationLoaded('versions')) {
+            $current = $this->versions->firstWhere('is_current', true) ?? $this->versions->first();
+            if ($current) {
+                if ($current->relationLoaded('files') && $current->files->isNotEmpty()) {
+                    return $current->files->count();
+                }
+
+                return ! empty($current->file_path) ? 1 : 0;
+            }
+        }
+
+        return ! empty($this->file_path) ? 1 : 0;
     }
 
     public function renewals(): HasMany

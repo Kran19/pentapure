@@ -81,7 +81,7 @@
           $rawRole = $headerUser['role'] ?? ($role ?? 'ADMIN');
           $roleLabel = match(strtoupper(trim($rawRole))) {
               'ADMIN' => 'ADMIN',
-              'SUB_ADMIN', 'SUBADMIN' => 'SUB ADMIN',
+              'SUB_ADMIN', 'SUBADMIN' => 'MULTI MANAGEMENT',
               'STOCK_MANAGER', 'STOCK MANAGEMENT' => 'STOCK MANAGER',
               'CASHIER', 'FINANCE' => 'CASHIER',
               'SALES' => 'SALES',
@@ -283,13 +283,13 @@
               $hasAdminPanel = $can('admin_dashboard') || $can('admin_users') || $can('admin_products') || 
                                $can('admin_stock') || $can('admin_po') || $can('admin_logs') || 
                                $can('admin_grades') || $can('admin_locations') || $can('admin_dispatch_activity') || 
-                               $can('admin_cashier_overview') || $can('admin_notifications');
+                               $can('admin_cashier_overview') || $can('admin_categories') || $can('admin_notifications');
 
               $hasVaultHubPanel = $can('vault_hub_home') || $can('vault_hub_certificates') || $can('vault_hub_insurance') ||
                                   $can('vault_hub_other_documents') || $can('vault_hub_notifications') || $can('vault_hub_activity_log') ||
                                   $can('vault_hub_documents') || $can('admin_company_vault');
 
-              $hasCashierPanel = $can('cashier_action') || $can('cashier_history') || $can('cashier_ledger');
+              $hasCashierPanel = $can('cashier_action') || $can('cashier_history') || $can('cashier_ledger') || $can('cashier_categories');
 
               $hasSalesPanel = $can('sales_home') || $can('sales_action') || $can('sales_history');
 
@@ -466,6 +466,12 @@
               </a>
               @endif
 
+              @if($can('admin_categories'))
+              <a href="{{ url(request()->segment(1) . '/categories') }}" class="nav-item {{ $seg=='categories'?'active':'' }}">
+                Expense Categories
+              </a>
+              @endif
+
               @if($can('admin_notifications'))
               <a href="{{ url(request()->segment(1) . '/notifications') }}" class="nav-item {{ $seg=='notifications'?'active':'' }}">
                 <span>Notifications</span>
@@ -556,6 +562,12 @@
               @if($can('cashier_ledger'))
               <a href="{{ url(request()->segment(1) . '/cashier/ledger') }}" class="nav-item {{ $subSeg2=='cashier' && $subSeg3=='ledger' ? 'active' : '' }}">
                 Cashier Ledger
+              </a>
+              @endif
+
+              @if($can('cashier_categories'))
+              <a href="{{ url(request()->segment(1) . '/categories') }}" class="nav-item {{ $seg=='categories' ? 'active' : '' }}">
+                Cashier Categories
               </a>
               @endif
             </div>

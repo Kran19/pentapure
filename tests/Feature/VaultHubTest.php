@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\VaultActivityLog;
 use App\Models\VaultCategory;
 use App\Models\VaultDocument;
+use App\Models\VaultDocumentFile;
 use App\Models\VaultDocumentVersion;
 use App\Models\VaultNotification;
 use App\Services\VaultNotificationService;
@@ -46,6 +47,20 @@ class VaultHubTest extends TestCase
         $jpgBytes = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" . $salt . "\xFF\xD9";
 
         return UploadedFile::fake()->createWithContent($filename, $jpgBytes);
+    }
+
+    private function fakeValidPng(string $filename = 'receipt.png', string $salt = 'v1'): UploadedFile
+    {
+        $pngBytes = "\x89PNG\r\n\x1A\n\x00\x00\x00\rIHDR" . $salt . "IEND\xAE\x42\x60\x82";
+
+        return UploadedFile::fake()->createWithContent($filename, $pngBytes);
+    }
+
+    private function fakeValidWebp(string $filename = 'extra.webp', string $salt = 'v1'): UploadedFile
+    {
+        $webpBytes = "RIFF\x18\x00\x00\x00WEBPVP8 " . $salt;
+
+        return UploadedFile::fake()->createWithContent($filename, $webpBytes);
     }
 
     public function test_login_access_dashboard_and_all_six_sidebar_pages_render_cleanly(): void
@@ -929,5 +944,198 @@ class VaultHubTest extends TestCase
         $this->withSession(['auth_user' => $subNoVault->toArray()])
             ->get('/sub_admin/vault-management')
             ->assertStatus(403);
+    }
+
+    public function test_multiple_media_upload_add_media_version_preservation_and_security(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['username' => 'vault_multi_user']);
+        $admin = $this->createUser('ADMIN', ['username' => 'admin_multi_viewer']);
+        $viewerSub = $this->createUser('SUB_ADMIN', [
+            'username' => 'sub_multi_viewer',
+            'permissions' => ['view_vault_hub_home', 'view_vault_hub_insurance'],
+        ]);
+        $salesUser = $this->createUser('SALES', ['username' => 'sales_multi_blocked']);
+
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $today = Carbon::now('Asia/Kolkata');
+
+        // 1. Upload document with 3 files at once (PDF + JPG + PNG)
+        $upRes = $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->post('/vault_hub/upload', [
+                'vault_category_id' => $insCat->id,
+                'document_name' => 'Fleet Commercial Vehicle Insurance',
+                'purchase_from' => 'New India Assurance',
+                'issue_date' => $today->toDateString(),
+                'expiry_date' => $today->copy()->addYear()->toDateString(),
+                'payment_mode' => 'Bank',
+                'remarks' => 'Policy schedule + RC front + payment receipt',
+                'document_file' => $this->fakeValidPdf('policy_schedule.pdf', 'm1'),
+                'additional_files' => [
+                    $this->fakeValidJpg('rc_book_photo.jpg', 'm2'),
+                    $this->fakeValidPng('payment_receipt.png', 'm3'),
+                ],
+            ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest']);
+
+        $upRes->assertStatus(201)
+            ->assertJson(['success' => true, 'file_count' => 3]);
+
+        $docId = (int) $upRes->json('document.id');
+        $doc = VaultDocument::with(['versions.files'])->findOrFail($docId);
+        $v1 = $doc->versions->firstWhere('version_number', 1);
+        $this->assertNotNull($v1);
+        $this->assertCount(3, $v1->files);
+        $this->assertSame(['policy_schedule.pdf', 'rc_book_photo.jpg', 'payment_receipt.png'], $v1->files->pluck('file_original_name')->all());
+
+        // All 3 files exist privately on local disk with SHA-256 checksums
+        foreach ($v1->files as $vf) {
+            Storage::disk('local')->assertExists($vf->file_path);
+            $this->assertSame(64, strlen((string) $vf->file_checksum));
+        }
+
+        // 2. JSON showDocument returns all 3 files with per-file preview & download URLs
+        $showRes = $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->getJson("/vault_hub/document/{$docId}");
+        $showRes->assertStatus(200)
+            ->assertJsonPath('document.file_count', 3)
+            ->assertJsonCount(3, 'document.files')
+            ->assertJsonCount(3, 'document.versions.0.files');
+
+        // 3. Stream & download each individual file via /vault_hub/file/{id}
+        $fileIdsV1 = $v1->files->pluck('id')->all();
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get("/vault_hub/file/{$fileIdsV1[0]}?preview=1")
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get("/vault_hub/file/{$fileIdsV1[1]}?preview=1")
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'image/jpeg');
+
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get("/vault_hub/file/{$fileIdsV1[2]}?download=1")
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'image/png');
+
+        // 4. Vault Hub pages show multi-file badge, all filenames, Add Media button, and modal "+ Add Another File / Media"
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get('/vault_hub/insurance')
+            ->assertStatus(200)
+            ->assertSee('3 files')
+            ->assertSee('policy_schedule.pdf')
+            ->assertSee('rc_book_photo.jpg')
+            ->assertSee('payment_receipt.png')
+            ->assertSee('Add Media')
+            ->assertSee('Add Another File / Media');
+
+        // 5. Admin /admin/vault-management shows all 3 files in strict View-Only mode (ZERO Add Media / upload buttons)
+        $adminRes = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/vault-management');
+        $adminRes->assertStatus(200)
+            ->assertSee('3 files')
+            ->assertSee('policy_schedule.pdf')
+            ->assertSee('rc_book_photo.jpg')
+            ->assertSee('payment_receipt.png')
+            ->assertDontSee('cvOpenAddMediaModal(', false)
+            ->assertDontSee('cv-add-media-modal');
+
+        // 6. Attach a 4th media file (WEBP) to existing document v1 without replacing files 1-3
+        $addRes = $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->post("/vault_hub/document/{$docId}/media", [
+                'media_files' => [
+                    $this->fakeValidWebp('vehicle_photo.webp', 'm4'),
+                ],
+            ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest']);
+
+        $addRes->assertStatus(201)
+            ->assertJson(['success' => true, 'added_count' => 1]);
+
+        $v1->refresh()->load('files');
+        $this->assertCount(4, $v1->files);
+        $this->assertSame('vehicle_photo.webp', $v1->files->last()->file_original_name);
+        $this->assertEquals(4, $v1->files->last()->sort_order);
+
+        $webpFileId = $v1->files->last()->id;
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get("/vault_hub/file/{$webpFileId}?preview=1")
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'image/webp');
+
+        // 7. Renew policy with 2 new files -> v2 has 2 files while v1's 4 files stay preserved immutably
+        $renRes = $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->post("/vault_hub/document/{$docId}/renew", [
+                'document_name' => 'Fleet Commercial Vehicle Insurance',
+                'purchase_from' => 'New India Assurance',
+                'issue_date' => $today->toDateString(),
+                'expiry_date' => $today->copy()->addYears(2)->toDateString(),
+                'payment_mode' => 'Bank',
+                'remarks' => 'Renewed for 2028 with 2 files',
+                'document_file' => $this->fakeValidPdf('renewed_policy_v2.pdf', 'r1'),
+                'additional_files' => [
+                    $this->fakeValidPng('renewed_receipt_v2.png', 'r2'),
+                ],
+            ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest']);
+
+        $renRes->assertStatus(200)
+            ->assertJson(['success' => true, 'file_count' => 2]);
+
+        $doc->refresh()->load('versions.files');
+        $v2 = $doc->versions->firstWhere('version_number', 2);
+        $v1After = $doc->versions->firstWhere('version_number', 1);
+        $this->assertCount(2, $v2->files);
+        $this->assertCount(4, $v1After->files);
+
+        // Old v1 file still streams cleanly
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->get("/vault_hub/file/{$fileIdsV1[1]}?download=1")
+            ->assertStatus(200);
+
+        // 8. Spoofed file in additional_files[] fails 422 AND leaves ZERO orphan files on disk
+        $filesBeforeSpoof = Storage::disk('local')->allFiles('vault_documents');
+        $spoof = UploadedFile::fake()->createWithContent('evil.pdf', '<?php echo "hacked"; ?>');
+        $this->withSession(['auth_user' => $vaultUser->toArray()])
+            ->post('/vault_hub/upload', [
+                'vault_category_id' => $insCat->id,
+                'document_name' => 'Spoof Batch Test',
+                'issue_date' => $today->toDateString(),
+                'expiry_date' => $today->copy()->addYear()->toDateString(),
+                'document_file' => $this->fakeValidPdf('good_first.pdf', 'clean1'),
+                'additional_files' => [$spoof],
+            ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('additional_files.0');
+
+        $filesAfterSpoof = Storage::disk('local')->allFiles('vault_documents');
+        $this->assertSame($filesBeforeSpoof, $filesAfterSpoof, 'Failed multi-file upload must clean up all earlier files in the batch');
+
+        // 9. RBAC: View-Only SUB_ADMIN can read /file/{id} (200) but cannot POST /document/{id}/media (403); SALES blocked (403)
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->get("/sub_admin/vault-hub/file/{$fileIdsV1[0]}?preview=1")
+            ->assertStatus(200);
+
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->post("/sub_admin/vault-hub/document/{$docId}/media", [
+                'media_files' => [$this->fakeValidJpg('blocked.jpg', 'x')],
+            ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'])
+            ->assertStatus(403);
+
+        $this->withSession(['auth_user' => $salesUser->toArray()])
+            ->get("/vault_hub/file/{$fileIdsV1[0]}?preview=1")
+            ->assertStatus(403);
+
+        $this->withSession(['auth_user' => $salesUser->toArray()])
+            ->post("/vault_hub/document/{$docId}/media", [
+                'media_files' => [$this->fakeValidJpg('blocked2.jpg', 'y')],
+            ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'])
+            ->assertStatus(403);
+
+        // Verify activity log recorded media attachment
+        $this->assertTrue(
+            VaultActivityLog::where('vault_document_id', $docId)
+                ->where('activity_type', VaultActivityLog::TYPE_DOCUMENT_UPDATED)
+                ->where('description', 'like', '%Attached 1 additional file%')
+                ->exists()
+        );
     }
 }

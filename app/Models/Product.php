@@ -36,7 +36,7 @@ class Product extends Model
 
     public function scopeVisibleTo($query, $role)
     {
-        if ($role === 'ADMIN') return $query;
+        if (in_array(strtoupper((string) $role), ['ADMIN', 'SUB_ADMIN'], true)) return $query;
         
         return $query->where(function($q) use ($role) {
             $q->whereNull('allowed_roles')

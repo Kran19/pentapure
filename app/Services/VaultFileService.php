@@ -10,11 +10,13 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class VaultFileService
 {
-    private const UPLOAD_EXTENSIONS = ['pdf', 'jpg', 'jpeg'];
+    private const UPLOAD_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
 
     private const UPLOAD_MIMES = [
         'application/pdf',
         'image/jpeg',
+        'image/png',
+        'image/webp',
     ];
 
     private const STREAM_MIMES = [
@@ -31,25 +33,25 @@ class VaultFileService
      *
      * @return array{path:string,original_name:string,mime:string,size:int,checksum:string}
      */
-    public function store(UploadedFile $file): array
+    public function store(UploadedFile $file, string $fieldKey = 'document_file'): array
     {
         if (! $file->isValid()) {
             throw ValidationException::withMessages([
-                'document_file' => ['The uploaded file could not be processed. Please try again.'],
+                $fieldKey => ['The uploaded file could not be processed. Please try again.'],
             ]);
         }
 
         $size = (int) $file->getSize();
         if ($size <= 0 || $size > self::MAX_BYTES) {
             throw ValidationException::withMessages([
-                'document_file' => ['Document file must not exceed 15 MB.'],
+                $fieldKey => ['Each document or media file must not exceed 15 MB.'],
             ]);
         }
 
         $ext = strtolower((string) $file->getClientOriginalExtension());
         if (! in_array($ext, self::UPLOAD_EXTENSIONS, true)) {
             throw ValidationException::withMessages([
-                'document_file' => ['Only PDF, JPG, and JPEG files are allowed (max 15 MB).'],
+                $fieldKey => ['Only PDF, JPG, JPEG, PNG, and WEBP files are allowed (max 15 MB each).'],
             ]);
         }
 
@@ -57,28 +59,33 @@ class VaultFileService
         $detected = $this->detectMagicType($realPath);
         if ($detected === null) {
             throw ValidationException::withMessages([
-                'document_file' => ['File contents do not match a valid PDF, JPG, or JPEG document.'],
+                $fieldKey => ['File contents do not match a valid PDF, JPG, PNG, or WEBP document.'],
             ]);
         }
 
         [$verifiedMime, $canonicalExt] = $detected;
         if (! in_array($verifiedMime, self::UPLOAD_MIMES, true)) {
             throw ValidationException::withMessages([
-                'document_file' => ['Only PDF, JPG, and JPEG file formats are permitted.'],
+                $fieldKey => ['Only PDF, JPG, JPEG, PNG, and WEBP file formats are permitted.'],
             ]);
         }
 
-        $expectedMime = $ext === 'pdf' ? 'application/pdf' : 'image/jpeg';
+        $expectedMime = match ($ext) {
+            'pdf' => 'application/pdf',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            default => 'image/jpeg',
+        };
         if ($verifiedMime !== $expectedMime) {
             throw ValidationException::withMessages([
-                'document_file' => ['File extension does not match its actual file content.'],
+                $fieldKey => ['File extension does not match its actual file content.'],
             ]);
         }
 
         $checksum = hash_file('sha256', $realPath);
         if ($checksum === false) {
             throw ValidationException::withMessages([
-                'document_file' => ['Unable to compute file integrity checksum.'],
+                $fieldKey => ['Unable to compute file integrity checksum.'],
             ]);
         }
 
@@ -89,7 +96,7 @@ class VaultFileService
         $stream = fopen($realPath, 'rb');
         if ($stream === false) {
             throw ValidationException::withMessages([
-                'document_file' => ['Unable to read uploaded file safely.'],
+                $fieldKey => ['Unable to read uploaded file safely.'],
             ]);
         }
 
@@ -110,6 +117,39 @@ class VaultFileService
             'size' => $size,
             'checksum' => $checksum,
         ];
+    }
+
+    /**
+     * Atomically validate and store multiple files; cleans up any already-stored files if a later file fails.
+     *
+     * @param  array<int, array{file:UploadedFile, field:string}>  $entries
+     * @return array<int, array{path:string,original_name:string,mime:string,size:int,checksum:string}>
+     */
+    public function storeBatch(array $entries): array
+    {
+        $stored = [];
+        try {
+            foreach ($entries as $entry) {
+                $stored[] = $this->store($entry['file'], $entry['field']);
+            }
+        } catch (\Throwable $e) {
+            $this->deleteBatch($stored);
+            throw $e;
+        }
+
+        return $stored;
+    }
+
+    /**
+     * @param  array<int, array{path?:string}>  $storedMetas
+     */
+    public function deleteBatch(array $storedMetas): void
+    {
+        foreach ($storedMetas as $meta) {
+            if (! empty($meta['path'])) {
+                $this->deleteIfUnused($meta['path']);
+            }
+        }
     }
 
     /**
@@ -203,6 +243,16 @@ class VaultFileService
         // JPEG: FF D8 FF
         if (str_starts_with($header, "\xFF\xD8\xFF")) {
             return ['image/jpeg', 'jpg'];
+        }
+
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        if (str_starts_with($header, "\x89PNG\r\n\x1A\n")) {
+            return ['image/png', 'png'];
+        }
+
+        // WEBP: RIFF....WEBP
+        if (strlen($header) >= 12 && str_starts_with($header, 'RIFF') && substr($header, 8, 4) === 'WEBP') {
+            return ['image/webp', 'webp'];
         }
 
         return null;

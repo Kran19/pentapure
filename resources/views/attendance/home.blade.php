@@ -459,8 +459,8 @@
 </div>
 
 <!-- Add Worker Modal -->
-<div id="addWorkerModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:flex-start; justify-content:center; padding-top:10vh;">
-    <div class="card white-orange-card" style="width:90%; max-width:700px; padding:1.5rem; position:relative;">
+<div id="addWorkerModal" style="display:none; position:fixed; inset:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center; padding:16px; overflow-y:auto; overscroll-behavior:contain;">
+    <div class="card white-orange-card" style="width:100%; max-width:700px; max-height:calc(100dvh - 32px); overflow-y:auto; padding:1.5rem; position:relative; margin:auto;">
         <h3 style="margin-top:0;">Add Worker</h3>
         <form id="addWorkerForm" onsubmit="submitWorkerForm(event)">
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1rem; margin-top:1rem;">

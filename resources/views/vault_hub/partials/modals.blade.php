@@ -89,12 +89,20 @@
         </div>
 
         <div class="cv-field">
-          <label for="up-file">Upload File (PDF / JPG · Max 15 MB) <span style="color:#DC2626;">*</span></label>
+          <label for="up-file">Upload File / Media (PDF, JPG, PNG, WEBP · Max 15 MB each) <span style="color:#DC2626;">*</span></label>
           <div class="cv-dropzone" id="up-dropzone" onclick="document.getElementById('up-file').click()">
-            <div style="font-size:0.84rem; font-weight:600; color:var(--cv-text);">Drag and drop PDF or JPG here or <span style="color:#9A5B00; text-decoration:underline; font-weight:700;">Browse File</span></div>
-            <input type="file" id="up-file" name="document_file" accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg" style="display:none;" onchange="cvHandleFilePicked('up-file', 'up-file-chip')">
+            <div style="font-size:0.84rem; font-weight:600; color:var(--cv-text);">Drag and drop files here or <span style="color:#9A5B00; text-decoration:underline; font-weight:700;">Browse File / Media</span></div>
+            <div style="font-size:0.74rem; color:var(--cv-text-muted); margin-top:4px;">Upload one file first, then add more photos or PDFs below if needed (up to 10 files)</div>
+            <input type="file" id="up-file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" style="display:none;" onchange="cvAddFilesToQueue('up', this)">
           </div>
-          <div class="cv-file-chip" id="up-file-chip"></div>
+          <div class="cv-media-list" id="up-media-list"></div>
+          <div class="cv-add-more-row" id="up-add-more-row">
+            <button type="button" class="cv-add-more-media-btn" onclick="document.getElementById('up-file').click()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              Add Another File / Media
+            </button>
+            <span class="cv-media-hint-count" id="up-media-count"></span>
+          </div>
         </div>
       </div>
 
@@ -186,12 +194,20 @@
         </div>
 
         <div class="cv-field">
-          <label for="ver-file">Upload File (PDF / JPG · Max 15 MB) <span style="color:#DC2626;">*</span></label>
+          <label for="ver-file">Upload File / Media (PDF, JPG, PNG, WEBP · Max 15 MB each) <span style="color:#DC2626;">*</span></label>
           <div class="cv-dropzone" id="ver-dropzone" onclick="document.getElementById('ver-file').click()">
-            <div style="font-size:0.84rem; font-weight:600; color:var(--cv-text);">Drag and drop new PDF or JPG here or <span style="color:#9A5B00; text-decoration:underline; font-weight:700;">Browse File</span></div>
-            <input type="file" id="ver-file" name="document_file" accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg" style="display:none;" onchange="cvHandleFilePicked('ver-file', 'ver-file-chip')">
+            <div style="font-size:0.84rem; font-weight:600; color:var(--cv-text);">Drag and drop new files here or <span style="color:#9A5B00; text-decoration:underline; font-weight:700;">Browse File / Media</span></div>
+            <div style="font-size:0.74rem; color:var(--cv-text-muted); margin-top:4px;">Attach one or multiple files for this updated version (up to 10 files)</div>
+            <input type="file" id="ver-file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" style="display:none;" onchange="cvAddFilesToQueue('ver', this)">
           </div>
-          <div class="cv-file-chip" id="ver-file-chip"></div>
+          <div class="cv-media-list" id="ver-media-list"></div>
+          <div class="cv-add-more-row" id="ver-add-more-row">
+            <button type="button" class="cv-add-more-media-btn" onclick="document.getElementById('ver-file').click()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              Add Another File / Media
+            </button>
+            <span class="cv-media-hint-count" id="ver-media-count"></span>
+          </div>
         </div>
       </div>
 
@@ -279,12 +295,20 @@
         </div>
 
         <div class="cv-field">
-          <label for="ren-file">Upload File (PDF / JPG · Max 15 MB) <span style="color:#DC2626;">*</span></label>
+          <label for="ren-file">Upload File / Media (PDF, JPG, PNG, WEBP · Max 15 MB each) <span style="color:#DC2626;">*</span></label>
           <div class="cv-dropzone" id="ren-dropzone" onclick="document.getElementById('ren-file').click()">
-            <div style="font-size:0.84rem; font-weight:600; color:var(--cv-text);">Drag and drop new PDF or JPG here or <span style="color:#9A5B00; text-decoration:underline; font-weight:700;">Browse File</span></div>
-            <input type="file" id="ren-file" name="document_file" accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg" style="display:none;" onchange="cvHandleFilePicked('ren-file', 'ren-file-chip')">
+            <div style="font-size:0.84rem; font-weight:600; color:var(--cv-text);">Drag and drop renewed policy files here or <span style="color:#9A5B00; text-decoration:underline; font-weight:700;">Browse File / Media</span></div>
+            <div style="font-size:0.74rem; color:var(--cv-text-muted); margin-top:4px;">Upload the renewed policy and any extra receipts or attachments (up to 10 files)</div>
+            <input type="file" id="ren-file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" style="display:none;" onchange="cvAddFilesToQueue('ren', this)">
           </div>
-          <div class="cv-file-chip" id="ren-file-chip"></div>
+          <div class="cv-media-list" id="ren-media-list"></div>
+          <div class="cv-add-more-row" id="ren-add-more-row">
+            <button type="button" class="cv-add-more-media-btn" onclick="document.getElementById('ren-file').click()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              Add Another File / Media
+            </button>
+            <span class="cv-media-hint-count" id="ren-media-count"></span>
+          </div>
         </div>
       </div>
 
@@ -333,6 +357,55 @@
   </div>
 </div>
 
+{{-- 4B. ADD MORE MEDIA / FILES TO EXISTING DOCUMENT MODAL --}}
+<div id="cv-add-media-modal" class="cv-modal-backdrop" onclick="if(event.target.id==='cv-add-media-modal') cvCloseModal('cv-add-media-modal')">
+  <div class="cv-modal cv-modal-sm" role="dialog" aria-modal="true" aria-labelledby="cv-add-media-title">
+    <div class="cv-modal-head">
+      <div class="cv-modal-title-row">
+        <span class="cv-modal-title" id="cv-add-media-title">Add More Media / Files</span>
+        <span class="cv-prev-pill" id="cv-add-media-ver-pill">v1</span>
+      </div>
+      <button type="button" class="cv-modal-close" onclick="cvCloseModal('cv-add-media-modal')" aria-label="Close">&times;</button>
+    </div>
+
+    <form id="cv-add-media-form" onsubmit="cvSubmitAddMedia(event)" enctype="multipart/form-data">
+      <input type="hidden" id="add-media-doc-id" value="">
+      <div class="cv-modal-body">
+        <div class="cv-archive-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9A5B00" stroke-width="2" style="flex-shrink:0; margin-top:2px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+          <div>
+            <strong id="cv-add-media-doc-name" style="color:var(--cv-text); display:block;">Loading document...</strong>
+            <div id="cv-add-media-existing" style="margin-top:2px; color:var(--cv-text-secondary);">New files will be attached alongside your existing files without replacing them.</div>
+          </div>
+        </div>
+        <div class="cv-error-box" id="cv-add-media-error"></div>
+
+        <div class="cv-field">
+          <label for="add-file">Select Media / Files (PDF, JPG, PNG, WEBP · Max 15 MB each) <span style="color:#DC2626;">*</span></label>
+          <div class="cv-dropzone" id="add-dropzone" onclick="document.getElementById('add-file').click()">
+            <div style="font-size:0.84rem; font-weight:600; color:var(--cv-text);">Drag and drop files here or <span style="color:#9A5B00; text-decoration:underline; font-weight:700;">Browse File / Media</span></div>
+            <div style="font-size:0.74rem; color:var(--cv-text-muted); margin-top:4px;">Pick one file now, then click Add Another File below to attach more</div>
+            <input type="file" id="add-file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" style="display:none;" onchange="cvAddFilesToQueue('add', this)">
+          </div>
+          <div class="cv-media-list" id="add-media-list"></div>
+          <div class="cv-add-more-row" id="add-add-more-row">
+            <button type="button" class="cv-add-more-media-btn" onclick="document.getElementById('add-file').click()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              Add Another File / Media
+            </button>
+            <span class="cv-media-hint-count" id="add-media-count"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cv-modal-foot">
+        <button type="button" class="cv-btn cv-btn-secondary" onclick="cvCloseModal('cv-add-media-modal')">Cancel</button>
+        <button type="submit" id="cv-add-media-submit" class="cv-btn cv-btn-primary">Attach Media</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 {{-- 5. DOCUMENT PREVIEW MODAL --}}
 <div id="cv-preview-modal" class="cv-modal-backdrop" onclick="if(event.target.id==='cv-preview-modal') cvCloseModal('cv-preview-modal')">
   <div class="cv-modal cv-modal-lg" role="dialog" aria-modal="true" aria-labelledby="cv-preview-title">
@@ -352,6 +425,7 @@
     </div>
 
     <div class="cv-modal-body" style="padding:14px 20px; background:#F6F5F1;">
+      <div id="cv-preview-files-bar" class="cv-preview-files-bar"></div>
       <div id="cv-preview-stage" style="background:#FFFFFF; border:1px solid var(--cv-border); border-radius:10px; min-height:460px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
         <span style="color:var(--cv-text-muted); font-size:0.86rem;">Loading preview...</span>
       </div>
@@ -375,16 +449,34 @@ function cvToast(message, type = 'success') {
 
 function cvOpenModal(id) {
   const el = document.getElementById(id);
-  if (el) el.classList.add('open');
+  if (!el) return;
+  el.classList.add('open');
+  document.body.classList.add('cv-modal-open');
+  const body = el.querySelector('.cv-modal-body');
+  if (body) body.scrollTop = 0;
 }
 
 function cvCloseModal(id) {
   const el = document.getElementById(id);
   if (el) el.classList.remove('open');
+  if (!document.querySelector('.cv-modal-backdrop.open')) {
+    document.body.classList.remove('cv-modal-open');
+  }
   if (id === 'cv-preview-modal') {
     document.getElementById('cv-preview-stage').innerHTML = '';
+    const bar = document.getElementById('cv-preview-files-bar');
+    if (bar) { bar.innerHTML = ''; bar.classList.remove('has-multiple'); }
   }
 }
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    const openModals = document.querySelectorAll('.cv-modal-backdrop.open');
+    if (openModals.length) {
+      cvCloseModal(openModals[openModals.length - 1].id);
+    }
+  }
+});
 
 function cvPickCategoryChip(catId) {
   const sel = document.getElementById('up-category');
@@ -436,34 +528,140 @@ function cvFormatBytes(bytes) {
   return (bytes / 1024).toFixed(1) + ' KB';
 }
 
-function cvHandleFilePicked(inputId, chipId) {
-  const input = document.getElementById(inputId);
-  const chip = document.getElementById(chipId);
-  if (!input || !chip) return;
-  const file = input.files && input.files[0];
-  if (!file) {
-    chip.style.display = 'none';
-    chip.innerHTML = '';
+const CV_ALLOWED_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+const CV_MAX_FILE_BYTES = 15728640;
+const CV_MAX_BATCH_FILES = 10;
+
+const cvMediaQueues = {
+  up: [],
+  ver: [],
+  ren: [],
+  add: [],
+};
+
+const cvQueueErrorBoxMap = {
+  up: 'cv-upload-error',
+  ver: 'cv-version-error',
+  ren: 'cv-renew-error',
+  add: 'cv-add-media-error',
+};
+
+function cvValidateSingleFile(file) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (!CV_ALLOWED_EXTS.includes(ext)) {
+    return `"${file.name}" is not supported. Only PDF, JPG, JPEG, PNG, and WEBP files are allowed.`;
+  }
+  if (file.size <= 0 || file.size > CV_MAX_FILE_BYTES) {
+    return `"${file.name}" must be between 1 byte and 15 MB.`;
+  }
+  return null;
+}
+
+function cvAddFileListToQueue(key, fileList) {
+  const errBox = cvQueueErrorBoxMap[key];
+  const incoming = Array.from(fileList || []);
+  if (!incoming.length) return;
+
+  const queue = cvMediaQueues[key] || (cvMediaQueues[key] = []);
+  const errors = [];
+
+  for (const file of incoming) {
+    if (queue.length >= CV_MAX_BATCH_FILES) {
+      errors.push(`Maximum ${CV_MAX_BATCH_FILES} files can be attached at once.`);
+      break;
+    }
+    const err = cvValidateSingleFile(file);
+    if (err) {
+      errors.push(err);
+      continue;
+    }
+    queue.push(file);
+  }
+
+  if (errors.length && errBox) {
+    cvShowBoxError(errBox, errors[0]);
+  } else if (errBox) {
+    cvShowBoxError(errBox, '');
+  }
+
+  cvRenderMediaQueue(key);
+  const addMore = document.getElementById(key + '-add-more-row');
+  if (addMore && typeof addMore.scrollIntoView === 'function') {
+    addMore.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function cvAddFilesToQueue(key, inputEl) {
+  if (!inputEl) return;
+  if (inputEl.files && inputEl.files.length > 0) {
+    cvAddFileListToQueue(key, inputEl.files);
+  }
+  inputEl.value = '';
+}
+
+function cvRemoveQueuedFile(key, idx) {
+  const queue = cvMediaQueues[key];
+  if (!Array.isArray(queue)) return;
+  queue.splice(idx, 1);
+  cvRenderMediaQueue(key);
+}
+
+function cvClearMediaQueue(key) {
+  cvMediaQueues[key] = [];
+  const input = document.getElementById(key + '-file');
+  if (input) input.value = '';
+  cvRenderMediaQueue(key);
+}
+
+function cvRenderMediaQueue(key) {
+  const queue = cvMediaQueues[key] || [];
+  const listEl = document.getElementById(key + '-media-list');
+  const addMoreRow = document.getElementById(key + '-add-more-row');
+  const countEl = document.getElementById(key + '-media-count');
+  if (!listEl) return;
+
+  if (!queue.length) {
+    listEl.classList.remove('has-items');
+    listEl.innerHTML = '';
+    if (addMoreRow) addMoreRow.classList.remove('is-visible');
+    if (countEl) countEl.textContent = '';
     return;
   }
-  chip.style.display = 'flex';
-  chip.innerHTML = `
-    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">&#10003; Selected: ${cvEscape(file.name)} (${cvFormatBytes(file.size)})</span>
-    <button type="button" onclick="cvClearFile('${inputId}','${chipId}')" style="background:none;border:none;color:#166534;font-weight:700;cursor:pointer;">Remove</button>
-  `;
+
+  listEl.classList.add('has-items');
+  listEl.innerHTML = queue.map((file, idx) => {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const isPdf = ext === 'pdf';
+    const showPrimary = key !== 'add' && idx === 0 && queue.length > 1;
+    return `
+      <div class="cv-media-item">
+        <div class="cv-media-item-left">
+          <span class="cv-media-idx">${idx + 1}</span>
+          <span class="cv-media-type-tag ${isPdf ? 'is-pdf' : 'is-img'}">${isPdf ? 'PDF' : ext.toUpperCase()}</span>
+          <span class="cv-media-name" title="${cvEscape(file.name)}">${cvEscape(file.name)}</span>
+          <span class="cv-media-size">(${cvFormatBytes(file.size)})</span>
+          ${showPrimary ? '<span class="cv-media-primary-tag">Primary</span>' : ''}
+        </div>
+        <button type="button" class="cv-media-remove" onclick="cvRemoveQueuedFile('${key}', ${idx})" aria-label="Remove ${cvEscape(file.name)}">Remove</button>
+      </div>
+    `;
+  }).join('');
+
+  if (addMoreRow) {
+    addMoreRow.classList.add('is-visible');
+    const addBtn = addMoreRow.querySelector('.cv-add-more-media-btn');
+    if (addBtn) {
+      addBtn.style.display = queue.length >= CV_MAX_BATCH_FILES ? 'none' : 'inline-flex';
+    }
+  }
+  if (countEl) {
+    countEl.textContent = `${queue.length} of ${CV_MAX_BATCH_FILES} files selected`;
+  }
 }
 
-function cvClearFile(inputId, chipId) {
-  const input = document.getElementById(inputId);
-  const chip = document.getElementById(chipId);
-  if (input) input.value = '';
-  if (chip) { chip.style.display = 'none'; chip.innerHTML = ''; }
-}
-
-function cvBindDropzone(zoneId, inputId, chipId) {
+function cvBindMultiDropzone(zoneId, queueKey) {
   const zone = document.getElementById(zoneId);
-  const input = document.getElementById(inputId);
-  if (!zone || !input) return;
+  if (!zone) return;
 
   ['dragenter', 'dragover'].forEach(evt => {
     zone.addEventListener(evt, e => { e.preventDefault(); zone.classList.add('dragover'); });
@@ -473,32 +671,34 @@ function cvBindDropzone(zoneId, inputId, chipId) {
   });
   zone.addEventListener('drop', e => {
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      try {
-        const dt = new DataTransfer();
-        dt.items.add(e.dataTransfer.files[0]);
-        input.files = dt.files;
-      } catch (_) {
-        input.files = e.dataTransfer.files;
-      }
-      cvHandleFilePicked(inputId, chipId);
+      cvAddFileListToQueue(queueKey, e.dataTransfer.files);
     }
   });
 }
 
-function cvValidateFileInput(inputId, required = true) {
-  const input = document.getElementById(inputId);
-  const file = input && input.files && input.files[0];
-  if (!file) {
-    return required ? 'Please select a PDF, JPG, or JPEG file (max 15 MB).' : null;
+function cvValidateQueue(key, required = true) {
+  const queue = cvMediaQueues[key] || [];
+  if (!queue.length) {
+    return required ? 'Please select at least one PDF, JPG, PNG, or WEBP file (max 15 MB each).' : null;
   }
-  const ext = (file.name.split('.').pop() || '').toLowerCase();
-  if (!['pdf', 'jpg', 'jpeg'].includes(ext)) {
-    return 'Only PDF, JPG, and JPEG files are allowed.';
-  }
-  if (file.size <= 0 || file.size > 15728640) {
-    return 'Selected file must be between 1 byte and 15 MB.';
+  for (const file of queue) {
+    const err = cvValidateSingleFile(file);
+    if (err) return err;
   }
   return null;
+}
+
+function cvAppendQueueToFormData(formData, key, primaryField = 'document_file', extraField = 'additional_files[]') {
+  const queue = cvMediaQueues[key] || [];
+  formData.delete(primaryField);
+  formData.delete(extraField);
+  queue.forEach((file, idx) => {
+    if (primaryField && idx === 0) {
+      formData.append(primaryField, file, file.name);
+    } else {
+      formData.append(extraField, file, file.name);
+    }
+  });
 }
 
 function cvValidateDateOrder(issueId, expiryId, permId = null) {
@@ -532,9 +732,10 @@ function cvStatusBadgeClass(statusLabel) {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
-  cvBindDropzone('up-dropzone', 'up-file', 'up-file-chip');
-  cvBindDropzone('ver-dropzone', 'ver-file', 'ver-file-chip');
-  cvBindDropzone('ren-dropzone', 'ren-file', 'ren-file-chip');
+  cvBindMultiDropzone('up-dropzone', 'up');
+  cvBindMultiDropzone('ver-dropzone', 'ver');
+  cvBindMultiDropzone('ren-dropzone', 'ren');
+  cvBindMultiDropzone('add-dropzone', 'add');
 });
 
 function cvShowBoxError(boxId, message) {
@@ -554,7 +755,7 @@ function cvOpenUploadModal(defaultCategoryId = null) {
   document.getElementById('up-tx-date').value = window.vaultTodayIso;
   document.getElementById('up-issue-date').value = window.vaultTodayIso;
   document.getElementById('up-payment-mode').value = 'Bank';
-  cvClearFile('up-file', 'up-file-chip');
+  cvClearMediaQueue('up');
   cvTogglePermanent('up-permanent', 'up-expiry-date', 'up-expiry-group');
   cvShowBoxError('cv-upload-error', '');
   if (defaultCategoryId) {
@@ -570,11 +771,12 @@ async function cvSubmitUpload(e) {
   cvShowBoxError('cv-upload-error', '');
   const dateErr = cvValidateDateOrder('up-issue-date', 'up-expiry-date', 'up-permanent');
   if (dateErr) { cvShowBoxError('cv-upload-error', dateErr); return; }
-  const fileErr = cvValidateFileInput('up-file', true);
+  const fileErr = cvValidateQueue('up', true);
   if (fileErr) { cvShowBoxError('cv-upload-error', fileErr); return; }
 
   const btn = document.getElementById('cv-upload-submit');
   const formData = new FormData(document.getElementById('cv-upload-form'));
+  cvAppendQueueToFormData(formData, 'up', 'document_file', 'additional_files[]');
 
   btn.disabled = true;
   btn.textContent = 'Uploading...';
@@ -605,7 +807,7 @@ async function cvOpenUpdateVersionModal(docId) {
     return;
   }
   cvShowBoxError('cv-version-error', '');
-  cvClearFile('ver-file', 'ver-file-chip');
+  cvClearMediaQueue('ver');
   document.getElementById('ver-doc-id').value = docId;
   document.getElementById('cv-version-archive-desc').textContent = 'Loading previous version details...';
   cvOpenModal('cv-version-modal');
@@ -645,13 +847,14 @@ async function cvSubmitVersion(e) {
   cvShowBoxError('cv-version-error', '');
   const dateErr = cvValidateDateOrder('ver-issue-date', 'ver-expiry-date', 'ver-permanent');
   if (dateErr) { cvShowBoxError('cv-version-error', dateErr); return; }
-  const fileErr = cvValidateFileInput('ver-file', true);
+  const fileErr = cvValidateQueue('ver', true);
   if (fileErr) { cvShowBoxError('cv-version-error', fileErr); return; }
 
   const docId = document.getElementById('ver-doc-id').value;
   const btn = document.getElementById('cv-version-submit');
   const prevText = btn.textContent;
   const formData = new FormData(document.getElementById('cv-version-form'));
+  cvAppendQueueToFormData(formData, 'ver', 'document_file', 'additional_files[]');
 
   btn.disabled = true;
   btn.textContent = 'Saving...';
@@ -682,7 +885,7 @@ async function cvOpenRenewModal(docId) {
     return;
   }
   cvShowBoxError('cv-renew-error', '');
-  cvClearFile('ren-file', 'ren-file-chip');
+  cvClearMediaQueue('ren');
   document.getElementById('ren-doc-id').value = docId;
   document.getElementById('cv-renew-archive-desc').textContent = 'Loading current policy details...';
   cvOpenModal('cv-renew-modal');
@@ -719,13 +922,14 @@ async function cvSubmitRenewal(e) {
   cvShowBoxError('cv-renew-error', '');
   const dateErr = cvValidateDateOrder('ren-issue-date', 'ren-expiry-date', null);
   if (dateErr) { cvShowBoxError('cv-renew-error', dateErr); return; }
-  const fileErr = cvValidateFileInput('ren-file', true);
+  const fileErr = cvValidateQueue('ren', true);
   if (fileErr) { cvShowBoxError('cv-renew-error', fileErr); return; }
 
   const docId = document.getElementById('ren-doc-id').value;
   const btn = document.getElementById('cv-renew-submit');
   const prevText = btn.textContent;
   const formData = new FormData(document.getElementById('cv-renew-form'));
+  cvAppendQueueToFormData(formData, 'ren', 'document_file', 'additional_files[]');
 
   btn.disabled = true;
   btn.textContent = 'Saving...';
@@ -750,12 +954,117 @@ async function cvSubmitRenewal(e) {
   }
 }
 
-let cvPreviewRequestSeq = 0;
+async function cvOpenAddMediaModal(docId) {
+  if (window.isReadOnly) {
+    cvToast('You have read-only access.', 'error');
+    return;
+  }
+  cvShowBoxError('cv-add-media-error', '');
+  cvClearMediaQueue('add');
+  document.getElementById('add-media-doc-id').value = String(docId);
+  document.getElementById('cv-add-media-doc-name').textContent = 'Loading document...';
+  document.getElementById('cv-add-media-existing').textContent = 'New files will be attached alongside existing files without replacing them.';
+  cvOpenModal('cv-add-media-modal');
 
-async function cvOpenPreviewModal(docId, versionId = null) {
+  try {
+    const res = await fetch(`${window.vaultBaseUrl}/document/${docId}`, {
+      headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(cvExtractFetchError(res, data, 'Could not load document.'));
+    const d = data.document;
+    const count = Number(d.file_count || 0);
+    document.getElementById('cv-add-media-doc-name').textContent = d.title;
+    document.getElementById('cv-add-media-ver-pill').textContent = `v${d.current_version}`;
+    document.getElementById('cv-add-media-existing').textContent = count > 0
+      ? `Currently ${count} file${count === 1 ? '' : 's'} attached to v${d.current_version}. New files will be added alongside them.`
+      : `Attach one or more PDF or image files to v${d.current_version}.`;
+  } catch (err) {
+    cvShowBoxError('cv-add-media-error', err.message);
+  }
+}
+
+async function cvSubmitAddMedia(e) {
+  e.preventDefault();
+  cvShowBoxError('cv-add-media-error', '');
+  const fileErr = cvValidateQueue('add', true);
+  if (fileErr) { cvShowBoxError('cv-add-media-error', fileErr); return; }
+
+  const docId = document.getElementById('add-media-doc-id').value;
+  const btn = document.getElementById('cv-add-media-submit');
+  const prevText = btn.textContent;
+  const formData = new FormData();
+  cvAppendQueueToFormData(formData, 'add', null, 'media_files[]');
+
+  btn.disabled = true;
+  btn.textContent = 'Attaching...';
+  try {
+    const res = await fetch(`${window.vaultBaseUrl}/document/${docId}/media`, {
+      method: 'POST',
+      headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: formData
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(cvExtractFetchError(res, data, 'Could not attach media files.'));
+    }
+    cvCloseModal('cv-add-media-modal');
+    cvToast(data.message || 'Additional media files attached.');
+    setTimeout(() => window.location.reload(), 450);
+  } catch (err) {
+    cvShowBoxError('cv-add-media-error', err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
+}
+
+let cvPreviewRequestSeq = 0;
+let cvPreviewState = { files: [], baseMeta: '', docTitle: '', verNum: 1 };
+
+function cvSelectPreviewFile(idx) {
+  const files = cvPreviewState.files || [];
+  const file = files[idx];
+  const stage = document.getElementById('cv-preview-stage');
+  const dlBtn = document.getElementById('cv-preview-download');
+  const metaEl = document.getElementById('cv-preview-meta');
+
+  document.querySelectorAll('#cv-preview-files-bar .cv-preview-file-tab').forEach((btn, i) => {
+    btn.classList.toggle('active', i === idx);
+  });
+
+  if (!file || !file.preview_url) {
+    if (dlBtn) dlBtn.style.display = 'none';
+    stage.innerHTML = `<div style="text-align:center; padding:3rem 1.5rem; color:var(--cv-text-muted);">
+      <div style="font-weight:700; color:var(--cv-text); margin-bottom:6px;">No file attached to version v${cvPreviewState.verNum}</div>
+      <div style="font-size:0.84rem;">Use Add Media, Update Version, or Renew Policy to attach a PDF or image file.</div>
+    </div>`;
+    return;
+  }
+
+  if (dlBtn) {
+    dlBtn.href = file.download_url || file.preview_url;
+    dlBtn.style.display = 'inline-flex';
+  }
+  if (metaEl) {
+    const sizeText = file.size_kb ? ` (${file.size_kb} KB)` : '';
+    metaEl.textContent = `${cvPreviewState.baseMeta} · File ${idx + 1} of ${files.length}: ${file.original_name || 'Document'}${sizeText}`;
+  }
+
+  const isImg = Boolean(file.is_image) || (file.mime && file.mime.startsWith('image/'));
+  if (isImg) {
+    stage.innerHTML = `<img src="${cvEscape(file.preview_url)}" alt="${cvEscape(file.original_name || cvPreviewState.docTitle)}" style="max-width:100%; max-height:70vh; object-fit:contain; display:block;">`;
+  } else {
+    stage.innerHTML = `<iframe src="${cvEscape(file.preview_url)}" title="${cvEscape(file.original_name || cvPreviewState.docTitle)}" style="width:100%; height:68vh; border:none;"></iframe>`;
+  }
+}
+
+async function cvOpenPreviewModal(docId, versionId = null, fileId = null) {
   const reqId = ++cvPreviewRequestSeq;
   const stage = document.getElementById('cv-preview-stage');
+  const bar = document.getElementById('cv-preview-files-bar');
   stage.innerHTML = '<span style="color:var(--cv-text-muted); padding:2rem;">Loading preview...</span>';
+  if (bar) { bar.innerHTML = ''; bar.classList.remove('has-multiple'); }
   cvOpenModal('cv-preview-modal');
 
   try {
@@ -773,44 +1082,63 @@ async function cvOpenPreviewModal(docId, versionId = null) {
     }
 
     const verNum = targetVersion ? targetVersion.version_number : d.current_version;
-    const previewUrl = targetVersion ? targetVersion.preview_url : d.file_preview_url;
-    const downloadUrl = targetVersion ? targetVersion.download_url : d.file_download_url;
-    const mime = targetVersion ? targetVersion.file_mime : d.file_mime;
-    const fileName = targetVersion ? targetVersion.file_original_name : d.file_original_name;
     const issueStr = targetVersion ? targetVersion.issue_date : d.issue_date;
     const expiryStr = targetVersion ? targetVersion.expiry_date : d.expiry_date;
     const statusLabel = targetVersion ? targetVersion.version_status : d.computed_status_label;
     const issuer = targetVersion ? (targetVersion.purchase_from || '—') : (d.purchase_from || '—');
+
+    let files = targetVersion
+      ? (Array.isArray(targetVersion.files) ? targetVersion.files : [])
+      : (Array.isArray(d.files) ? d.files : []);
+
+    if (!files.length) {
+      const fallbackPreview = targetVersion ? targetVersion.preview_url : d.file_preview_url;
+      const fallbackDownload = targetVersion ? targetVersion.download_url : d.file_download_url;
+      if (fallbackPreview) {
+        files = [{
+          id: null,
+          original_name: targetVersion ? targetVersion.file_original_name : d.file_original_name,
+          mime: targetVersion ? targetVersion.file_mime : d.file_mime,
+          size_kb: targetVersion ? targetVersion.file_size_kb : d.file_size_kb,
+          preview_url: fallbackPreview,
+          download_url: fallbackDownload,
+        }];
+      }
+    }
 
     document.getElementById('cv-preview-title').textContent = d.title;
     document.getElementById('cv-preview-version').textContent = `v${verNum}`;
     const statusEl = document.getElementById('cv-preview-status');
     statusEl.textContent = statusLabel;
     statusEl.className = cvStatusBadgeClass(statusLabel);
-    document.getElementById('cv-preview-meta').textContent =
-      `${d.category_name} · Purchase From: ${issuer} · Issue: ${issueStr || '—'} · Expiry: ${expiryStr || '—'}${fileName ? ' · File: ' + fileName : ''}`;
 
-    const dlBtn = document.getElementById('cv-preview-download');
-    if (downloadUrl) {
-      dlBtn.href = downloadUrl;
-      dlBtn.style.display = 'inline-flex';
-    } else {
-      dlBtn.style.display = 'none';
-    }
+    const baseMeta = `${d.category_name} · Purchase From: ${issuer} · Issue: ${issueStr || '—'} · Expiry: ${expiryStr || '—'}`;
+    cvPreviewState = { files, baseMeta, docTitle: d.title, verNum };
 
-    if (!previewUrl) {
-      stage.innerHTML = `<div style="text-align:center; padding:3rem 1.5rem; color:var(--cv-text-muted);">
-        <div style="font-weight:700; color:var(--cv-text); margin-bottom:6px;">No file attached to version v${verNum}</div>
-        <div style="font-size:0.84rem;">Use Update Version or Renew Policy to attach a PDF or JPG copy.</div>
-      </div>`;
+    if (!files.length) {
+      document.getElementById('cv-preview-meta').textContent = baseMeta;
+      cvSelectPreviewFile(0);
       return;
     }
 
-    if (mime && mime.startsWith('image/')) {
-      stage.innerHTML = `<img src="${cvEscape(previewUrl)}" alt="${cvEscape(d.title)}" style="max-width:100%; max-height:70vh; object-fit:contain; display:block;">`;
-    } else {
-      stage.innerHTML = `<iframe src="${cvEscape(previewUrl)}" title="${cvEscape(d.title)}" style="width:100%; height:68vh; border:none;"></iframe>`;
+    let initialIdx = 0;
+    if (fileId !== null && fileId !== undefined) {
+      const foundIdx = files.findIndex(f => Number(f.id) === Number(fileId));
+      if (foundIdx >= 0) initialIdx = foundIdx;
     }
+
+    if (bar && files.length > 1) {
+      bar.classList.add('has-multiple');
+      bar.innerHTML = `<span class="cv-preview-files-label">Attached Files (${files.length}):</span>` +
+        files.map((f, idx) => `
+          <button type="button" class="cv-preview-file-tab ${idx === initialIdx ? 'active' : ''}" onclick="cvSelectPreviewFile(${idx})" title="${cvEscape(f.original_name || ('File ' + (idx + 1)))}">
+            <span>${idx + 1}.</span>
+            <span class="cv-preview-file-tab-name">${cvEscape(f.original_name || ('File ' + (idx + 1)))}</span>
+          </button>
+        `).join('');
+    }
+
+    cvSelectPreviewFile(initialIdx);
   } catch (err) {
     stage.innerHTML = `<div style="padding:2rem; color:#B91C1C; font-weight:600;">${cvEscape(err.message)}</div>`;
   }

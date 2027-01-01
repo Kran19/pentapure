@@ -39,6 +39,7 @@
           };
           $isIns = $doc->is_insurance;
           $ver = max(1, (int) ($doc->current_version ?: 1));
+          $currentFileCount = $doc->current_file_count;
           $txDateStr = $doc->transaction_date?->format('d M Y') ?? $doc->created_at?->timezone('Asia/Kolkata')->format('d M Y');
           $isImg = $doc->file_mime && str_starts_with($doc->file_mime, 'image/');
           $isUrgentDate = in_array($statusKey, ['EXPIRED', 'EXPIRING_SOON'], true);
@@ -59,6 +60,12 @@
                 {{ $doc->title }}
               </span>
               <span class="cv-badge-ver">v{{ $ver }}</span>
+              @if($currentFileCount > 1)
+                <button type="button" class="cv-media-count-pill" onclick="cvOpenPreviewModal({{ $doc->id }})" title="Preview all {{ $currentFileCount }} attached files">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+                  {{ $currentFileCount }} files
+                </button>
+              @endif
             </div>
           </td>
           <td class="cv-col-dates" style="white-space:nowrap;">
@@ -141,6 +148,10 @@
                         {{ $isIns ? 'Resume Policy' : 'Resume Document' }}
                       </button>
                     @else
+                      <button type="button" class="cv-btn cv-btn-secondary cv-btn-sm" onclick="cvOpenAddMediaModal({{ $doc->id }})" title="Attach more photos or PDFs to v{{ $ver }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        Add Media
+                      </button>
                       @if($isIns)
                         <button type="button" class="cv-btn cv-btn-outline-yellow cv-btn-sm" onclick="cvOpenRenewModal({{ $doc->id }})">
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
@@ -197,30 +208,61 @@
                     $vDateSpan = $v->is_lifetime
                         ? 'Issued ' . ($v->issue_date?->format('d M Y') ?? '—')
                         : ($v->issue_date?->format('d M Y') ?? '—') . ' – ' . ($v->expiry_date?->format('d M Y') ?? '—');
+                    $vFiles = $v->resolvedFileEntries($vaultBasePath);
+                    $vFileCount = count($vFiles);
                   @endphp
                   <div class="cv-version-line">
                     <div class="cv-version-info">
                       <strong style="color:var(--cv-text);">v{{ $v->version_number }}</strong>
                       <span>&bull;</span>
-                      <span>{{ $v->file_original_name ?: $v->document_name }}</span>
+                      @if($vFileCount > 1)
+                        <span>{{ $vFileCount }} attached files</span>
+                      @else
+                        <span>{{ $v->file_original_name ?: $v->document_name }}</span>
+                      @endif
                       <span style="color:var(--cv-text-muted);">({{ $vDateSpan }})</span>
                       <span class="cv-badge {{ $vBadgeCls }}">{{ $vStatusText }}</span>
                     </div>
                     <div class="cv-version-links">
-                      @if($v->file_path)
-                        <button type="button" class="cv-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }})">
+                      @if($vFileCount === 1)
+                        <button type="button" class="cv-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }}, {{ $vFiles[0]['id'] !== null ? $vFiles[0]['id'] : 'null' }})">
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                           View
                         </button>
-                        <a href="{{ url($vaultBasePath . '/version/' . $v->id . '/file?download=1') }}" class="cv-inline-link">
+                        <a href="{{ $vFiles[0]['download_url'] }}" class="cv-inline-link">
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                           Download
                         </a>
+                      @elseif($vFileCount > 1)
+                        <button type="button" class="cv-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }})">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                          Preview All ({{ $vFileCount }})
+                        </button>
                       @else
                         <span style="font-size:0.74rem; color:var(--cv-text-muted);">No file attached</span>
                       @endif
                     </div>
                   </div>
+                  @if($vFileCount > 1)
+                    <div class="cv-version-files-sublist">
+                      @foreach($vFiles as $vfIdx => $vf)
+                        <div class="cv-version-file-item">
+                          <div class="cv-version-file-left">
+                            <span class="cv-media-idx">{{ $vfIdx + 1 }}</span>
+                            <span class="cv-media-type-tag {{ $vf['is_image'] ? 'is-img' : 'is-pdf' }}">{{ $vf['is_image'] ? 'IMG' : 'PDF' }}</span>
+                            <span class="cv-media-name" title="{{ $vf['original_name'] }}">{{ $vf['original_name'] }}</span>
+                            @if(!empty($vf['size_kb']))
+                              <span class="cv-media-size">({{ $vf['size_kb'] }} KB)</span>
+                            @endif
+                          </div>
+                          <div class="cv-version-links">
+                            <button type="button" class="cv-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $v->id }}, {{ $vf['id'] !== null ? $vf['id'] : 'null' }})">View</button>
+                            <a href="{{ $vf['download_url'] }}" class="cv-inline-link">Download</a>
+                          </div>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
                 @empty
                   <div class="cv-version-line">
                     <span>v{{ $ver }} &bull; {{ $doc->title }}</span>

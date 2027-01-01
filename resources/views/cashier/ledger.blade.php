@@ -157,14 +157,16 @@
         🏢 BRANCH: {{ strtoupper($currentBranch) }}
       </span>
     @endif
-    @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN']))
+    @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN']) && empty($isReadOnly))
       <button type="button" class="btn btn-sm" onclick="confirmClearLedgerData()" style="width:auto; padding:0.5rem 1.1rem; background:#dc2626; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer;" title="Permanently clear all cashier ledger transactions, bills, and logs">
         🗑️ Clear All Ledger Data
       </button>
     @endif
+    @if(empty($isReadOnly))
     <button type="button" class="btn btn-sm" onclick="recoverOldBillsPrompt()" style="width:auto; padding:0.5rem 1rem; background:#2563eb; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:0.4rem;" title="Scan server disk and recover old bill images">
       🔄 Recover Bills
     </button>
+    @endif
     <button id="header-export-pdf-btn" class="btn btn-sm" style="width:auto; padding:0.5rem 1.1rem; display:flex; align-items:center; gap:0.4rem; font-weight:600;" onclick="const q = (document.getElementById('ledger-search-input')?.value || '').trim(); if (q) { exportSearchPdfDirect(); } else { app.downloadCashierPdf(); }">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       <span class="export-pdf-label">Export PDF</span>
@@ -370,11 +372,15 @@
               @endif
             </td>
             <td style="padding:12px; text-align:center;">
+              @if(empty($isReadOnly))
               <div style="display:flex; justify-content:center; gap:6px;">
                 <button class="btn btn-sm" onclick="app.uploadBillPrompt({{ $t['id'] }})" title="Attach Bill" style="padding:4px 8px; font-size:0.75rem;">📎</button>
                 <button class="btn btn-sm btn-secondary" onclick="app.editTransaction({{ $t['id'] }})" title="Edit" style="padding:4px 8px; font-size:0.75rem;">✏️</button>
                 <button class="btn btn-sm btn-danger" onclick="app.deleteTransaction({{ $t['id'] }})" title="Delete" style="padding:4px 8px; font-size:0.75rem;">🗑️</button>
               </div>
+              @else
+                <span style="font-size:0.75rem; color:var(--text-muted); font-weight:600;">View Only</span>
+              @endif
             </td>
           </tr>
         @empty
@@ -887,11 +893,14 @@
             ${billsHtml}
           </td>
           <td style="padding:12px; text-align:center;">
-            <div style="display:flex; justify-content:center; gap:6px;">
-              <button class="btn btn-sm" onclick="app.uploadBillPrompt(${t.id})" title="Attach Bill" style="padding:4px 8px; font-size:0.75rem;">📎</button>
-              <button class="btn btn-sm btn-secondary" onclick="app.editTransaction(${t.id})" title="Edit" style="padding:4px 8px; font-size:0.75rem;">✏️</button>
-              <button class="btn btn-sm btn-danger" onclick="app.deleteTransaction(${t.id})" title="Delete" style="padding:4px 8px; font-size:0.75rem;">🗑️</button>
-            </div>
+            ${window.isReadOnly
+              ? `<span style="font-size:0.75rem; color:var(--text-muted); font-weight:600;">View Only</span>`
+              : `<div style="display:flex; justify-content:center; gap:6px;">
+                  <button class="btn btn-sm" onclick="app.uploadBillPrompt(${t.id})" title="Attach Bill" style="padding:4px 8px; font-size:0.75rem;">📎</button>
+                  <button class="btn btn-sm btn-secondary" onclick="app.editTransaction(${t.id})" title="Edit" style="padding:4px 8px; font-size:0.75rem;">✏️</button>
+                  <button class="btn btn-sm btn-danger" onclick="app.deleteTransaction(${t.id})" title="Delete" style="padding:4px 8px; font-size:0.75rem;">🗑️</button>
+                </div>`
+            }
           </td>
         </tr>
       `;
@@ -1246,6 +1255,10 @@
   }
 
   function recoverOldBillsPrompt() {
+    if (window.isReadOnly) {
+      if (typeof Swal !== 'undefined') Swal.fire('View-Only Mode', 'You have View-Only permission for Cashier Ledger.', 'warning');
+      return;
+    }
     Swal.fire({
       title: 'Scan & Recover Bill Images?',
       html: 'This will search server directories, backups, and storage locations for your uploaded bill images and restore them automatically.<br><br>Do you want to proceed?',
@@ -1340,6 +1353,10 @@
   }
 
   function confirmClearLedgerData() {
+    if (window.isReadOnly) {
+      if (typeof Swal !== 'undefined') Swal.fire('View-Only Mode', 'You have View-Only permission for Cashier Ledger.', 'warning');
+      return;
+    }
     if (!confirm('Are you sure you want to permanently clear ALL cashier ledger transactions, bills, and logs? This will wipe all transaction history. Users and categories will remain 100% intact.')) {
       return;
     }

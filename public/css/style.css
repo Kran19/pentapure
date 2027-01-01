@@ -1947,6 +1947,9 @@ body:not(.admin-mode) a.btn:not(.btn-danger):not([style*="background:#ef4444"]):
   background: rgba(43, 36, 28, 0.45) !important;
   backdrop-filter: blur(4px) !important;
   -webkit-backdrop-filter: blur(4px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  padding: 16px;
 }
 
 .modal-content {
@@ -1955,6 +1958,10 @@ body:not(.admin-mode) a.btn:not(.btn-danger):not([style*="background:#ef4444"]):
   border-radius: var(--radius-lg, 16px) !important;
   box-shadow: 0 20px 40px rgba(43, 36, 28, 0.15) !important;
   color: var(--text-main, #2A2A2A) !important;
+  max-height: calc(100vh - 32px) !important;
+  max-height: calc(100dvh - 32px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
 }
 
 /* SweetAlert2 Popup Overlay & Dialog Box */

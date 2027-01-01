@@ -113,7 +113,8 @@ class AuthMiddleware
                 'admin_dashboard' => ['admin_dashboard', 'stock_manager_home'],
                 'sales_history' => ['sales_history'],
                 'sales_order_mutate' => ['sales_action', 'sales_history'],
-                'cashier_bill_manage' => ['cashier_history', 'cashier_action'],
+                'cashier_bill_manage' => ['cashier_history', 'cashier_action', 'cashier_ledger'],
+                'cashier_tx_manage' => ['cashier_history', 'cashier_ledger'],
                 'dispatch_history' => ['dispatch_history', 'dispatch_report'],
                 'dispatch_report' => ['dispatch_report', 'dispatch_history'],
                 'dispatch_lr_read' => ['dispatch_history', 'dispatch_report', 'dispatch_action', 'sales_history', 'sales_action', 'admin_dispatch_activity', 'admin_dashboard', 'stock_manager_home'],
@@ -440,7 +441,7 @@ class AuthMiddleware
             if (in_array($vhSub, ['notifications', 'reminders'])) return 'vault_hub_notifications';
             if (in_array($vhSub, ['activity-log'])) return 'vault_hub_activity_log';
             if (in_array($vhSub, ['upload', 'action'])) return 'vault_hub_document_write';
-            if (in_array($vhSub, ['document', 'version', 'renewal'])) {
+            if (in_array($vhSub, ['document', 'version', 'renewal', 'file'])) {
                 if ($request->isMethod('GET')) {
                     return 'vault_hub_document_read';
                 }
@@ -456,7 +457,7 @@ class AuthMiddleware
             }
             return 'admin_dashboard';
         }
-        if ($section === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) return 'cashier_history';
+        if ($section === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) return 'cashier_tx_manage';
         if (in_array($section, ['action', 'outward'])) return 'stock_manager_action';
         if (in_array($section, ['history'])) {
             if ($action === 'dispatch' || $subaction === 'dispatch') return 'dispatch_history';

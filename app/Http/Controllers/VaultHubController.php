@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\VaultActivityLog;
 use App\Models\VaultCategory;
 use App\Models\VaultDocument;
+use App\Models\VaultDocumentFile;
 use App\Models\VaultDocumentRenewal;
 use App\Models\VaultDocumentVersion;
 use App\Models\VaultNotification;
@@ -79,6 +80,104 @@ class VaultHubController extends Controller
             ->get()
             ->sortBy(fn ($c) => $order[$c->slug] ?? 99)
             ->values();
+    }
+
+    protected function vaultDocRelations(bool $withCreator = true): array
+    {
+        $rels = ['category', 'versions.uploader'];
+        if (VaultDocument::hasFilesTable()) {
+            $rels[] = 'versions.files';
+        }
+        if ($withCreator) {
+            $rels[] = 'creator';
+            $rels[] = 'stoppedByUser';
+        }
+
+        return $rels;
+    }
+
+    /**
+     * Collects primary `document_file` + optional `additional_files[]` (or `media_files[]`) into a single batch
+     * and validates/stores them atomically via VaultFileService.
+     *
+     * @return array<int, array{path:string,original_name:string,mime:string,size:int,checksum:string}>
+     */
+    protected function storeIncomingVaultFiles(Request $request, array $arrayFieldNames = ['additional_files']): array
+    {
+        $entries = [];
+
+        if ($request->hasFile('document_file')) {
+            $primary = $request->file('document_file');
+            if (is_array($primary)) {
+                foreach ($primary as $idx => $file) {
+                    if ($file instanceof \Illuminate\Http\UploadedFile) {
+                        $entries[] = ['file' => $file, 'field' => $idx === 0 ? 'document_file' : "document_file.{$idx}"];
+                    }
+                }
+            } elseif ($primary instanceof \Illuminate\Http\UploadedFile) {
+                $entries[] = ['file' => $primary, 'field' => 'document_file'];
+            }
+        }
+
+        foreach ($arrayFieldNames as $fieldName) {
+            if ($request->hasFile($fieldName)) {
+                $extra = $request->file($fieldName);
+                $extraList = is_array($extra) ? $extra : [$extra];
+                foreach ($extraList as $idx => $file) {
+                    if ($file instanceof \Illuminate\Http\UploadedFile) {
+                        $entries[] = ['file' => $file, 'field' => "{$fieldName}.{$idx}"];
+                    }
+                }
+            }
+        }
+
+        if (count($entries) > 10) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'additional_files' => ['You can upload at most 10 files in a single submission.'],
+            ]);
+        }
+
+        if (empty($entries)) {
+            return [];
+        }
+
+        return $this->fileService->storeBatch($entries);
+    }
+
+    /**
+     * Persist stored file metadata rows in `vault_document_files` when the table is migrated.
+     *
+     * @param  array<int, array{path:string,original_name:string,mime:string,size:int,checksum:string}>  $storedFiles
+     * @return array<int, VaultDocumentFile>
+     */
+    protected function persistVersionFiles(
+        VaultDocument $doc,
+        VaultDocumentVersion $version,
+        array $storedFiles,
+        ?int $userId,
+        int $startSortOrder = 1
+    ): array {
+        if (empty($storedFiles) || ! VaultDocument::hasFilesTable()) {
+            return [];
+        }
+
+        $created = [];
+        $order = $startSortOrder;
+        foreach ($storedFiles as $meta) {
+            $created[] = VaultDocumentFile::create([
+                'vault_document_id' => $doc->id,
+                'vault_document_version_id' => $version->id,
+                'sort_order' => $order++,
+                'file_path' => $meta['path'],
+                'file_original_name' => $meta['original_name'],
+                'file_mime' => $meta['mime'],
+                'file_size' => $meta['size'],
+                'file_checksum' => $meta['checksum'],
+                'uploaded_by' => $userId,
+            ]);
+        }
+
+        return $created;
     }
 
     protected function applySearchFilter(Builder $query, string $search): void
@@ -253,7 +352,7 @@ class VaultHubController extends Controller
             if (!$allowed) {
                 return null;
             }
-            $baseQuery = VaultDocument::with(['category', 'versions.uploader', 'creator', 'stoppedByUser'])
+            $baseQuery = VaultDocument::with($this->vaultDocRelations(true))
                 ->inVault($slug)
                 ->notArchived();
 
@@ -391,7 +490,7 @@ class VaultHubController extends Controller
             : $remQuery->orderBy('expiry_date', 'asc')->limit(15)->get();
 
         // Combined Company Documents Overview Table across all 3 vaults
-        $docsQuery = VaultDocument::with(['category', 'versions.uploader', 'creator', 'stoppedByUser'])
+        $docsQuery = VaultDocument::with($this->vaultDocRelations(true))
             ->notArchived();
 
         if (in_array($categorySlug, [
@@ -542,7 +641,7 @@ class VaultHubController extends Controller
             $expiryReminders = collect();
         }
 
-        $docsQuery = VaultDocument::with(['category', 'versions.uploader', 'creator', 'stoppedByUser'])
+        $docsQuery = VaultDocument::with($this->vaultDocRelations(true))
             ->inVault($vaultSlug);
 
         if ($statusFilter !== '') {
@@ -831,10 +930,19 @@ class VaultHubController extends Controller
             'reminder_days_before' => ['nullable', 'integer', 'min:1', 'max:365'],
             'renewal_fee' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
             'notes' => ['nullable', 'string', 'max:3000'],
-            'document_file' => ['required', 'file', 'max:15360'],
+            'document_file' => ['required_without:additional_files', 'file', 'max:15360'],
+            'additional_files' => ['nullable', 'array', 'max:9'],
+            'additional_files.*' => ['file', 'max:15360'],
         ]);
 
-        $uploadedFileMeta = $this->fileService->store($request->file('document_file'));
+        $storedFiles = $this->storeIncomingVaultFiles($request, ['additional_files']);
+        if (empty($storedFiles)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'document_file' => ['Please select at least one document or media file to upload.'],
+            ]);
+        }
+
+        $uploadedFileMeta = $storedFiles[0];
         $category = VaultCategory::findOrFail((int) $validated['vault_category_id']);
         $actor = $this->authUser();
         $userId = isset($actor['id']) ? (int) $actor['id'] : null;
@@ -848,6 +956,7 @@ class VaultHubController extends Controller
                 $validated,
                 $isLifetime,
                 $uploadedFileMeta,
+                $storedFiles,
                 $category,
                 $userId,
                 $purchaseFrom,
@@ -880,7 +989,7 @@ class VaultHubController extends Controller
                     'updated_by' => $userId,
                 ]);
 
-                VaultDocumentVersion::create([
+                $version = VaultDocumentVersion::create([
                     'vault_document_id' => $doc->id,
                     'version_number' => 1,
                     'is_current' => true,
@@ -901,33 +1010,41 @@ class VaultHubController extends Controller
                     'uploaded_by' => $userId,
                 ]);
 
-                return $doc->load(['category', 'versions']);
+                $this->persistVersionFiles($doc, $version, $storedFiles, $userId, 1);
+
+                return $doc->load($this->vaultDocRelations(false));
             });
         } catch (\Throwable $e) {
-            $this->fileService->deleteIfUnused($uploadedFileMeta['path']);
+            $this->fileService->deleteBatch($storedFiles);
             throw $e;
         }
+
+        $fileCount = count($storedFiles);
+        $fileNote = $fileCount > 1 ? " with {$fileCount} files" : '';
 
         $this->notificationService->recordUploadNotification($document, $userId);
         $this->notificationService->syncForDocument($document);
         $this->activityService->log(
             VaultActivityLog::TYPE_DOCUMENT_UPLOADED,
-            "Uploaded \"{$document->title}\" (v1) to {$category->name}.",
+            "Uploaded \"{$document->title}\" (v1{$fileNote}) to {$category->name}.",
             $document,
             1,
             $actor,
             $request
         );
 
+        $msg = "Document \"{$document->title}\" uploaded successfully (v1{$fileNote}).";
+
         if ($request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'success' => true,
-                'message' => "Document \"{$document->title}\" uploaded successfully (v1).",
+                'message' => $msg,
+                'file_count' => $fileCount,
                 'document' => $document,
             ], 201);
         }
 
-        return redirect()->back()->with('success', "Document \"{$document->title}\" uploaded successfully (v1).");
+        return redirect()->back()->with('success', $msg);
     }
 
     /**
@@ -957,10 +1074,19 @@ class VaultHubController extends Controller
                 : ['required', 'date', 'after_or_equal:issue_date'],
             'payment_mode' => ['nullable', 'string', Rule::in(VaultDocument::PAYMENT_MODES)],
             'notes' => ['nullable', 'string', 'max:3000'],
-            'document_file' => ['required', 'file', 'max:15360'],
+            'document_file' => ['required_without:additional_files', 'file', 'max:15360'],
+            'additional_files' => ['nullable', 'array', 'max:9'],
+            'additional_files.*' => ['file', 'max:15360'],
         ]);
 
-        $uploadedFileMeta = $this->fileService->store($request->file('document_file'));
+        $storedFiles = $this->storeIncomingVaultFiles($request, ['additional_files']);
+        if (empty($storedFiles)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'document_file' => ['Please select at least one replacement document or media file.'],
+            ]);
+        }
+
+        $uploadedFileMeta = $storedFiles[0];
         $actor = $this->authUser();
         $userId = isset($actor['id']) ? (int) $actor['id'] : null;
 
@@ -975,6 +1101,7 @@ class VaultHubController extends Controller
                 $validated,
                 $isLifetime,
                 $uploadedFileMeta,
+                $storedFiles,
                 $userId,
                 $purchaseFrom,
                 $transactionDate,
@@ -993,7 +1120,7 @@ class VaultHubController extends Controller
                         'version_status' => 'SUPERSEDED',
                     ]);
 
-                VaultDocumentVersion::create([
+                $newVersion = VaultDocumentVersion::create([
                     'vault_document_id' => $locked->id,
                     'version_number' => $nextVersion,
                     'is_current' => true,
@@ -1013,6 +1140,8 @@ class VaultHubController extends Controller
                     'file_checksum' => $uploadedFileMeta['checksum'],
                     'uploaded_by' => $userId,
                 ]);
+
+                $this->persistVersionFiles($locked, $newVersion, $storedFiles, $userId, 1);
 
                 $locked->title = trim($validated['title']);
                 $locked->purchase_from = $purchaseFrom;
@@ -1038,18 +1167,21 @@ class VaultHubController extends Controller
                 $locked->save();
             });
         } catch (\Throwable $e) {
-            $this->fileService->deleteIfUnused($uploadedFileMeta['path']);
+            $this->fileService->deleteBatch($storedFiles);
             throw $e;
         }
 
-        $document->refresh()->load(['category', 'versions']);
+        $document->refresh()->load($this->vaultDocRelations(false));
+        $fileCount = count($storedFiles);
+        $fileNote = $fileCount > 1 ? " with {$fileCount} files" : '';
+
         $this->notificationService->resolveStaleExpiryNotifications($document);
         $this->notificationService->recordUpdateNotification($document, $nextVersion, $userId);
         $this->notificationService->syncForDocument($document);
 
         $this->activityService->log(
             VaultActivityLog::TYPE_VERSION_CREATED,
-            "Updated \"{$document->title}\" to version v{$nextVersion} (previous version preserved in history).",
+            "Updated \"{$document->title}\" to version v{$nextVersion}{$fileNote} (previous version preserved in history).",
             $document,
             $nextVersion,
             $actor,
@@ -1059,12 +1191,13 @@ class VaultHubController extends Controller
         if ($request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'success' => true,
-                'message' => "Document updated to v{$nextVersion}. Previous version preserved in history.",
+                'message' => "Document updated to v{$nextVersion}{$fileNote}. Previous version preserved in history.",
+                'file_count' => $fileCount,
                 'document' => $document,
             ]);
         }
 
-        return redirect()->back()->with('success', "Document updated to v{$nextVersion}.");
+        return redirect()->back()->with('success', "Document updated to v{$nextVersion}{$fileNote}.");
     }
 
     /**
@@ -1099,12 +1232,12 @@ class VaultHubController extends Controller
             'renewal_cost' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
             'notes' => ['nullable', 'string', 'max:3000'],
             'document_file' => ['nullable', 'file', 'max:15360'],
+            'additional_files' => ['nullable', 'array', 'max:9'],
+            'additional_files.*' => ['file', 'max:15360'],
         ]);
 
-        $uploadedFileMeta = null;
-        if ($request->hasFile('document_file')) {
-            $uploadedFileMeta = $this->fileService->store($request->file('document_file'));
-        }
+        $storedFiles = $this->storeIncomingVaultFiles($request, ['additional_files']);
+        $uploadedFileMeta = $storedFiles[0] ?? null;
 
         $actor = $this->authUser();
         $userId = isset($actor['id']) ? (int) $actor['id'] : null;
@@ -1121,6 +1254,7 @@ class VaultHubController extends Controller
                 $document,
                 $validated,
                 $uploadedFileMeta,
+                $storedFiles,
                 $userId,
                 $newTitle,
                 $purchaseFrom,
@@ -1152,7 +1286,7 @@ class VaultHubController extends Controller
                 $activeFileSize = $uploadedFileMeta['size'] ?? $locked->file_size;
                 $activeFileChecksum = $uploadedFileMeta['checksum'] ?? $locked->file_checksum;
 
-                VaultDocumentVersion::create([
+                $newVersion = VaultDocumentVersion::create([
                     'vault_document_id' => $locked->id,
                     'version_number' => $nextVersion,
                     'is_current' => true,
@@ -1172,6 +1306,10 @@ class VaultHubController extends Controller
                     'file_checksum' => $activeFileChecksum,
                     'uploaded_by' => $userId,
                 ]);
+
+                if (! empty($storedFiles)) {
+                    $this->persistVersionFiles($locked, $newVersion, $storedFiles, $userId, 1);
+                }
 
                 // Legacy renewal audit compatibility
                 VaultDocumentRenewal::create([
@@ -1224,13 +1362,14 @@ class VaultHubController extends Controller
                 $locked->save();
             });
         } catch (\Throwable $e) {
-            if ($uploadedFileMeta) {
-                $this->fileService->deleteIfUnused($uploadedFileMeta['path']);
-            }
+            $this->fileService->deleteBatch($storedFiles);
             throw $e;
         }
 
-        $document->refresh()->load(['category', 'versions']);
+        $document->refresh()->load($this->vaultDocRelations(false));
+        $fileCount = count($storedFiles);
+        $fileNote = $fileCount > 1 ? " with {$fileCount} files" : '';
+
         $this->notificationService->resolveStaleExpiryNotifications($document);
         $this->notificationService->recordRenewalNotification($document, $nextVersion, $userId);
         $this->notificationService->syncForDocument($document);
@@ -1238,7 +1377,7 @@ class VaultHubController extends Controller
         $expStr = Carbon::parse($validated['expiry_date'])->format('d-m-Y');
         $this->activityService->log(
             VaultActivityLog::TYPE_POLICY_RENEWED,
-            "Renewed \"{$document->title}\" to v{$nextVersion} (valid until {$expStr}). Previous version preserved.",
+            "Renewed \"{$document->title}\" to v{$nextVersion}{$fileNote} (valid until {$expStr}). Previous version preserved.",
             $document,
             $nextVersion,
             $actor,
@@ -1248,12 +1387,170 @@ class VaultHubController extends Controller
         if ($request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'success' => true,
-                'message' => "Policy renewed to v{$nextVersion} (valid until {$expStr}).",
+                'message' => "Policy renewed to v{$nextVersion}{$fileNote} (valid until {$expStr}).",
+                'file_count' => $fileCount,
                 'document' => $document,
             ]);
         }
 
-        return redirect()->back()->with('success', "Policy \"{$document->title}\" renewed to v{$nextVersion}.");
+        return redirect()->back()->with('success', "Policy \"{$document->title}\" renewed to v{$nextVersion}{$fileNote}.");
+    }
+
+    /**
+     * ADD ADDITIONAL MEDIA / FILES to an existing document's current version (never overwrites existing files)
+     */
+    public function addMedia(Request $request, $param1 = null, $param2 = null)
+    {
+        $id = $this->resolveIdParam($param1, $param2);
+        $document = VaultDocument::with('category')->findOrFail($id);
+
+        if (! VaultDocument::hasFilesTable()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Multi-file storage is not initialized yet. Please run database migrations.',
+            ], 503);
+        }
+
+        $request->validate([
+            'document_file' => ['nullable', 'file', 'max:15360'],
+            'media_files' => ['nullable', 'array', 'max:10'],
+            'media_files.*' => ['file', 'max:15360'],
+            'additional_files' => ['nullable', 'array', 'max:10'],
+            'additional_files.*' => ['file', 'max:15360'],
+        ]);
+
+        $storedFiles = $this->storeIncomingVaultFiles($request, ['media_files', 'additional_files']);
+        if (empty($storedFiles)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'media_files' => ['Please select at least one PDF, JPG, PNG, or WEBP file to attach.'],
+            ]);
+        }
+
+        $actor = $this->authUser();
+        $userId = isset($actor['id']) ? (int) $actor['id'] : null;
+        $basePath = $this->resolveBasePath($request);
+        $createdFiles = [];
+        $versionNumber = max(1, (int) ($document->current_version ?: 1));
+
+        try {
+            DB::transaction(function () use ($document, $storedFiles, $userId, &$createdFiles, &$versionNumber) {
+                $locked = VaultDocument::whereKey($document->id)->lockForUpdate()->firstOrFail();
+
+                $currentVersion = VaultDocumentVersion::where('vault_document_id', $locked->id)
+                    ->orderByDesc('is_current')
+                    ->orderByDesc('version_number')
+                    ->first();
+
+                if (! $currentVersion) {
+                    $currentVersion = VaultDocumentVersion::create([
+                        'vault_document_id' => $locked->id,
+                        'version_number' => max(1, (int) ($locked->current_version ?: 1)),
+                        'is_current' => true,
+                        'version_status' => 'CURRENT',
+                        'transaction_date' => $locked->transaction_date ?: VaultDocument::todayIst()->toDateString(),
+                        'document_name' => $locked->title,
+                        'purchase_from' => $locked->purchase_from ?: $locked->issuing_authority,
+                        'issue_date' => $locked->issue_date,
+                        'expiry_date' => $locked->expiry_date,
+                        'is_lifetime' => (bool) $locked->is_lifetime,
+                        'payment_mode' => $locked->payment_mode ?: 'N/A (No Payment)',
+                        'remarks' => $locked->notes,
+                        'file_path' => $locked->file_path,
+                        'file_original_name' => $locked->file_original_name,
+                        'file_mime' => $locked->file_mime,
+                        'file_size' => $locked->file_size,
+                        'file_checksum' => $locked->file_checksum,
+                        'uploaded_by' => $locked->created_by ?: $userId,
+                    ]);
+                }
+
+                $versionNumber = (int) $currentVersion->version_number;
+
+                $existingCount = VaultDocumentFile::where('vault_document_version_id', $currentVersion->id)->count();
+
+                // Preserve legacy primary file as file #1 before appending new files
+                if ($existingCount === 0 && ! empty($currentVersion->file_path)) {
+                    VaultDocumentFile::create([
+                        'vault_document_id' => $locked->id,
+                        'vault_document_version_id' => $currentVersion->id,
+                        'sort_order' => 1,
+                        'file_path' => $currentVersion->file_path,
+                        'file_original_name' => $currentVersion->file_original_name ?: basename((string) $currentVersion->file_path),
+                        'file_mime' => $currentVersion->file_mime,
+                        'file_size' => $currentVersion->file_size,
+                        'file_checksum' => $currentVersion->file_checksum,
+                        'uploaded_by' => $currentVersion->uploaded_by ?: $userId,
+                    ]);
+                    $existingCount = 1;
+                }
+
+                if ($existingCount + count($storedFiles) > 25) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'media_files' => ['A document version can hold up to 25 attached files.'],
+                    ]);
+                }
+
+                $nextOrder = (int) VaultDocumentFile::where('vault_document_version_id', $currentVersion->id)->max('sort_order') + 1;
+                $createdFiles = $this->persistVersionFiles($locked, $currentVersion, $storedFiles, $userId, max(1, $nextOrder));
+
+                // If document had no primary file previously, set primary to first newly uploaded file
+                if (empty($locked->file_path) && ! empty($storedFiles[0])) {
+                    $first = $storedFiles[0];
+                    $locked->file_path = $first['path'];
+                    $locked->file_original_name = $first['original_name'];
+                    $locked->file_mime = $first['mime'];
+                    $locked->file_size = $first['size'];
+                    $locked->file_checksum = $first['checksum'];
+                }
+                if (empty($currentVersion->file_path) && ! empty($storedFiles[0])) {
+                    $first = $storedFiles[0];
+                    $currentVersion->file_path = $first['path'];
+                    $currentVersion->file_original_name = $first['original_name'];
+                    $currentVersion->file_mime = $first['mime'];
+                    $currentVersion->file_size = $first['size'];
+                    $currentVersion->file_checksum = $first['checksum'];
+                    $currentVersion->save();
+                }
+
+                $locked->updated_by = $userId;
+                $locked->save();
+            });
+        } catch (\Throwable $e) {
+            $this->fileService->deleteBatch($storedFiles);
+            throw $e;
+        }
+
+        $addedCount = count($createdFiles);
+        $label = $addedCount === 1 ? '1 additional file' : "{$addedCount} additional files";
+
+        $this->activityService->log(
+            VaultActivityLog::TYPE_DOCUMENT_UPDATED,
+            "Attached {$label} to \"{$document->title}\" (v{$versionNumber}).",
+            $document,
+            $versionNumber,
+            $actor,
+            $request
+        );
+
+        $msg = "Attached {$label} to \"{$document->title}\" (v{$versionNumber}).";
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+                'added_count' => $addedCount,
+                'files' => collect($createdFiles)->map(fn (VaultDocumentFile $f) => [
+                    'id' => $f->id,
+                    'original_name' => $f->file_original_name,
+                    'mime' => $f->file_mime,
+                    'size_kb' => $f->file_size_kb,
+                    'preview_url' => url($basePath . '/file/' . $f->id . '?preview=1'),
+                    'download_url' => url($basePath . '/file/' . $f->id . '?download=1'),
+                ])->values(),
+            ], 201);
+        }
+
+        return redirect()->back()->with('success', $msg);
     }
 
     /**
@@ -1264,7 +1561,11 @@ class VaultHubController extends Controller
         $id = $this->resolveIdParam($param1, $param2);
         $basePath = $this->resolveBasePath($request);
 
-        $doc = VaultDocument::with(['category', 'creator', 'updater', 'versions.uploader'])->findOrFail($id);
+        $showRels = ['category', 'creator', 'updater', 'versions.uploader'];
+        if (VaultDocument::hasFilesTable()) {
+            $showRels[] = 'versions.files';
+        }
+        $doc = VaultDocument::with($showRels)->findOrFail($id);
 
         if ($request->boolean('log_view', false)) {
             $this->activityService->log(
@@ -1276,6 +1577,56 @@ class VaultHubController extends Controller
                 $request
             );
         }
+
+        $mappedVersions = $doc->versions->map(function (VaultDocumentVersion $v) use ($doc, $basePath) {
+            $files = $v->resolvedFileEntries($basePath);
+            $primaryFile = $files[0] ?? null;
+
+            return [
+                'id' => $v->id,
+                'version_number' => $v->version_number,
+                'is_current' => $v->is_current,
+                'version_status' => ($v->is_current && $doc->is_stopped) ? 'Stopped' : $v->computed_status,
+                'transaction_date' => $v->transaction_date?->format('d M Y'),
+                'document_name' => $v->document_name,
+                'purchase_from' => $v->purchase_from,
+                'issue_date' => $v->issue_date?->format('d M Y'),
+                'expiry_date' => $v->is_lifetime ? 'No Expiry' : ($v->expiry_date?->format('d M Y') ?? '—'),
+                'is_lifetime' => $v->is_lifetime,
+                'payment_mode' => $v->payment_mode ?: 'N/A (No Payment)',
+                'remarks' => $v->remarks,
+                'file_original_name' => $v->file_original_name ?: ($primaryFile['original_name'] ?? null),
+                'file_mime' => $v->file_mime ?: ($primaryFile['mime'] ?? null),
+                'file_size_kb' => $v->file_size ? round($v->file_size / 1024, 1) : ($primaryFile['size_kb'] ?? null),
+                'has_file' => count($files) > 0,
+                'file_count' => count($files),
+                'files' => $files,
+                'preview_url' => ! empty($v->file_path)
+                    ? url($basePath . '/version/' . $v->id . '/file?preview=1')
+                    : ($primaryFile['preview_url'] ?? null),
+                'download_url' => ! empty($v->file_path)
+                    ? url($basePath . '/version/' . $v->id . '/file?download=1')
+                    : ($primaryFile['download_url'] ?? null),
+                'uploaded_by' => $v->uploader?->name ?? 'System',
+                'created_at' => $v->created_at?->timezone('Asia/Kolkata')->format('d-m-Y h:i A'),
+            ];
+        })->values();
+
+        $currentVerData = $mappedVersions->firstWhere('is_current', true) ?? $mappedVersions->first();
+        $currentFiles = $currentVerData['files'] ?? (
+            ! empty($doc->file_path)
+                ? [[
+                    'id' => null,
+                    'original_name' => $doc->file_original_name ?: $doc->title,
+                    'mime' => $doc->file_mime,
+                    'size' => $doc->file_size,
+                    'size_kb' => $doc->file_size ? round($doc->file_size / 1024, 1) : null,
+                    'is_image' => $doc->file_mime !== null && str_starts_with($doc->file_mime, 'image/'),
+                    'preview_url' => url($basePath . '/document/' . $doc->id . '/file?preview=1'),
+                    'download_url' => url($basePath . '/document/' . $doc->id . '/file?download=1'),
+                ]]
+                : []
+        );
 
         return response()->json([
             'success' => true,
@@ -1305,35 +1656,16 @@ class VaultHubController extends Controller
                 'computed_status_label' => $doc->computed_status_label,
                 'days_remaining_label' => $doc->days_remaining_label,
                 'urgency_colors' => $doc->urgency_colors,
-                'has_file' => ! empty($doc->file_path),
+                'has_file' => count($currentFiles) > 0 || ! empty($doc->file_path),
+                'file_count' => count($currentFiles),
+                'files' => $currentFiles,
                 'file_original_name' => $doc->file_original_name,
                 'file_mime' => $doc->file_mime,
                 'file_size_kb' => $doc->file_size ? round($doc->file_size / 1024, 1) : null,
                 'file_checksum_short' => $doc->file_checksum ? substr($doc->file_checksum, 0, 12) : null,
-                'file_preview_url' => ! empty($doc->file_path) ? url($basePath . '/document/' . $doc->id . '/file?preview=1') : null,
-                'file_download_url' => ! empty($doc->file_path) ? url($basePath . '/document/' . $doc->id . '/file?download=1') : null,
-                'versions' => $doc->versions->map(fn ($v) => [
-                    'id' => $v->id,
-                    'version_number' => $v->version_number,
-                    'is_current' => $v->is_current,
-                    'version_status' => ($v->is_current && $doc->is_stopped) ? 'Stopped' : $v->computed_status,
-                    'transaction_date' => $v->transaction_date?->format('d M Y'),
-                    'document_name' => $v->document_name,
-                    'purchase_from' => $v->purchase_from,
-                    'issue_date' => $v->issue_date?->format('d M Y'),
-                    'expiry_date' => $v->is_lifetime ? 'No Expiry' : ($v->expiry_date?->format('d M Y') ?? '—'),
-                    'is_lifetime' => $v->is_lifetime,
-                    'payment_mode' => $v->payment_mode ?: 'N/A (No Payment)',
-                    'remarks' => $v->remarks,
-                    'file_original_name' => $v->file_original_name,
-                    'file_mime' => $v->file_mime,
-                    'file_size_kb' => $v->file_size ? round($v->file_size / 1024, 1) : null,
-                    'has_file' => ! empty($v->file_path),
-                    'preview_url' => ! empty($v->file_path) ? url($basePath . '/version/' . $v->id . '/file?preview=1') : null,
-                    'download_url' => ! empty($v->file_path) ? url($basePath . '/version/' . $v->id . '/file?download=1') : null,
-                    'uploaded_by' => $v->uploader?->name ?? 'System',
-                    'created_at' => $v->created_at?->timezone('Asia/Kolkata')->format('d-m-Y h:i A'),
-                ])->values(),
+                'file_preview_url' => ! empty($doc->file_path) ? url($basePath . '/document/' . $doc->id . '/file?preview=1') : ($currentFiles[0]['preview_url'] ?? null),
+                'file_download_url' => ! empty($doc->file_path) ? url($basePath . '/document/' . $doc->id . '/file?download=1') : ($currentFiles[0]['download_url'] ?? null),
+                'versions' => $mappedVersions,
             ],
         ]);
     }
@@ -1389,6 +1721,39 @@ class VaultHubController extends Controller
             $version->file_mime,
             $isDownload,
             $version->file_checksum
+        );
+    }
+
+    /**
+     * Stream ANY individual attached media file privately + log Preview or Download in Activity Log
+     */
+    public function streamAttachmentFile(Request $request, $param1 = null, $param2 = null)
+    {
+        $fileId = $this->resolveIdParam($param1, $param2);
+        $file = VaultDocumentFile::with(['document.category', 'version'])->findOrFail($fileId);
+
+        if (! $file->document) {
+            abort(404, 'Document not found.');
+        }
+
+        $isDownload = $request->boolean('download');
+        $verNum = $file->version?->version_number ?? $file->document->current_version ?? 1;
+
+        $this->activityService->log(
+            $isDownload ? VaultActivityLog::TYPE_DOCUMENT_DOWNLOADED : VaultActivityLog::TYPE_DOCUMENT_PREVIEWED,
+            ($isDownload ? 'Downloaded' : 'Previewed') . " \"{$file->file_original_name}\" of \"{$file->document->title}\" (v{$verNum}).",
+            $file->document,
+            $verNum,
+            $this->authUser(),
+            $request
+        );
+
+        return $this->fileService->stream(
+            $file->file_path,
+            $file->file_original_name,
+            $file->file_mime,
+            $isDownload,
+            $file->file_checksum
         );
     }
 

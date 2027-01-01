@@ -542,6 +542,7 @@ foreach ($adminSlugs as $slug) {
     Route::post('/vault-hub/document',                   [VaultHubController::class, 'storeDocument']);
     Route::get('/vault-hub/document/{id}',               [VaultHubController::class, 'showDocument'])->name($slug.'.vault_hub.document.show');
     Route::post('/vault-hub/document/{id}/version',      [VaultHubController::class, 'updateVersion'])->name($slug.'.vault_hub.document.version');
+    Route::post('/vault-hub/document/{id}/media',        [VaultHubController::class, 'addMedia'])->name($slug.'.vault_hub.document.media');
     Route::post('/vault-hub/document/{id}',              [VaultHubController::class, 'updateVersion'])->name($slug.'.vault_hub.document.update');
     Route::post('/vault-hub/document/{id}/renew',        [VaultHubController::class, 'renewDocument'])->name($slug.'.vault_hub.document.renew');
     Route::post('/vault-hub/document/{id}/stop',         [VaultHubController::class, 'stopDocument'])->name($slug.'.vault_hub.document.stop');
@@ -549,6 +550,7 @@ foreach ($adminSlugs as $slug) {
     Route::delete('/vault-hub/document/{id}',            [VaultHubController::class, 'destroyDocument'])->name($slug.'.vault_hub.document.destroy');
     Route::get('/vault-hub/document/{id}/file',          [VaultHubController::class, 'streamFile'])->name($slug.'.vault_hub.document.file');
     Route::get('/vault-hub/version/{id}/file',           [VaultHubController::class, 'streamVersionFile'])->name($slug.'.vault_hub.version.file');
+    Route::get('/vault-hub/file/{id}',                   [VaultHubController::class, 'streamAttachmentFile'])->name($slug.'.vault_hub.file.stream');
     Route::get('/vault-hub/renewal/{id}/file',           [VaultHubController::class, 'streamRenewalFile'])->name($slug.'.vault_hub.renewal.file');
     Route::get('/vault-hub/documents',                   [VaultHubController::class, 'documents'])->name($slug.'.vault_hub.documents');
     Route::get('/vault-hub/reminders',                   [VaultHubController::class, 'reminders'])->name($slug.'.vault_hub.reminders');
@@ -825,6 +827,7 @@ foreach ($roleSlugs['VAULT_HUB'] ?? [] as $slug) {
         Route::post('/document',                  'storeDocument');
         Route::get('/document/{id}',              'showDocument')->name($slug.'.document.show');
         Route::post('/document/{id}/version',     'updateVersion')->name($slug.'.document.version');
+        Route::post('/document/{id}/media',       'addMedia')->name($slug.'.document.media');
         Route::post('/document/{id}',             'updateVersion')->name($slug.'.document.update');
         Route::post('/document/{id}/renew',       'renewDocument')->name($slug.'.document.renew');
         Route::post('/document/{id}/stop',        'stopDocument')->name($slug.'.document.stop');
@@ -832,6 +835,7 @@ foreach ($roleSlugs['VAULT_HUB'] ?? [] as $slug) {
         Route::delete('/document/{id}',           'destroyDocument')->name($slug.'.document.destroy');
         Route::get('/document/{id}/file',         'streamFile')->name($slug.'.document.file');
         Route::get('/version/{id}/file',          'streamVersionFile')->name($slug.'.version.file');
+        Route::get('/file/{id}',                  'streamAttachmentFile')->name($slug.'.file.stream');
         Route::get('/renewal/{id}/file',          'streamRenewalFile')->name($slug.'.renewal.file');
         Route::get('/documents',                  'documents')->name($slug.'.documents');
         Route::get('/reminders',                  'reminders')->name($slug.'.reminders');

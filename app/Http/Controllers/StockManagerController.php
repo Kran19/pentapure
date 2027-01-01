@@ -672,10 +672,11 @@ class StockManagerController extends Controller
     public function po()
     {
         $user = $this->authUser();
-        $pos = PurchaseOrder::with(['user', 'product'])
-            ->where('user_id', $user['id'])
-            ->orderByDesc('created_at')
-            ->paginate(15);
+        $poQuery = PurchaseOrder::with(['user', 'product']);
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+            $poQuery->where('user_id', $user['id']);
+        }
+        $pos = $poQuery->orderByDesc('created_at')->paginate(15);
 
         $products = Product::where('is_active', true)->orderBy('sort_order')->get();
 
@@ -722,9 +723,11 @@ class StockManagerController extends Controller
         ]);
 
         $user = $this->authUser();
-        $po = PurchaseOrder::where('id', $id)
-            ->where('user_id', $user['id'])
-            ->firstOrFail();
+        $poQuery = PurchaseOrder::where('id', $id);
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+            $poQuery->where('user_id', $user['id']);
+        }
+        $po = $poQuery->firstOrFail();
 
         $po->update([
             'quantity' => $request->quantity,
@@ -778,9 +781,11 @@ class StockManagerController extends Controller
     public function destroyPO($id)
     {
         $user = $this->authUser();
-        $po = PurchaseOrder::where('id', $id)
-            ->where('user_id', $user['id'])
-            ->firstOrFail();
+        $poQuery = PurchaseOrder::where('id', $id);
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN'])) {
+            $poQuery->where('user_id', $user['id']);
+        }
+        $po = $poQuery->firstOrFail();
 
         $po->delete();
 
