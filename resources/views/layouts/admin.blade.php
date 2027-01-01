@@ -54,6 +54,162 @@
       document.documentElement.classList.add('dark-mode');
     }
   </script>
+  <style>
+    /* Inline critical styles for Multi-User / Sub-Admin Panel-Wise Dropdown Boxes (resilient even if external CSS is cached) */
+    .admin-sidebar .sidebar-panel-group {
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 0.48rem;
+    }
+    .admin-sidebar button.sidebar-panel-header {
+      -webkit-appearance: none;
+      appearance: none;
+      box-sizing: border-box;
+      outline: none;
+      width: 100%;
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0.58rem 0.72rem;
+      margin: 0;
+      border-radius: 10px;
+      border: 1.5px solid #DFCFA8;
+      border-left: 4px solid #D88A00;
+      background: #FFFFFF;
+      color: var(--dark-brand, #2B241C);
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.45px;
+      line-height: 1.25;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.2s ease;
+      box-shadow: 0 2px 6px rgba(43, 36, 28, 0.06);
+    }
+    .admin-sidebar button.sidebar-panel-header:hover {
+      background: #FFF6DC;
+      border-color: #F4B400;
+      border-left-color: #B45309;
+    }
+    .admin-sidebar button.sidebar-panel-header.is-open {
+      background: linear-gradient(90deg, #FFF3CC 0%, #FFE69C 100%);
+      border-color: #E2A100;
+      border-left-color: #9A5800;
+      color: #2B241C;
+      box-shadow: 0 2px 8px rgba(244, 180, 0, 0.2);
+    }
+    .admin-sidebar button.sidebar-panel-header.is-active-panel {
+      background: linear-gradient(90deg, #FDE68A 0%, #FCD34D 100%);
+      border-color: #D97706;
+      border-left-color: #92400E;
+      color: #1F1912;
+      box-shadow: 0 3px 10px rgba(217, 119, 6, 0.24);
+    }
+    html.dark-mode .admin-sidebar button.sidebar-panel-header {
+      background: #1E293B;
+      border-color: #334155;
+      border-left-color: #F4B400;
+      color: #F8FAFC;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    }
+    html.dark-mode .admin-sidebar button.sidebar-panel-header:hover {
+      background: #283548;
+      border-color: #F4B400;
+    }
+    html.dark-mode .admin-sidebar button.sidebar-panel-header.is-open {
+      background: rgba(244, 180, 0, 0.16);
+      border-color: #F4B400;
+      border-left-color: #FFD76A;
+      color: #FFD76A;
+    }
+    html.dark-mode .admin-sidebar button.sidebar-panel-header.is-active-panel {
+      background: rgba(244, 180, 0, 0.24);
+      border-color: #FFD76A;
+      border-left-color: #F4B400;
+      color: #FEF08A;
+    }
+    .admin-sidebar .sidebar-panel-title-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .admin-sidebar .sidebar-panel-icon {
+      flex-shrink: 0;
+      font-size: 0.92rem;
+      line-height: 1;
+    }
+    .admin-sidebar .sidebar-panel-name {
+      white-space: normal;
+      line-height: 1.25;
+      overflow-wrap: break-word;
+      color: inherit;
+    }
+    .admin-sidebar .sidebar-panel-header-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      margin-left: auto;
+    }
+    .admin-sidebar .sidebar-panel-header .sidebar-badge {
+      margin-left: 0;
+    }
+    .admin-sidebar .sidebar-panel-arrow {
+      width: 15px;
+      height: 15px;
+      min-width: 15px;
+      max-width: 15px;
+      max-height: 15px;
+      flex-shrink: 0;
+      display: block;
+      transition: transform 0.25s ease;
+    }
+    .admin-sidebar button.sidebar-panel-header.is-open .sidebar-panel-arrow {
+      transform: rotate(180deg);
+    }
+    .admin-sidebar .sidebar-panel-menu {
+      margin: 4px 2px 2px 8px;
+      padding: 4px 0 4px 8px;
+      border-left: 2px solid #E2CE9D;
+    }
+    html.dark-mode .admin-sidebar .sidebar-panel-menu {
+      border-left-color: #475569;
+    }
+    .admin-sidebar .sidebar-panel-menu .nav-item {
+      padding: 0.56rem 0.78rem;
+      font-size: 0.88rem;
+      border-radius: 9px;
+      margin-bottom: 2px;
+    }
+    @media (max-width: 768px) {
+      body.admin-mode .admin-sidebar .sidebar-panel-group {
+        margin: 0 10px 6px;
+      }
+      body.admin-mode .admin-sidebar button.sidebar-panel-header {
+        padding: 10px 12px !important;
+        min-height: 42px;
+        font-size: 0.78rem !important;
+      }
+      body.admin-mode .admin-sidebar .sidebar-panel-menu {
+        margin: 4px 0 4px 8px;
+        padding: 2px 0 2px 8px;
+      }
+      body.admin-mode .admin-sidebar .sidebar-panel-menu .nav-item {
+        width: 100% !important;
+        margin: 0 0 2px 0 !important;
+        padding: 9px 12px !important;
+        min-height: 40px;
+        font-size: 0.84rem !important;
+      }
+    }
+  </style>
 </head>
 <body class="admin-mode {{ !empty($isReadOnly) ? 'is-read-only' : '' }}">
   <div id="toast-container"></div>
@@ -393,7 +549,7 @@
                   @if($smPanelAlertCount > 0)
                     <span class="sidebar-badge badge-danger">{{ $smPanelAlertCount }}</span>
                   @endif
-                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  <svg class="sidebar-panel-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </span>
               </button>
 
@@ -468,7 +624,7 @@
                   @if($adminPanelAlertCount > 0)
                     <span class="sidebar-badge badge-danger">{{ $adminPanelAlertCount }}</span>
                   @endif
-                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  <svg class="sidebar-panel-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </span>
               </button>
 
@@ -590,7 +746,7 @@
                   @if($vaultPanelAlertCount > 0)
                     <span class="sidebar-badge badge-danger">{{ $vaultPanelAlertCount }}</span>
                   @endif
-                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  <svg class="sidebar-panel-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </span>
               </button>
 
@@ -656,7 +812,7 @@
                   <span class="sidebar-panel-name">Cashier Panel</span>
                 </span>
                 <span class="sidebar-panel-header-right">
-                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  <svg class="sidebar-panel-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </span>
               </button>
 
@@ -701,7 +857,7 @@
                   @if($salesPanelAlertCount > 0)
                     <span class="sidebar-badge badge-danger">{{ $salesPanelAlertCount }}</span>
                   @endif
-                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  <svg class="sidebar-panel-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </span>
               </button>
 
@@ -743,7 +899,7 @@
                   @if($dispatchPanelAlertCount > 0)
                     <span class="sidebar-badge badge-danger">{{ $dispatchPanelAlertCount }}</span>
                   @endif
-                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  <svg class="sidebar-panel-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </span>
               </button>
 
@@ -792,7 +948,7 @@
                   @if($attPanelAlertCount > 0)
                     <span class="sidebar-badge badge-danger">{{ $attPanelAlertCount }}</span>
                   @endif
-                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  <svg class="sidebar-panel-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </span>
               </button>
 

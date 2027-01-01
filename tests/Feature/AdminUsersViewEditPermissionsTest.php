@@ -843,6 +843,11 @@ class AdminUsersViewEditPermissionsTest extends TestCase
                 $button = $xpath->query(".//button[contains(@class,'sidebar-panel-header')]", $group)->item(0);
                 $this->assertNotNull($button, "Expected boxed panel header button '{$panelKey}' on {$url}");
 
+                $arrowSvg = $xpath->query(".//svg[contains(@class,'sidebar-panel-arrow')]", $button)->item(0);
+                $this->assertNotNull($arrowSvg, "Expected arrow SVG '{$panelKey}' on {$url}");
+                $this->assertSame('15', (string) $arrowSvg->attributes->getNamedItem('width')?->nodeValue);
+                $this->assertSame('15', (string) $arrowSvg->attributes->getNamedItem('height')?->nodeValue);
+
                 $menu = $xpath->query(".//div[contains(@class,'sidebar-panel-menu')]", $group)->item(0);
                 $this->assertNotNull($menu, "Expected dropdown menu container '{$panelKey}' on {$url}");
 

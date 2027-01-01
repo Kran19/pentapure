@@ -1376,12 +1376,18 @@ a.btn-danger:hover {
 }
 
 .admin-sidebar .sidebar-panel-header {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  outline: none;
   width: 100%;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0.62rem 0.72rem;
+  padding: 0.58rem 0.72rem;
+  margin: 0;
   border-radius: 10px;
   border: 1.5px solid #DFCFA8;
   border-left: 4px solid #D88A00;
@@ -1391,7 +1397,8 @@ a.btn-danger:hover {
   font-size: 0.76rem;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.45px;
+  line-height: 1.25;
   cursor: pointer;
   text-align: left;
   transition: all 0.2s ease;
@@ -1482,6 +1489,10 @@ html.dark-mode .admin-sidebar .sidebar-panel-header.is-active-panel {
 .admin-sidebar .sidebar-panel-arrow {
   width: 15px;
   height: 15px;
+  min-width: 15px;
+  max-width: 15px;
+  max-height: 15px;
+  display: block;
   flex-shrink: 0;
   transition: transform 0.25s ease;
 }
