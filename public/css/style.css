@@ -3040,3 +3040,14 @@ html.dark-mode body.admin-mode .sales-note-banner * {
 .sales-note-banner .sales-note-banner-text {
   font-weight: 800 !important;
 }
+.sales-note-banner .sales-note-banner-label,
+.sales-note-banner .sales-note-banner-label *,
+body.admin-mode .sales-note-banner .sales-note-banner-label,
+body.admin-mode .sales-note-banner .sales-note-banner-label *,
+html.dark-mode .sales-note-banner .sales-note-banner-label,
+html.dark-mode .sales-note-banner .sales-note-banner-label *,
+html.dark-mode body.admin-mode .sales-note-banner .sales-note-banner-label,
+html.dark-mode body.admin-mode .sales-note-banner .sales-note-banner-label * {
+  color: #000000 !important;
+  -webkit-text-fill-color: #000000 !important;
+}

@@ -115,6 +115,7 @@ class SalesNoteHighlightTest extends TestCase
             $this->assertStringContainsString($noteText, $html);
             $this->assertStringContainsString('sales-note-banner', $html);
             $this->assertStringContainsString('background:#ffffff !important; background-color:#ffffff !important;', $html);
+            $this->assertStringContainsString('class="sales-note-banner-label" style="color:#000000 !important;', $html);
             $this->assertStringContainsString('#fecaca', $html);
             $this->assertStringContainsString('#dc2626', $html);
             $this->assertStringContainsString('font-weight:800', str_replace(' ', '', $html));
@@ -159,6 +160,7 @@ class SalesNoteHighlightTest extends TestCase
         $appJs = file_get_contents(public_path('js/app.js'));
         $this->assertStringContainsString('renderSalesNoteHtml(', $appJs);
         $this->assertStringContainsString('background:#ffffff !important; background-color:#ffffff !important;', $appJs);
+        $this->assertStringContainsString('color:#000000 !important;', $appJs);
         $this->assertStringContainsString('#fecaca', $appJs);
         $this->assertStringContainsString('#dc2626', $appJs);
         $this->assertStringContainsString('this.renderSalesNoteHtml(orderData.notes', $appJs);
@@ -167,6 +169,8 @@ class SalesNoteHighlightTest extends TestCase
         $styleCss = file_get_contents(public_path('css/style.css'));
         $this->assertStringContainsString('.sales-note-banner', $styleCss);
         $this->assertStringContainsString("body.admin-mode .sales-note-banner {\n  background: #ffffff !important;", str_replace("\r\n", "\n", $styleCss));
+        $this->assertStringContainsString('.sales-note-banner .sales-note-banner-label', $styleCss);
+        $this->assertStringContainsString('color: #000000 !important;', $styleCss);
 
         // 9. Sales Order PDF (pdf.sales-order)
         $salesOrderData = [
@@ -223,6 +227,7 @@ class SalesNoteHighlightTest extends TestCase
         $this->assertStringContainsString('background: #ffffff', $dispatchNoteHtml);
         $this->assertStringNotContainsString('background: #fef2f2', $dispatchNoteHtml);
         $this->assertStringNotContainsString('background: #fee2e2', $dispatchNoteHtml);
+        $this->assertStringContainsString('color: #000000', $dispatchNoteHtml);
         $this->assertStringContainsString('color: #dc2626', $dispatchNoteHtml);
         $this->assertStringContainsString('font-weight: bold', $dispatchNoteHtml);
 
@@ -233,6 +238,7 @@ class SalesNoteHighlightTest extends TestCase
         $this->assertStringContainsString($noteText, $actPdfHtml);
         $this->assertStringContainsString('background-color:#ffffff', $actPdfHtml);
         $this->assertStringNotContainsString('background-color:#fef2f2', $actPdfHtml);
+        $this->assertStringContainsString('color:#000000', $actPdfHtml);
         $this->assertStringContainsString('color:#dc2626', $actPdfHtml);
         $this->assertStringContainsString('font-weight:bold', $actPdfHtml);
 
