@@ -554,6 +554,7 @@ foreach ($adminSlugs as $slug) {
     Route::post('/vault-hub/document',                   [VaultHubController::class, 'storeDocument']);
     Route::get('/vault-hub/document/{id}',               [VaultHubController::class, 'showDocument'])->name($slug.'.vault_hub.document.show');
     Route::post('/vault-hub/document/{id}/version',      [VaultHubController::class, 'updateVersion'])->name($slug.'.vault_hub.document.version');
+    Route::post('/vault-hub/document/{id}/edit',         [VaultHubController::class, 'editDocument'])->name($slug.'.vault_hub.document.edit');
     Route::post('/vault-hub/document/{id}/media',        [VaultHubController::class, 'addMedia'])->name($slug.'.vault_hub.document.media');
     Route::post('/vault-hub/document/{id}',              [VaultHubController::class, 'updateVersion'])->name($slug.'.vault_hub.document.update');
     Route::post('/vault-hub/document/{id}/renew',        [VaultHubController::class, 'renewDocument'])->name($slug.'.vault_hub.document.renew');
@@ -840,6 +841,7 @@ foreach ($roleSlugs['VAULT_HUB'] ?? [] as $slug) {
         Route::post('/document',                  'storeDocument');
         Route::get('/document/{id}',              'showDocument')->name($slug.'.document.show');
         Route::post('/document/{id}/version',     'updateVersion')->name($slug.'.document.version');
+        Route::post('/document/{id}/edit',        'editDocument')->name($slug.'.document.edit');
         Route::post('/document/{id}/media',       'addMedia')->name($slug.'.document.media');
         Route::post('/document/{id}',             'updateVersion')->name($slug.'.document.update');
         Route::post('/document/{id}/renew',       'renewDocument')->name($slug.'.document.renew');

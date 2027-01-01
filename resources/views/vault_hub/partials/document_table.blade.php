@@ -126,6 +126,13 @@
                     Renew
                   </button>
                 @endif
+                <button type="button"
+                        class="cv-action-icon edit-icon"
+                        onclick="cvOpenEditModal({{ $doc->id }})"
+                        title="Edit Document Details"
+                        aria-label="Edit {{ $doc->title }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                </button>
                 @if($isStopped)
                   <button type="button" class="cv-action-icon resume-icon"
                           onclick="cvResumeDocument({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, this)"
@@ -171,6 +178,10 @@
 
                 @if(empty($isReadOnly))
                   <div class="cv-nested-actions">
+                    <button type="button" class="cv-btn cv-btn-secondary cv-btn-sm" onclick="cvOpenEditModal({{ $doc->id }})" title="Edit details without creating a new version">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                      Edit Details
+                    </button>
                     @if($isStopped)
                       <button type="button" class="cv-btn cv-btn-resume cv-btn-sm"
                               onclick="cvResumeDocument({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, this)">

@@ -1155,11 +1155,11 @@ class VaultHubTest extends TestCase
         $renewPastTx = $today->copy()->subDays(5)->toDateString();
         $renewFutureTx = $today->copy()->addDays(12)->toDateString();
 
-        // 1. Verify Transaction Date fields across Upload, Update Version, and Renew Policy modals are unlocked (no Auto lock, no readonly, no min/max)
+        // 1. Verify Transaction Date fields across Upload, Update Version, Renew Policy, and Edit modals are unlocked (no Auto lock, no readonly, no min/max)
         $homeHtml = $this->withSession($session)->get('/vault_hub/home')->assertStatus(200)->getContent();
         $this->assertStringNotContainsString('Transaction Date (Auto)', $homeHtml);
-        $this->assertSame(3, substr_count($homeHtml, 'Transaction Date *</label>'));
-        foreach (['up-tx-date', 'ver-tx-date', 'ren-tx-date'] as $inputId) {
+        $this->assertSame(4, substr_count($homeHtml, 'Transaction Date *</label>'));
+        foreach (['up-tx-date', 'ver-tx-date', 'ren-tx-date', 'edit-tx-date'] as $inputId) {
             $this->assertMatchesRegularExpression(
                 '/<input[^>]*id="' . preg_quote($inputId, '/') . '"[^>]*required>/',
                 $homeHtml
@@ -1318,6 +1318,7 @@ class VaultHubTest extends TestCase
         $this->assertStringContainsString('cvForceUppercaseForm(uploadFormEl)', $homeHtml);
         $this->assertStringContainsString('cvForceUppercaseForm(versionFormEl)', $homeHtml);
         $this->assertStringContainsString('cvForceUppercaseForm(renewFormEl)', $homeHtml);
+        $this->assertStringContainsString('cvForceUppercaseForm(editFormEl)', $homeHtml);
         $this->assertStringContainsString('cvApplyUppercaseValue(stopReasonEl)', $homeHtml);
 
         $vmHtml = $this->withSession(['auth_user' => $admin->toArray()])
@@ -1347,6 +1348,7 @@ class VaultHubTest extends TestCase
         $this->assertStringContainsString("cvSyncDatesFromTransactionDate('up')", $insHtml);
         $this->assertStringContainsString("cvSyncDatesFromTransactionDate('ver')", $insHtml);
         $this->assertStringContainsString("cvSyncDatesFromTransactionDate('ren')", $insHtml);
+        $this->assertStringContainsString("cvSyncDatesFromTransactionDate('edit')", $insHtml);
         $this->assertMatchesRegularExpression(
             '/<input[^>]*id="up-expiry-date"[^>]*value="' . preg_quote($expectedDefaultExpiry, '/') . '"[^>]*required>/',
             $insHtml
@@ -1464,5 +1466,163 @@ class VaultHubTest extends TestCase
         $this->assertSame('EXPIRING_SOON', $exp15Doc->computed_status);
         $this->assertSame('ACTIVE', $active20Doc->computed_status);
         $this->assertSame('EXPIRING_SOON', $other7Doc->computed_status);
+    }
+
+    public function test_add_controls_and_in_place_edit_document_preserve_versions_files_and_rbac(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Edit Flow User']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $otherCat = VaultCategory::where('slug', VaultDocument::VAULT_OTHER)->firstOrFail();
+        $today = VaultDocument::todayIst();
+
+        // 1. Add + Edit UI controls render on writable dashboard and category pages
+        foreach ([
+            '/vault_hub/home' => '+ Add Document',
+            '/vault_hub/certificates' => '+ Add Document',
+            '/vault_hub/insurance' => '+ Add Policy',
+            '/vault_hub/other-documents' => '+ Add Document',
+        ] as $uri => $addLabel) {
+            $html = $this->withSession($session)->get($uri)->assertStatus(200)->getContent();
+            $this->assertStringContainsString($addLabel, $html);
+            $this->assertStringContainsString('id="cv-edit-modal"', $html);
+        }
+
+        // 2. Upload v1 expiring in 5 days, renew to v2 so v1 history exists
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'ORIGINAL CAR POLICY',
+            'purchase_from' => 'OLD AGENT',
+            'transaction_date' => $today->copy()->subDays(15)->toDateString(),
+            'issue_date' => $today->copy()->subDays(15)->toDateString(),
+            'expiry_date' => $today->copy()->addDays(5)->toDateString(),
+            'payment_mode' => 'Cash',
+            'remarks' => 'INITIAL REMARK',
+            'document_file' => $this->fakeValidPdf('car-v1.pdf', 'e1'),
+        ])->assertStatus(201);
+
+        $doc = VaultDocument::where('title', 'ORIGINAL CAR POLICY')->firstOrFail();
+        $v1Path = $doc->file_path;
+
+        $this->withSession($session)->postJson("/vault_hub/document/{$doc->id}/renew", [
+            'document_name' => 'CAR POLICY V2',
+            'purchase_from' => 'BROKER A',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(6)->toDateString(),
+            'payment_mode' => 'Bank',
+            'remarks' => 'SHORT EXTENSION',
+            'document_file' => $this->fakeValidPdf('car-v2.pdf', 'e2'),
+        ])->assertStatus(200);
+
+        $doc->refresh();
+        $v2OriginalPath = $doc->file_path;
+
+        // Verify row Edit button renders on table
+        $insHtml = $this->withSession($session)->get('/vault_hub/insurance')->assertStatus(200)->getContent();
+        $this->assertStringContainsString("cvOpenEditModal({$doc->id})", $insHtml);
+
+        // 3. Edit metadata in-place (no new files, updates category/name/dates/payment/remarks, bumps version stays 2, resolves urgent expiry)
+        $editedTx = $today->copy()->subDays(3)->toDateString();
+        $editedIssue = $today->copy()->subDays(2)->toDateString();
+        $editedExpiry = $today->copy()->addDays(365)->toDateString();
+
+        $this->withSession($session)->postJson("/vault_hub/document/{$doc->id}/edit", [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'UPDATED SAFETY CERTIFICATE',
+            'purchase_from' => 'VERIFIED AUTHORITY',
+            'transaction_date' => $editedTx,
+            'issue_date' => $editedIssue,
+            'expiry_date' => $editedExpiry,
+            'payment_mode' => 'G Pay',
+            'remarks' => 'CORRECTED CATEGORY AND EXPIRY',
+        ])->assertStatus(200)->assertJson(['success' => true, 'added_count' => 0]);
+
+        $doc->refresh()->load('versions.files');
+        $this->assertSame(2, $doc->current_version);
+        $this->assertSame(2, $doc->versions->count());
+        $this->assertSame($certCat->id, $doc->vault_category_id);
+        $this->assertSame('UPDATED SAFETY CERTIFICATE', $doc->title);
+        $this->assertSame('VERIFIED AUTHORITY', $doc->purchase_from);
+        $this->assertSame($editedTx, $doc->transaction_date?->toDateString());
+        $this->assertSame($editedIssue, $doc->issue_date?->toDateString());
+        $this->assertSame($editedExpiry, $doc->expiry_date?->toDateString());
+        $this->assertSame('G Pay', $doc->payment_mode);
+        $this->assertSame('CORRECTED CATEGORY AND EXPIRY', $doc->notes);
+        $this->assertSame('ACTIVE', $doc->computed_status);
+
+        $v1 = $doc->versions->firstWhere('version_number', 1);
+        $v2 = $doc->versions->firstWhere('version_number', 2);
+        $this->assertSame('ORIGINAL CAR POLICY', $v1->document_name);
+        $this->assertSame('UPDATED SAFETY CERTIFICATE', $v2->document_name);
+        $this->assertSame($editedExpiry, $v2->expiry_date?->toDateString());
+        Storage::disk('local')->assertExists($v1Path);
+        Storage::disk('local')->assertExists($v2OriginalPath);
+
+        // 4. Edit with optional extra file -> appends safely alongside existing v2 file
+        $this->withSession($session)->post("/vault_hub/document/{$doc->id}/edit", [
+            'vault_category_id' => $otherCat->id,
+            'document_name' => 'UPDATED LEASE AGREEMENT',
+            'purchase_from' => 'LANDLORD LLP',
+            'transaction_date' => $editedTx,
+            'issue_date' => $editedIssue,
+            'is_lifetime' => '1',
+            'payment_mode' => 'Paid by Consultant',
+            'remarks' => 'ADDED ANNEXURE JPG IN EDIT',
+            'additional_files' => [
+                $this->fakeValidJpg('annexure-edit.jpg', 'ej1'),
+            ],
+        ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'])
+            ->assertStatus(200)
+            ->assertJson(['success' => true, 'added_count' => 1]);
+
+        $doc->refresh()->load('versions.files');
+        $v2->refresh()->load('files');
+        $this->assertTrue($doc->is_lifetime);
+        $this->assertSame('PERMANENT', $doc->computed_status);
+        $this->assertCount(2, $v2->files);
+        Storage::disk('local')->assertExists($v2OriginalPath);
+        Storage::disk('local')->assertExists($v2->files->last()->file_path);
+
+        // 5. Spoofed file on edit fails 422 and cleans up orphan files
+        $beforeFiles = Storage::disk('local')->allFiles('vault_documents');
+        $badUpload = UploadedFile::fake()->createWithContent('bad-edit.pdf', 'not-a-pdf');
+        $this->withSession($session)->post("/vault_hub/document/{$doc->id}/edit", [
+            'vault_category_id' => $otherCat->id,
+            'document_name' => 'SHOULD ROLLBACK EDIT',
+            'issue_date' => $editedIssue,
+            'is_lifetime' => '1',
+            'additional_files' => [$badUpload],
+        ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'])
+            ->assertStatus(422);
+        $this->assertSame($beforeFiles, Storage::disk('local')->allFiles('vault_documents'));
+        $this->assertSame('UPDATED LEASE AGREEMENT', $doc->fresh()->title);
+
+        // 6. RBAC: Read-Only SUB_ADMIN & unrelated SALES blocked (403) from editing
+        $viewerSub = $this->createUser('SUB_ADMIN', ['permissions' => ['view_vault_hub_insurance', 'view_vault_hub_other_documents']]);
+        $viewerHtml = $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->get('/sub_admin/vault-hub/other-documents')
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringNotContainsString("cvOpenEditModal({$doc->id})", $viewerHtml);
+
+        $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->postJson("/sub_admin/vault-hub/document/{$doc->id}/edit", [
+                'vault_category_id' => $otherCat->id,
+                'document_name' => 'UNAUTHORIZED EDIT',
+                'issue_date' => $editedIssue,
+                'is_lifetime' => '1',
+            ])->assertStatus(403);
+
+        $salesUser = $this->createUser('SALES');
+        $this->withSession(['auth_user' => $salesUser->toArray()])
+            ->postJson("/vault_hub/document/{$doc->id}/edit", [
+                'vault_category_id' => $otherCat->id,
+                'document_name' => 'SALES UNAUTHORIZED EDIT',
+                'issue_date' => $editedIssue,
+                'is_lifetime' => '1',
+            ])->assertStatus(403);
     }
 }

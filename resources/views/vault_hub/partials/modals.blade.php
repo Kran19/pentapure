@@ -399,6 +399,120 @@
   </div>
 </div>
 
+{{-- 4C. EDIT DOCUMENT DETAILS MODAL (In-place edit + optional file attachment without losing history) --}}
+<div id="cv-edit-modal" class="cv-modal-backdrop" onclick="if(event.target.id==='cv-edit-modal') cvCloseModal('cv-edit-modal')">
+  <div class="cv-modal" role="dialog" aria-modal="true" aria-labelledby="cv-edit-title">
+    <div class="cv-modal-head">
+      <div class="cv-modal-title-row">
+        <span class="cv-modal-title" id="cv-edit-title">Edit Document Details</span>
+        <span class="cv-prev-pill" id="cv-edit-version-pill">v1</span>
+      </div>
+      <button type="button" class="cv-modal-close" onclick="cvCloseModal('cv-edit-modal')" aria-label="Close">&times;</button>
+    </div>
+
+    <form id="cv-edit-form" onsubmit="cvSubmitEdit(event)" enctype="multipart/form-data">
+      <input type="hidden" id="edit-doc-id" value="">
+      <div class="cv-modal-body">
+        <div class="cv-archive-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9A5B00" stroke-width="2" style="flex-shrink:0; margin-top:2px;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+          <div>
+            <strong style="color:var(--cv-text);">In-place editing:</strong>
+            <div style="margin-top:2px; color:var(--cv-text-secondary);">Updates details on this record without deleting existing files or past versions. Attach extra files below if needed.</div>
+          </div>
+        </div>
+        <div class="cv-error-box" id="cv-edit-error"></div>
+
+        <div class="cv-field" style="margin-bottom:12px;">
+          <label for="edit-category">Select Category <span style="color:#DC2626;">*</span></label>
+          <select id="edit-category" name="vault_category_id" required onchange="cvSyncEditCategoryChips()">
+            <option value="">-- Choose Document Category --</option>
+            @foreach($modalCategories as $cat)
+              <option value="{{ $cat->id }}" data-slug="{{ $cat->slug }}">{{ $cat->name }}</option>
+            @endforeach
+          </select>
+          <div class="cv-chip-row">
+            @foreach($modalCategories as $cat)
+              <button type="button" class="cv-quick-chip edit-cat-chip" data-cat-id="{{ $cat->id }}" onclick="cvPickEditCategoryChip('{{ $cat->id }}')">{{ $cat->name }}</button>
+            @endforeach
+          </div>
+        </div>
+
+        <div class="cv-form-grid" style="margin-bottom:12px;">
+          <div class="cv-field">
+            <label for="edit-tx-date">Transaction Date *</label>
+            <input type="date" id="edit-tx-date" name="transaction_date" value="{{ $todayIso }}" oninput="cvSyncDatesFromTransactionDate('edit')" onchange="cvSyncDatesFromTransactionDate('edit')" required>
+          </div>
+          <div class="cv-field">
+            <label for="edit-name">Doc Name <span style="color:#DC2626;">*</span></label>
+            <input type="text" id="edit-name" name="document_name" required maxlength="180">
+          </div>
+        </div>
+
+        <div class="cv-field" style="margin-bottom:12px;">
+          <label for="edit-purchase-from">Purchase From (Company / Agent Name)</label>
+          <input type="text" id="edit-purchase-from" name="purchase_from" maxlength="180">
+        </div>
+
+        <div class="cv-form-grid" style="margin-bottom:12px;">
+          <div class="cv-field">
+            <label for="edit-issue-date">Issue Date <span style="color:#DC2626;">*</span></label>
+            <input type="date" id="edit-issue-date" name="issue_date" required>
+          </div>
+          <div class="cv-field" id="edit-expiry-group">
+            <label for="edit-expiry-date">Expiry Date <span style="color:#DC2626;">*</span></label>
+            <input type="date" id="edit-expiry-date" name="expiry_date" required>
+            <label style="display:inline-flex; align-items:center; gap:7px; cursor:pointer; font-size:0.78rem; font-weight:600; color:var(--cv-text-secondary); margin-top:7px; margin-bottom:0;">
+              <input type="checkbox" id="edit-permanent" name="is_lifetime" value="1" onchange="cvTogglePermanent('edit-permanent', 'edit-expiry-date', 'edit-expiry-group')" style="width:15px; height:15px; accent-color:#111111;">
+              <span>No Expiry (Permanent)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="cv-field" style="margin-bottom:12px;">
+          <label for="edit-payment-mode">Payment Mode</label>
+          <select id="edit-payment-mode" name="payment_mode" onchange="cvSyncEditPaymentChips()">
+            @foreach($paymentModes as $mode)
+              <option value="{{ $mode }}">{{ $mode }}</option>
+            @endforeach
+          </select>
+          <div class="cv-chip-row">
+            @foreach(['Bank', 'Cash', 'G Pay', 'Paid by Consultant', 'N/A (No Payment)'] as $m)
+              <button type="button" class="cv-quick-chip edit-pay-chip" data-pay="{{ $m }}" onclick="cvPickEditPaymentChip('{{ $m }}')">{{ $m }}</button>
+            @endforeach
+          </div>
+        </div>
+
+        <div class="cv-field" style="margin-bottom:12px;">
+          <label for="edit-remarks">Remark / Note</label>
+          <textarea id="edit-remarks" name="remarks" rows="2" maxlength="3000"></textarea>
+        </div>
+
+        <div class="cv-field">
+          <label for="edit-file">Add Extra Files / Media (Optional · PDF, JPG, PNG, WEBP · Max 15 MB each)</label>
+          <div class="cv-dropzone" id="edit-dropzone" onclick="document.getElementById('edit-file').click()">
+            <div style="font-size:0.84rem; font-weight:600; color:var(--cv-text);">Drag and drop files here or <span style="color:#9A5B00; text-decoration:underline; font-weight:700;">Browse File / Media</span></div>
+            <div style="font-size:0.74rem; color:var(--cv-text-muted); margin-top:4px;">Leave empty to update text/dates only, or attach up to 10 extra files without replacing existing ones</div>
+            <input type="file" id="edit-file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" style="display:none;" onchange="cvAddFilesToQueue('edit', this)">
+          </div>
+          <div class="cv-media-list" id="edit-media-list"></div>
+          <div class="cv-add-more-row" id="edit-add-more-row">
+            <button type="button" class="cv-add-more-media-btn" onclick="document.getElementById('edit-file').click()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              Add Another File / Media
+            </button>
+            <span class="cv-media-count-note" id="edit-media-count"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cv-modal-foot">
+        <button type="button" class="cv-btn cv-btn-secondary" onclick="cvCloseModal('cv-edit-modal')">Cancel</button>
+        <button type="submit" id="cv-edit-submit" class="cv-btn cv-btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 {{-- 5. DOCUMENT PREVIEW MODAL --}}
 <div id="cv-preview-modal" class="cv-modal-backdrop" onclick="if(event.target.id==='cv-preview-modal') cvCloseModal('cv-preview-modal')">
   <div class="cv-modal cv-modal-lg" role="dialog" aria-modal="true" aria-labelledby="cv-preview-title">
@@ -471,34 +585,51 @@ document.addEventListener('keydown', function(e) {
   }
 });
 
-function cvPickCategoryChip(catId) {
-  const sel = document.getElementById('up-category');
+function cvPickSelectChip(selectId, value, chipSelector, datasetKey) {
+  const sel = document.getElementById(selectId);
   if (sel) {
-    sel.value = String(catId);
-    cvSyncCategoryChips();
+    sel.value = String(value);
+    cvSyncSelectChips(selectId, chipSelector, datasetKey);
   }
+}
+
+function cvSyncSelectChips(selectId, chipSelector, datasetKey) {
+  const val = document.getElementById(selectId)?.value || '';
+  document.querySelectorAll(chipSelector).forEach(btn => {
+    btn.classList.toggle('active', btn.dataset[datasetKey] === val);
+  });
+}
+
+function cvPickCategoryChip(catId) {
+  cvPickSelectChip('up-category', catId, '.up-cat-chip', 'catId');
 }
 
 function cvSyncCategoryChips() {
-  const val = document.getElementById('up-category')?.value || '';
-  document.querySelectorAll('.up-cat-chip').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.catId === val);
-  });
+  cvSyncSelectChips('up-category', '.up-cat-chip', 'catId');
 }
 
 function cvPickPaymentChip(mode) {
-  const sel = document.getElementById('up-payment-mode');
-  if (sel) {
-    sel.value = mode;
-    cvSyncPaymentChips();
-  }
+  cvPickSelectChip('up-payment-mode', mode, '.up-pay-chip', 'pay');
 }
 
 function cvSyncPaymentChips() {
-  const val = document.getElementById('up-payment-mode')?.value || '';
-  document.querySelectorAll('.up-pay-chip').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.pay === val);
-  });
+  cvSyncSelectChips('up-payment-mode', '.up-pay-chip', 'pay');
+}
+
+function cvPickEditCategoryChip(catId) {
+  cvPickSelectChip('edit-category', catId, '.edit-cat-chip', 'catId');
+}
+
+function cvSyncEditCategoryChips() {
+  cvSyncSelectChips('edit-category', '.edit-cat-chip', 'catId');
+}
+
+function cvPickEditPaymentChip(mode) {
+  cvPickSelectChip('edit-payment-mode', mode, '.edit-pay-chip', 'pay');
+}
+
+function cvSyncEditPaymentChips() {
+  cvSyncSelectChips('edit-payment-mode', '.edit-pay-chip', 'pay');
 }
 
 function cvAddOneYearIso(dateIso) {
@@ -566,6 +697,7 @@ const cvMediaQueues = {
   ver: [],
   ren: [],
   add: [],
+  edit: [],
 };
 
 const cvQueueErrorBoxMap = {
@@ -573,6 +705,7 @@ const cvQueueErrorBoxMap = {
   ver: 'cv-version-error',
   ren: 'cv-renew-error',
   add: 'cv-add-media-error',
+  edit: 'cv-edit-error',
 };
 
 function cvValidateSingleFile(file) {
@@ -765,6 +898,7 @@ document.addEventListener('DOMContentLoaded', function() {
   cvBindMultiDropzone('ver-dropzone', 'ver');
   cvBindMultiDropzone('ren-dropzone', 'ren');
   cvBindMultiDropzone('add-dropzone', 'add');
+  cvBindMultiDropzone('edit-dropzone', 'edit');
 });
 
 function cvShowBoxError(boxId, message) {
@@ -1047,6 +1181,83 @@ async function cvSubmitAddMedia(e) {
     setTimeout(() => window.location.reload(), 450);
   } catch (err) {
     cvShowBoxError('cv-add-media-error', err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
+}
+
+async function cvOpenEditModal(docId) {
+  if (window.isReadOnly) {
+    cvToast('You have read-only access.', 'error');
+    return;
+  }
+  cvShowBoxError('cv-edit-error', '');
+  cvClearMediaQueue('edit');
+  document.getElementById('edit-doc-id').value = String(docId);
+  cvOpenModal('cv-edit-modal');
+
+  try {
+    const res = await fetch(`${window.vaultBaseUrl}/document/${docId}`, {
+      headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(cvExtractFetchError(res, data, 'Could not load document.'));
+    const d = data.document;
+
+    document.getElementById('cv-edit-version-pill').textContent = `v${d.current_version || 1}`;
+    document.getElementById('edit-category').value = String(d.vault_category_id || '');
+    document.getElementById('edit-tx-date').value = d.transaction_date_iso || window.vaultTodayIso;
+    document.getElementById('edit-name').value = String(d.title || '').toUpperCase();
+    document.getElementById('edit-purchase-from').value = String(d.purchase_from || '').toUpperCase();
+    document.getElementById('edit-payment-mode').value = d.payment_mode || 'N/A (No Payment)';
+    document.getElementById('edit-issue-date').value = d.issue_date_iso || window.vaultTodayIso;
+    document.getElementById('edit-permanent').checked = Boolean(d.is_lifetime);
+    document.getElementById('edit-expiry-date').value = d.is_lifetime ? '' : (d.expiry_date_iso || '');
+    document.getElementById('edit-remarks').value = String(d.notes || '').toUpperCase();
+    cvTogglePermanent('edit-permanent', 'edit-expiry-date', 'edit-expiry-group');
+    cvSyncEditCategoryChips();
+    cvSyncEditPaymentChips();
+  } catch (err) {
+    cvShowBoxError('cv-edit-error', err.message);
+  }
+}
+
+async function cvSubmitEdit(e) {
+  e.preventDefault();
+  cvShowBoxError('cv-edit-error', '');
+  const dateErr = cvValidateDateOrder('edit-issue-date', 'edit-expiry-date', 'edit-permanent');
+  if (dateErr) { cvShowBoxError('cv-edit-error', dateErr); return; }
+  const fileErr = cvValidateQueue('edit', false);
+  if (fileErr) { cvShowBoxError('cv-edit-error', fileErr); return; }
+
+  const editFormEl = document.getElementById('cv-edit-form');
+  if (typeof window.cvForceUppercaseForm === 'function') window.cvForceUppercaseForm(editFormEl);
+  const docId = document.getElementById('edit-doc-id').value;
+  const btn = document.getElementById('cv-edit-submit');
+  const prevText = btn.textContent;
+  const formData = new FormData(editFormEl);
+  if ((cvMediaQueues.edit || []).length > 0) {
+    cvAppendQueueToFormData(formData, 'edit', null, 'additional_files[]');
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+  try {
+    const res = await fetch(`${window.vaultBaseUrl}/document/${docId}/edit`, {
+      method: 'POST',
+      headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: formData
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(cvExtractFetchError(res, data, 'Could not save document changes.'));
+    }
+    cvCloseModal('cv-edit-modal');
+    cvToast(data.message || 'Document updated successfully.');
+    setTimeout(() => window.location.reload(), 450);
+  } catch (err) {
+    cvShowBoxError('cv-edit-error', err.message);
   } finally {
     btn.disabled = false;
     btn.textContent = prevText;

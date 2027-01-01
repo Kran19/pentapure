@@ -153,6 +153,9 @@
       @if($curStatus !== '' || !empty($filters['search']))
         <a href="{{ url($vaultBasePath . '/' . $vaultRoute) }}" class="cv-btn cv-btn-secondary cv-btn-sm">Clear</a>
       @endif
+      @if(empty($isReadOnly))
+        <button type="button" class="cv-btn cv-btn-primary cv-btn-sm" onclick="cvOpenUploadModal(window.vaultActiveCategoryId)">+ Add {{ $isInsurance ? 'Policy' : 'Document' }}</button>
+      @endif
     </div>
   </div>
 

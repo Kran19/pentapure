@@ -1397,6 +1397,257 @@ class VaultHubController extends Controller
     }
 
     /**
+     * EDIT EXISTING DOCUMENT DETAILS IN-PLACE (+ optional additional file attachment without losing prior versions/files)
+     */
+    public function editDocument(Request $request, $param1 = null, $param2 = null)
+    {
+        $id = $this->resolveIdParam($param1, $param2);
+        $document = VaultDocument::with('category')->findOrFail($id);
+        $isLifetime = $request->boolean('is_lifetime');
+
+        if (! $request->filled('title') && $request->filled('document_name')) {
+            $request->merge(['title' => $request->input('document_name')]);
+        }
+        if (! $request->filled('notes') && $request->filled('remarks')) {
+            $request->merge(['notes' => $request->input('remarks')]);
+        }
+        if (! $request->filled('vault_category_id')) {
+            $request->merge(['vault_category_id' => $document->vault_category_id]);
+        }
+
+        $validated = $request->validate([
+            'vault_category_id' => ['required', 'integer', Rule::exists('vault_categories', 'id')->where('is_active', true)],
+            'title' => ['required', 'string', 'max:180'],
+            'document_number' => ['nullable', 'string', 'max:120'],
+            'purchase_from' => ['nullable', 'string', 'max:180'],
+            'issuing_authority' => ['nullable', 'string', 'max:150'],
+            'holder_or_department' => ['nullable', 'string', 'max:120'],
+            'transaction_date' => ['nullable', 'date'],
+            'issue_date' => ['required', 'date'],
+            'is_lifetime' => ['nullable', 'boolean'],
+            'expiry_date' => $isLifetime
+                ? ['nullable', 'date']
+                : ['required', 'date', 'after_or_equal:issue_date'],
+            'payment_mode' => ['nullable', 'string', Rule::in(VaultDocument::PAYMENT_MODES)],
+            'notes' => ['nullable', 'string', 'max:3000'],
+            'document_file' => ['nullable', 'file', 'max:15360'],
+            'additional_files' => ['nullable', 'array', 'max:10'],
+            'additional_files.*' => ['file', 'max:15360'],
+            'media_files' => ['nullable', 'array', 'max:10'],
+            'media_files.*' => ['file', 'max:15360'],
+        ]);
+
+        $storedFiles = $this->storeIncomingVaultFiles($request, ['additional_files', 'media_files']);
+        $category = VaultCategory::findOrFail((int) $validated['vault_category_id']);
+        $actor = $this->authUser();
+        $userId = isset($actor['id']) ? (int) $actor['id'] : null;
+
+        $purchaseFrom = array_key_exists('purchase_from', $validated) || array_key_exists('issuing_authority', $validated)
+            ? (trim((string) ($validated['purchase_from'] ?? $validated['issuing_authority'] ?? '')) ?: null)
+            : ($document->purchase_from ?: $document->issuing_authority);
+        $transactionDate = $validated['transaction_date']
+            ?? ($document->transaction_date?->toDateString() ?: VaultDocument::todayIst()->toDateString());
+        $paymentMode = $validated['payment_mode'] ?? ($document->payment_mode ?: 'N/A (No Payment)');
+        $notes = array_key_exists('notes', $validated)
+            ? (trim((string) $validated['notes']) ?: null)
+            : $document->notes;
+
+        $addedCount = 0;
+
+        try {
+            DB::transaction(function () use (
+                $document,
+                $validated,
+                $isLifetime,
+                $storedFiles,
+                $category,
+                $userId,
+                $purchaseFrom,
+                $transactionDate,
+                $paymentMode,
+                $notes,
+                &$addedCount
+            ) {
+                $locked = VaultDocument::whereKey($document->id)->lockForUpdate()->firstOrFail();
+
+                $locked->vault_category_id = $category->id;
+                $locked->title = trim($validated['title']);
+                if (array_key_exists('document_number', $validated)) {
+                    $locked->document_number = trim((string) $validated['document_number']) ?: null;
+                }
+                $locked->purchase_from = $purchaseFrom;
+                $locked->issuing_authority = $purchaseFrom;
+                if (array_key_exists('holder_or_department', $validated)) {
+                    $locked->holder_or_department = trim((string) $validated['holder_or_department']) ?: null;
+                }
+                $locked->transaction_date = $transactionDate;
+                $locked->issue_date = $validated['issue_date'];
+                $locked->is_lifetime = $isLifetime;
+                $locked->expiry_date = $isLifetime ? null : ($validated['expiry_date'] ?? null);
+                $locked->payment_mode = $paymentMode;
+                $locked->notes = $notes;
+                $locked->last_reminded_at = null;
+                $locked->updated_by = $userId;
+
+                $currentVersion = VaultDocumentVersion::where('vault_document_id', $locked->id)
+                    ->orderByDesc('is_current')
+                    ->orderByDesc('version_number')
+                    ->first();
+
+                if ($currentVersion) {
+                    $currentVersion->transaction_date = $transactionDate;
+                    $currentVersion->document_name = $locked->title;
+                    $currentVersion->purchase_from = $purchaseFrom;
+                    $currentVersion->issue_date = $locked->issue_date;
+                    $currentVersion->expiry_date = $locked->expiry_date;
+                    $currentVersion->is_lifetime = $isLifetime;
+                    $currentVersion->payment_mode = $paymentMode;
+                    $currentVersion->remarks = $notes;
+                    $currentVersion->save();
+                }
+
+                if (! empty($storedFiles)) {
+                    $appended = $this->appendFilesToCurrentVersion($locked, $storedFiles, $userId, 'additional_files');
+                    $addedCount = count($appended['createdFiles']);
+                } else {
+                    $locked->save();
+                }
+            });
+        } catch (\Throwable $e) {
+            $this->fileService->deleteBatch($storedFiles);
+            throw $e;
+        }
+
+        $document->refresh()->load($this->vaultDocRelations(false));
+
+        $this->notificationService->resolveStaleExpiryNotifications($document);
+        $this->notificationService->syncForDocument($document);
+
+        $ver = max(1, (int) ($document->current_version ?: 1));
+        $extraFileNote = $addedCount > 0 ? " and attached {$addedCount} file(s)" : '';
+
+        $this->activityService->log(
+            VaultActivityLog::TYPE_DOCUMENT_UPDATED,
+            "Updated details for \"{$document->title}\" (v{$ver}){$extraFileNote}.",
+            $document,
+            $ver,
+            $actor,
+            $request
+        );
+
+        $msg = "Updated \"{$document->title}\" successfully" . ($addedCount > 0 ? " ({$addedCount} file(s) attached)" : '') . '.';
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+                'added_count' => $addedCount,
+                'document' => $document,
+            ]);
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    /**
+     * Appends stored files to the document's current version inside an open DB transaction without losing prior files.
+     *
+     * @param  array<int, array{path:string,original_name:string,mime:string,size:int,checksum:string}>  $storedFiles
+     * @return array{versionNumber:int,createdFiles:array<int, VaultDocumentFile>}
+     */
+    protected function appendFilesToCurrentVersion(
+        VaultDocument $locked,
+        array $storedFiles,
+        ?int $userId,
+        string $errorKey = 'media_files'
+    ): array {
+        $currentVersion = VaultDocumentVersion::where('vault_document_id', $locked->id)
+            ->orderByDesc('is_current')
+            ->orderByDesc('version_number')
+            ->first();
+
+        if (! $currentVersion) {
+            $currentVersion = VaultDocumentVersion::create([
+                'vault_document_id' => $locked->id,
+                'version_number' => max(1, (int) ($locked->current_version ?: 1)),
+                'is_current' => true,
+                'version_status' => 'CURRENT',
+                'transaction_date' => $locked->transaction_date ?: VaultDocument::todayIst()->toDateString(),
+                'document_name' => $locked->title,
+                'purchase_from' => $locked->purchase_from ?: $locked->issuing_authority,
+                'issue_date' => $locked->issue_date,
+                'expiry_date' => $locked->expiry_date,
+                'is_lifetime' => (bool) $locked->is_lifetime,
+                'payment_mode' => $locked->payment_mode ?: 'N/A (No Payment)',
+                'remarks' => $locked->notes,
+                'file_path' => $locked->file_path,
+                'file_original_name' => $locked->file_original_name,
+                'file_mime' => $locked->file_mime,
+                'file_size' => $locked->file_size,
+                'file_checksum' => $locked->file_checksum,
+                'uploaded_by' => $locked->created_by ?: $userId,
+            ]);
+        }
+
+        $versionNumber = (int) $currentVersion->version_number;
+        $createdFiles = [];
+
+        if (VaultDocument::hasFilesTable()) {
+            $existingCount = VaultDocumentFile::where('vault_document_version_id', $currentVersion->id)->count();
+
+            if ($existingCount === 0 && ! empty($currentVersion->file_path)) {
+                VaultDocumentFile::create([
+                    'vault_document_id' => $locked->id,
+                    'vault_document_version_id' => $currentVersion->id,
+                    'sort_order' => 1,
+                    'file_path' => $currentVersion->file_path,
+                    'file_original_name' => $currentVersion->file_original_name ?: basename((string) $currentVersion->file_path),
+                    'file_mime' => $currentVersion->file_mime,
+                    'file_size' => $currentVersion->file_size,
+                    'file_checksum' => $currentVersion->file_checksum,
+                    'uploaded_by' => $currentVersion->uploaded_by ?: $userId,
+                ]);
+                $existingCount = 1;
+            }
+
+            if ($existingCount + count($storedFiles) > 25) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    $errorKey => ['A document version can hold up to 25 attached files.'],
+                ]);
+            }
+
+            $nextOrder = (int) VaultDocumentFile::where('vault_document_version_id', $currentVersion->id)->max('sort_order') + 1;
+            $createdFiles = $this->persistVersionFiles($locked, $currentVersion, $storedFiles, $userId, max(1, $nextOrder));
+        }
+
+        if (empty($locked->file_path) && ! empty($storedFiles[0])) {
+            $first = $storedFiles[0];
+            $locked->file_path = $first['path'];
+            $locked->file_original_name = $first['original_name'];
+            $locked->file_mime = $first['mime'];
+            $locked->file_size = $first['size'];
+            $locked->file_checksum = $first['checksum'];
+        }
+        if (empty($currentVersion->file_path) && ! empty($storedFiles[0])) {
+            $first = $storedFiles[0];
+            $currentVersion->file_path = $first['path'];
+            $currentVersion->file_original_name = $first['original_name'];
+            $currentVersion->file_mime = $first['mime'];
+            $currentVersion->file_size = $first['size'];
+            $currentVersion->file_checksum = $first['checksum'];
+            $currentVersion->save();
+        }
+
+        $locked->updated_by = $userId;
+        $locked->save();
+
+        return [
+            'versionNumber' => $versionNumber,
+            'createdFiles' => $createdFiles,
+        ];
+    }
+
+    /**
      * ADD ADDITIONAL MEDIA / FILES to an existing document's current version (never overwrites existing files)
      */
     public function addMedia(Request $request, $param1 = null, $param2 = null)
@@ -1435,85 +1686,9 @@ class VaultHubController extends Controller
         try {
             DB::transaction(function () use ($document, $storedFiles, $userId, &$createdFiles, &$versionNumber) {
                 $locked = VaultDocument::whereKey($document->id)->lockForUpdate()->firstOrFail();
-
-                $currentVersion = VaultDocumentVersion::where('vault_document_id', $locked->id)
-                    ->orderByDesc('is_current')
-                    ->orderByDesc('version_number')
-                    ->first();
-
-                if (! $currentVersion) {
-                    $currentVersion = VaultDocumentVersion::create([
-                        'vault_document_id' => $locked->id,
-                        'version_number' => max(1, (int) ($locked->current_version ?: 1)),
-                        'is_current' => true,
-                        'version_status' => 'CURRENT',
-                        'transaction_date' => $locked->transaction_date ?: VaultDocument::todayIst()->toDateString(),
-                        'document_name' => $locked->title,
-                        'purchase_from' => $locked->purchase_from ?: $locked->issuing_authority,
-                        'issue_date' => $locked->issue_date,
-                        'expiry_date' => $locked->expiry_date,
-                        'is_lifetime' => (bool) $locked->is_lifetime,
-                        'payment_mode' => $locked->payment_mode ?: 'N/A (No Payment)',
-                        'remarks' => $locked->notes,
-                        'file_path' => $locked->file_path,
-                        'file_original_name' => $locked->file_original_name,
-                        'file_mime' => $locked->file_mime,
-                        'file_size' => $locked->file_size,
-                        'file_checksum' => $locked->file_checksum,
-                        'uploaded_by' => $locked->created_by ?: $userId,
-                    ]);
-                }
-
-                $versionNumber = (int) $currentVersion->version_number;
-
-                $existingCount = VaultDocumentFile::where('vault_document_version_id', $currentVersion->id)->count();
-
-                // Preserve legacy primary file as file #1 before appending new files
-                if ($existingCount === 0 && ! empty($currentVersion->file_path)) {
-                    VaultDocumentFile::create([
-                        'vault_document_id' => $locked->id,
-                        'vault_document_version_id' => $currentVersion->id,
-                        'sort_order' => 1,
-                        'file_path' => $currentVersion->file_path,
-                        'file_original_name' => $currentVersion->file_original_name ?: basename((string) $currentVersion->file_path),
-                        'file_mime' => $currentVersion->file_mime,
-                        'file_size' => $currentVersion->file_size,
-                        'file_checksum' => $currentVersion->file_checksum,
-                        'uploaded_by' => $currentVersion->uploaded_by ?: $userId,
-                    ]);
-                    $existingCount = 1;
-                }
-
-                if ($existingCount + count($storedFiles) > 25) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([
-                        'media_files' => ['A document version can hold up to 25 attached files.'],
-                    ]);
-                }
-
-                $nextOrder = (int) VaultDocumentFile::where('vault_document_version_id', $currentVersion->id)->max('sort_order') + 1;
-                $createdFiles = $this->persistVersionFiles($locked, $currentVersion, $storedFiles, $userId, max(1, $nextOrder));
-
-                // If document had no primary file previously, set primary to first newly uploaded file
-                if (empty($locked->file_path) && ! empty($storedFiles[0])) {
-                    $first = $storedFiles[0];
-                    $locked->file_path = $first['path'];
-                    $locked->file_original_name = $first['original_name'];
-                    $locked->file_mime = $first['mime'];
-                    $locked->file_size = $first['size'];
-                    $locked->file_checksum = $first['checksum'];
-                }
-                if (empty($currentVersion->file_path) && ! empty($storedFiles[0])) {
-                    $first = $storedFiles[0];
-                    $currentVersion->file_path = $first['path'];
-                    $currentVersion->file_original_name = $first['original_name'];
-                    $currentVersion->file_mime = $first['mime'];
-                    $currentVersion->file_size = $first['size'];
-                    $currentVersion->file_checksum = $first['checksum'];
-                    $currentVersion->save();
-                }
-
-                $locked->updated_by = $userId;
-                $locked->save();
+                $result = $this->appendFilesToCurrentVersion($locked, $storedFiles, $userId, 'media_files');
+                $versionNumber = $result['versionNumber'];
+                $createdFiles = $result['createdFiles'];
             });
         } catch (\Throwable $e) {
             $this->fileService->deleteBatch($storedFiles);

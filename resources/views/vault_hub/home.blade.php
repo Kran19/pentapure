@@ -139,6 +139,9 @@
       @if($curCat !== '' || !empty($filters['status']) || !empty($filters['search']))
         <a href="{{ url($vaultBasePath . '/home') }}" class="cv-btn cv-btn-secondary cv-btn-sm">Clear</a>
       @endif
+      @if(empty($isReadOnly))
+        <button type="button" class="cv-btn cv-btn-primary cv-btn-sm" onclick="cvOpenUploadModal(window.vaultActiveCategoryId)">+ Add Document</button>
+      @endif
     </div>
   </div>
 
