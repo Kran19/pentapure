@@ -1911,7 +1911,7 @@ class AdminController extends Controller
             || str_contains($referer, 'stock-manager')
             || str_contains($referer, 'stock_manager');
 
-        $asOnDate = $date ? \Carbon\Carbon::parse($date)->format('d-m-Y') : now()->format('d-m-Y');
+        $asOnDate = $date ? \Carbon\Carbon::parse($date)->format('d M Y') : now()->format('d M Y');
         $filename = 'ppf live stock.csv';
 
         $headers = [
@@ -2517,7 +2517,7 @@ class AdminController extends Controller
         $attSubQuery = \App\Models\AttendanceSubmission::with(['createdBy', 'submittedBy'])->orderByDesc('created_at');
         if ($clearedAt) $attSubQuery->where('created_at', '>', $clearedAt);
         $attSubLogs = $attSubQuery->get()->map(function($a) {
-            $date = $a->attendance_date ? \Carbon\Carbon::parse($a->attendance_date)->format('d-m-Y') : 'Daily';
+            $date = $a->attendance_date ? \Carbon\Carbon::parse($a->attendance_date)->format('d M Y') : 'Daily';
             $byUser = $a->submittedBy ?? $a->createdBy;
             return [
                 'category'    => 'Attendance',
@@ -2533,7 +2533,7 @@ class AdminController extends Controller
         $workerAdvQuery = \App\Models\Attendance::with('worker')->where('advance', '>', 0)->orderByDesc('created_at');
         if ($clearedAt) $workerAdvQuery->where('created_at', '>', $clearedAt);
         $workerAdvLogs = $workerAdvQuery->get()->map(function($att) {
-            $date = $att->date ? \Carbon\Carbon::parse($att->date)->format('d-m-Y') : '';
+            $date = $att->date ? \Carbon\Carbon::parse($att->date)->format('d M Y') : '';
             $worker = $att->worker?->name ?? 'Worker';
             return [
                 'category'    => 'Attendance',
@@ -3485,7 +3485,7 @@ class AdminController extends Controller
                 'transporter'=> strtoupper($o->transporter?->name ?? 'N/A'),
                 'salesBy'    => $o->creator?->name ?? 'N/A',
                 'total'      => (float) ($o->total ?? 0),
-                'dueDate'    => $o->due_date ? Carbon::parse($o->due_date)->format('d-m-Y') : null,
+                'dueDate'    => $o->due_date ? Carbon::parse($o->due_date)->format('d M Y') : null,
                 'status'     => strtoupper((string) ($o->status ?? '')),
                 'dispStatus' => strtoupper((string) ($o->dispatch_status ?? 'PENDING')),
                 'notes'      => $o->notes ?? '',
@@ -3928,7 +3928,7 @@ class AdminController extends Controller
 
         $data = [
             'reportId'         => rand(1000, 9999),
-            'generatedOn'      => strtoupper(Carbon::now('Asia/Kolkata')->format('d-M-Y H:i:s')),
+            'generatedOn'      => Carbon::now('Asia/Kolkata')->format('d M Y, h:i:s A'),
             'fromDate'         => $computed['fromDateDisplay'],
             'toDate'           => $computed['toDateDisplay'],
             'dateRange'        => $computed['window']['dateRange'],

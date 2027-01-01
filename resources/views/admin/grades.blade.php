@@ -64,7 +64,7 @@
                                 <span class="slider"></span>
                             </label>
                         </td>
-                        <td>{{ date('d-m-Y', strtotime($g->created_at)) }}</td>
+                        <td>{{ date('d M Y', strtotime($g->created_at)) }}</td>
                         <td>
                             @if(!empty($isReadOnly))
                                 <span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">View Only</span>

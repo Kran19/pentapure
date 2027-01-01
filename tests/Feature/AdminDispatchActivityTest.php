@@ -189,7 +189,7 @@ class AdminDispatchActivityTest extends TestCase
         $res = $this->withSession($session)->get('/admin/dispatch-activity');
         $res->assertStatus(200);
         $res->assertSee('EXPECTED DELIVERY DATE:');
-        $res->assertSee('15-10-2026');
+        $res->assertSee('15 Oct 2026');
     }
 
     public function test_admin_dispatch_activity_displays_cancelled_badge_and_filters_cancelled_orders(): void

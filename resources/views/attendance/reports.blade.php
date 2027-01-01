@@ -269,7 +269,7 @@
                   </div>
                   @endif
                   <div id="paid-badge-{{ $data['worker']->id }}" style="margin-top:3px; font-size:0.75rem; font-weight:bold; color:{{ $isPaid ? '#22c55e' : '#ef4444' }};">
-                    {{ $isPaid ? '✓ PAID' . ($paidDate ? ' (' . \Carbon\Carbon::parse($paidDate)->format('d-m-Y') . ')' : '') : '✕ UNPAID' }}
+                    {{ $isPaid ? '✓ PAID' . ($paidDate ? ' (' . \Carbon\Carbon::parse($paidDate)->format('d M Y') . ')' : '') : '✕ UNPAID' }}
                   </div>
                 </td>
               </tr>

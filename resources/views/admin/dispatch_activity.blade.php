@@ -481,7 +481,7 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
 
           $diffDays = null;
           $dueDaysBadge = '';
-          $dueDateFormatted = $order->due_date ? \Carbon\Carbon::parse($order->due_date)->format('d-m-Y') : null;
+          $dueDateFormatted = $order->due_date ? \Carbon\Carbon::parse($order->due_date)->format('d M Y') : null;
           $isOrderDone = in_array($rawSt, ['DONE', 'FULLY DISPATCHED', 'COMPLETED', 'CLOSED', 'FULLY_DISPATCHED']) || ($totalOrderQty > 0 && $totalRemainingQty <= 0);
 
           if ($order->due_date) {
@@ -509,17 +509,17 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
           $dispatchDateTime = null;
 
           if ($latestDispatchLog && $latestDispatchLog->created_at) {
-              $dispatchDate = $latestDispatchLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y');
-              $dispatchDateTime = $latestDispatchLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A');
+              $dispatchDate = $latestDispatchLog->created_at->timezone('Asia/Kolkata')->format('d M Y');
+              $dispatchDateTime = $latestDispatchLog->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A');
           } elseif ($latestDispatchLog && !empty($latestDispatchLog->date)) {
               $dCarbon = \Carbon\Carbon::parse($latestDispatchLog->date)->timezone('Asia/Kolkata');
-              $dispatchDate = $dCarbon->format('d-m-Y');
-              $dispatchDateTime = $dCarbon->format('d-m-Y, h:i A');
+              $dispatchDate = $dCarbon->format('d M Y');
+              $dispatchDateTime = $dCarbon->format('d M Y, h:i A');
           } elseif ($isOrderDone || $totalDispatchedQty > 0) {
               $fallbackDate = $order->updated_at ?? $order->created_at;
               if ($fallbackDate) {
-                  $dispatchDate = $fallbackDate->timezone('Asia/Kolkata')->format('d-m-Y');
-                  $dispatchDateTime = $fallbackDate->timezone('Asia/Kolkata')->format('d-m-Y, h:i A');
+                  $dispatchDate = $fallbackDate->timezone('Asia/Kolkata')->format('d M Y');
+                  $dispatchDateTime = $fallbackDate->timezone('Asia/Kolkata')->format('d M Y, h:i A');
               }
           }
 
@@ -564,9 +564,9 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                 <span>•</span>
                 <span>TRANSPORTER: {{ $transportName }}</span>
                 <span>•</span>
-                <span>ORDERED: {{ $orderDate ? $orderDate->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') : 'N/A' }}</span>
+                <span>ORDERED: {{ $orderDate ? $orderDate->timezone('Asia/Kolkata')->format('d M Y, h:i A') : 'N/A' }}</span>
                 <span>•</span>
-                <span class="highlight-expected-delivery">EXPECTED DELIVERY DATE: {{ $dueDateFormatted ? strtoupper($dueDateFormatted) : 'NOT SPECIFIED' }}{!! $dueDaysBadge !!}</span>
+                <span class="highlight-expected-delivery">EXPECTED DELIVERY DATE: {{ $dueDateFormatted ?: 'NOT SPECIFIED' }}{!! $dueDaysBadge !!}</span>
                 @if(!empty($dispatchDate))
                   <span>•</span>
                   <span class="highlight-dispatch-date">
@@ -618,11 +618,11 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
               </div>
               <div>
                 <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:600; margin-bottom:3px;">Date & Time</div>
-                <div style="font-size:0.85rem; font-weight:500;">{{ $orderDate ? $orderDate->timezone('Asia/Kolkata')->format('d-m-Y, h:i:s A') : 'N/A' }}</div>
+                <div style="font-size:0.85rem; font-weight:500;">{{ $orderDate ? $orderDate->timezone('Asia/Kolkata')->format('d M Y, h:i:s A') : 'N/A' }}</div>
               </div>
               <div style="background:rgba(2, 132, 199, 0.08); padding:8px 12px; border-radius:8px; border:1px solid rgba(2, 132, 199, 0.25);">
                 <div style="color:#0284c7 !important; font-size:0.72rem; text-transform:uppercase; font-weight:800; letter-spacing:0.3px;">Expected Delivery Date</div>
-                <div style="font-size:1.05rem; font-weight:800; color:#0284c7 !important; margin-top:2px;">{{ $dueDateFormatted ? strtoupper($dueDateFormatted) : 'NOT SPECIFIED' }}</div>
+                <div style="font-size:1.05rem; font-weight:800; color:#0284c7 !important; margin-top:2px;">{{ $dueDateFormatted ?: 'NOT SPECIFIED' }}</div>
                 @if($dueDaysBadge)
                   <div style="margin-top:4px;">{!! $dueDaysBadge !!}</div>
                 @endif
@@ -677,7 +677,7 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                     <div style="font-size:0.8rem; background:var(--card-bg, rgba(255,255,255,0.05)); padding:4px 10px; border-radius:6px; border:1px solid var(--border-soft, rgba(0,0,0,0.1)); display:inline-flex; align-items:center; gap:6px;">
                       <span style="font-weight:700; color:#0284c7;">DSP-{{ str_pad($dLog->id, 4, '0', STR_PAD_LEFT) }}</span>
                       <span style="color:var(--text-muted);">•</span>
-                      <span style="font-weight:600; color:var(--text-main);">{{ $dLog->created_at ? $dLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') : ($dLog->date ? \Carbon\Carbon::parse($dLog->date)->format('d-m-Y') : 'N/A') }}</span>
+                      <span style="font-weight:600; color:var(--text-main);">{{ $dLog->created_at ? $dLog->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') : ($dLog->date ? \Carbon\Carbon::parse($dLog->date)->format('d M Y') : 'N/A') }}</span>
                       @if($dLog->user)
                         <span style="color:var(--text-muted); font-size:0.75rem;">by {{ $dLog->user->name }}</span>
                       @endif
@@ -704,7 +704,7 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                   <span style="color:var(--text-muted);">Dispatched by: <strong style="color:var(--text-main);">{{ $lastLog->user->name }}</strong></span>
                 @endif
                 @if($lastLog->created_at)
-                  <span style="color:var(--text-muted);">Dispatch Date & Time: <strong style="color:#16a34a;">{{ $lastLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }}</strong></span>
+                  <span style="color:var(--text-muted);">Dispatch Date & Time: <strong style="color:#16a34a;">{{ $lastLog->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</strong></span>
                 @endif
                 @if(!empty($lastLog->driver_no) && !in_array(strtoupper(trim($lastLog->driver_no)), ['N/A', 'NA', '—', '-'], true))
                   <span style="color:var(--text-muted);">Driver: <strong style="color:var(--text-main);">{{ $lastLog->driver_no }}</strong></span>

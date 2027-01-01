@@ -83,7 +83,7 @@
       <h3 style="margin:0; font-size:1.15rem; font-weight:700; display:flex; align-items:center; gap:8px;">
         <span>📦 Orders Due Today</span>
       </h3>
-      <span style="font-size:0.82rem; color:var(--text-muted);">(Showing orders due today: <strong>{{ \Carbon\Carbon::now('Asia/Kolkata')->format('d-m-Y') }}</strong>)</span>
+      <span style="font-size:0.82rem; color:var(--text-muted);">(Showing orders due today: <strong>{{ \Carbon\Carbon::now('Asia/Kolkata')->format('d M Y') }}</strong>)</span>
     </div>
     <div>
       <a class="btn btn-sm btn-secondary" href="{{ url(request()->segment(1) . '/history') }}" style="width:auto; text-decoration:none; font-size:0.82rem; padding:0.4rem 0.9rem;">
@@ -100,7 +100,7 @@
       <div class="empty-tab-state">
         <div style="font-size:1.4rem; margin-bottom:4px;">✨</div>
         <div style="font-weight:600; font-size:0.95rem; color:var(--text-main);">No open orders due today</div>
-        <div style="font-size:0.82rem; margin-top:3px;">All scheduled orders for today ({{ \Carbon\Carbon::now('Asia/Kolkata')->format('d-m-Y') }}) are up to date!</div>
+        <div style="font-size:0.82rem; margin-top:3px;">All scheduled orders for today ({{ \Carbon\Carbon::now('Asia/Kolkata')->format('d M Y') }}) are up to date!</div>
         <div style="margin-top:8px;">
           <a href="{{ url(request()->segment(1) . '/history') }}" style="font-size:0.82rem; color:var(--primary, #D88A00); font-weight:600; text-decoration:none;">
             View other orders in Sales History &rarr;

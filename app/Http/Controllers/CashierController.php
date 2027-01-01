@@ -1432,7 +1432,7 @@ class CashierController extends Controller
                 ? ($tx->date instanceof \DateTimeInterface ? $tx->date : \Carbon\Carbon::parse($tx->date))
                 : ($tx->created_at instanceof \DateTimeInterface ? $tx->created_at : ($tx->created_at ? \Carbon\Carbon::parse($tx->created_at) : now()));
 
-            $formattedTxDate = $txDateObj->format('d-M-Y');
+            $formattedTxDate = $txDateObj->format('d M Y');
             $formattedAmount = ($tx->type === 'OUT' ? '-' : '+') . 'Rs. ' . number_format($tx->amount, 2);
             $catLabel = ucwords(str_replace('_', ' ', $tx->category ?? 'General'));
 
@@ -1490,12 +1490,12 @@ class CashierController extends Controller
         $firstTxDate = $txs->first()?->date ? Carbon::parse($txs->first()->date) : ($txs->first()?->created_at ? Carbon::parse($txs->first()->created_at) : null);
         $lastTxDate  = $txs->last()?->date  ? Carbon::parse($txs->last()->date)  : ($txs->last()?->created_at  ? Carbon::parse($txs->last()->created_at)  : null);
 
-        $formattedFromDate = $from ? $from->format('d-m-Y') : ($firstTxDate ? $firstTxDate->format('d-m-Y') : ($to ? $to->format('d-m-Y') : now()->format('d-m-Y')));
-        $formattedToDate   = $to   ? $to->format('d-m-Y')   : ($lastTxDate  ? $lastTxDate->format('d-m-Y')  : now()->format('d-m-Y'));
+        $formattedFromDate = $from ? $from->format('d M Y') : ($firstTxDate ? $firstTxDate->format('d M Y') : ($to ? $to->format('d M Y') : now()->format('d M Y')));
+        $formattedToDate   = $to   ? $to->format('d M Y')   : ($lastTxDate  ? $lastTxDate->format('d M Y')  : now()->format('d M Y'));
 
         $data = [
             'reportId'       => $userId * 100 + rand(1, 99),
-            'generatedOn'    => strtoupper(now()->format('d-M-Y H:i:s')),
+            'generatedOn'    => now()->timezone('Asia/Kolkata')->format('d M Y, h:i:s A'),
             'from'           => $from,
             'to'             => $to,
             'fromDate'       => $from ? $from->format('Y-m-d') : ($firstTxDate ? $firstTxDate->format('Y-m-d') : ($to ? $to->format('Y-m-d') : now()->format('Y-m-d'))),

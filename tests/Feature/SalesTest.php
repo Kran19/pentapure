@@ -537,7 +537,7 @@ namespace Tests\Feature;
             $contentDone = $respDone->getContent();
             $this->assertStringContainsString('DISPATCH DATE:', $contentDone);
             $this->assertStringContainsString('Dispatch Date', $contentDone);
-            $this->assertStringContainsString(now()->timezone('Asia/Kolkata')->format('d-m-Y'), $contentDone);
+            $this->assertStringContainsString(now()->timezone('Asia/Kolkata')->format('d M Y'), $contentDone);
             // Verify Delete Order button is disabled for fully dispatched order
             $this->assertStringContainsString('disabled', $contentDone);
             $this->assertStringContainsString('Cannot delete order: This order has already been fully dispatched.', $contentDone);

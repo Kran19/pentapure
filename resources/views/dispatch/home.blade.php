@@ -513,7 +513,7 @@
               </div>
               <div>
                 <div style="font-size:0.72rem; color:var(--text-muted, #64748b); text-transform:uppercase; font-weight:600;">Order Date</div>
-                <div style="font-size:0.95rem; font-weight:500; color:var(--text-main, #111827);">{{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }}</div>
+                <div style="font-size:0.95rem; font-weight:500; color:var(--text-main, #111827);">{{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</div>
               </div>
               <div>
                 <div style="font-size:0.72rem; color:var(--text-muted, #64748b); text-transform:uppercase; font-weight:600;">Total Quantity</div>
@@ -671,7 +671,7 @@
             <div style="font-size:0.85rem; color:var(--text-muted); line-height:1.5;">
               <strong>Customer:</strong> {{ $o['companyName'] ?? 'N/A' }} <br>
               <strong>Transport:</strong> {{ $o['transporterName'] ?? 'N/A' }} <br>
-              <strong>Date Closed:</strong> {{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }}
+              <strong>Date Closed:</strong> {{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}
               @if(!empty($o['lrTypeLabel']))
                 <br><strong>LR Copy:</strong> <span class="badge" style="font-size:0.7rem; background:#fffbeb; color:#92400e !important; border:1px solid #f59e0b; padding:1px 7px; border-radius:4px; font-weight:800;">🚚 {{ $o['lrTypeLabel'] }}</span>
               @endif
@@ -741,7 +741,7 @@
               </div>
               <div>
                 <div style="font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; font-weight:600;">Order Date</div>
-                <div style="font-size:0.95rem; font-weight:500; color:var(--text-main, #111827);">{{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }}</div>
+                <div style="font-size:0.95rem; font-weight:500; color:var(--text-main, #111827);">{{ \Carbon\Carbon::parse($o['date'])->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</div>
               </div>
             </div>
 

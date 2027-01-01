@@ -42,7 +42,7 @@
             </tr>
         </table>
         <div class="report-title">Dispatch Order Activity Report</div>
-        <p>Generated on: {{ now()->format('d-m-Y, h:i A') }}</p>
+        <p>Generated on: {{ now()->format('d M Y, h:i A') }}</p>
     </div>
 
     <table>
@@ -112,16 +112,16 @@
                                 }
                             @endphp
                             <div style="font-size:9px; color:#0284c7; font-weight:bold; margin-top:2px; background: rgba(2, 132, 199, 0.08); padding: 2px 4px; border-radius: 3px; display: inline-block;">
-                                EXPECTED DELIVERY DATE: {{ \Carbon\Carbon::parse($order->due_date)->format('d-m-Y') }}{{ $dueDaysText }}
+                                EXPECTED DELIVERY DATE: {{ \Carbon\Carbon::parse($order->due_date)->format('d M Y') }}{{ $dueDaysText }}
                             </div>
                         @endif
                         @php
                             $pdfDispatchLog = $order->dispatchLog ?? ($order->dispatchLogs ? $order->dispatchLogs->sortByDesc('created_at')->first() : null);
                             $pdfDispDate = ($pdfDispatchLog && $pdfDispatchLog->created_at)
-                                ? $pdfDispatchLog->created_at->format('d-m-Y')
-                                : (($pdfDispatchLog && $pdfDispatchLog->date) ? \Carbon\Carbon::parse($pdfDispatchLog->date)->format('d-m-Y') : null);
+                                ? $pdfDispatchLog->created_at->format('d M Y')
+                                : (($pdfDispatchLog && $pdfDispatchLog->date) ? \Carbon\Carbon::parse($pdfDispatchLog->date)->format('d M Y') : null);
                             if (!$pdfDispDate && in_array($order->dispatch_status, ['DONE', 'COMPLETED', 'FULLY_DISPATCHED', 'FULLY DISPATCHED']) && $order->updated_at) {
-                                $pdfDispDate = $order->updated_at->format('d-m-Y');
+                                $pdfDispDate = $order->updated_at->format('d M Y');
                             }
                         @endphp
                         @if(!empty($pdfDispDate))

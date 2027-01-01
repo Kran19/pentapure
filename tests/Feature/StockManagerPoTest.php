@@ -152,7 +152,7 @@ class StockManagerPoTest extends TestCase
 
         $response = $this->withSession($session)->get('/stock_manager/po');
         $response->assertStatus(200);
-        $response->assertSee('Rec: 29-09-2026');
+        $response->assertSee('Rec: 29 Sep 2026');
         $response->assertSee('swal-receive-date');
     }
 }

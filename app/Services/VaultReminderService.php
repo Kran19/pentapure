@@ -51,7 +51,7 @@ class VaultReminderService
                 ? "Document Expired: {$doc->title}"
                 : "Renewal Due Soon: {$doc->title}";
 
-            $expiryFormatted = $doc->expiry_date ? $doc->expiry_date->format('d-m-Y') : 'N/A';
+            $expiryFormatted = $doc->expiry_date ? $doc->expiry_date->format('d M Y') : 'N/A';
             $catName = $doc->category?->name ?? 'Company Vault';
             $message = "{$doc->title} [{$catName}] — {$doc->days_remaining_label}. Expiry Date: {$expiryFormatted}.";
 

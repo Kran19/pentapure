@@ -80,7 +80,7 @@
               <div style="font-size:0.78rem; color:var(--text-muted); white-space:nowrap;">
                 {{ $n->created_at->diffForHumans() }}
                 &nbsp;·&nbsp;
-                {{ $n->created_at->format('d-m-Y, H:i') }}
+                {{ $n->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}
               </div>
               @if(empty($isReadOnly))
               <button type="button" 

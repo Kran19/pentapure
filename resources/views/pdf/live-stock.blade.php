@@ -309,7 +309,7 @@
     <!-- Document Title -->
     <div class="title-container">
         <div class="title">
-            PPF LIVE STOCK AS ON DATE {{ \Carbon\Carbon::parse($date ?? now())->format('d-m-Y') }}
+            PPF LIVE STOCK AS ON DATE {{ \Carbon\Carbon::parse($date ?? now())->format('d M Y') }}
         </div>
         <div class="title-sub">
             @if(!empty($isStockManager))

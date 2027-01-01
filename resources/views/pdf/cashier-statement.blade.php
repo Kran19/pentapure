@@ -154,13 +154,13 @@ table, th, td, div, span, p, a, strong, small {
         <td colspan="2" style="border-bottom: 1px solid #cbd5e1; background: #f1f5f9; padding: 8px 10px;">
             <span class="meta-title">
                 @if(request('specific_date'))
-                    DATE: {{ \Carbon\Carbon::parse(request('specific_date'))->format('d-m-Y') }}
+                    DATE: {{ \Carbon\Carbon::parse(request('specific_date'))->format('d M Y') }}
                 @elseif(!empty($from) && !empty($to) && \Carbon\Carbon::parse($fromDate)->format('Y-m-d') === \Carbon\Carbon::parse($toDate)->format('Y-m-d'))
-                    DATE: {{ \Carbon\Carbon::parse($fromDate)->format('d-m-Y') }}
+                    DATE: {{ \Carbon\Carbon::parse($fromDate)->format('d M Y') }}
                 @elseif(empty($from) && empty($to) && empty(request('from')) && empty(request('to')))
                     DURATION: ALL TIME (ALL RECORDS)
                 @else
-                    DURATION: {{ \Carbon\Carbon::parse($fromDate)->format('d-m-Y') }} - {{ \Carbon\Carbon::parse($toDate)->format('d-m-Y') }}
+                    DURATION: {{ \Carbon\Carbon::parse($fromDate)->format('d M Y') }} - {{ \Carbon\Carbon::parse($toDate)->format('d M Y') }}
                 @endif
             </span>
             @if(!empty($searchQuery))
@@ -202,7 +202,7 @@ table, th, td, div, span, p, a, strong, small {
             @forelse($rows as $idx => $row)
             <tr>
                 <td>
-                    {{ \Carbon\Carbon::parse($row['date'])->timezone('Asia/Kolkata')->format('d-m-Y') }}
+                    {{ \Carbon\Carbon::parse($row['date'])->timezone('Asia/Kolkata')->format('d M Y') }}
                     <br><span style="font-size: 7.5px; color: #64748b;">{{ strtoupper(\Carbon\Carbon::parse($row['date'])->timezone('Asia/Kolkata')->format('h:i A')) }}</span>
                 </td>
                 <td>
@@ -290,7 +290,7 @@ table, th, td, div, span, p, a, strong, small {
                 <div class="footer-note">
                     THIS IS A SYSTEM-GENERATED STATEMENT. NO SIGNATURE REQUIRED.<br>
                     FOR QUERIES, CONTACT THE PPF ADMINISTRATOR.<br>
-                    REPORT PERIOD: {{ (empty($from) && empty($to) && empty(request('from')) && empty(request('to'))) ? 'ALL TIME (ALL RECORDS)' : (\Carbon\Carbon::parse($fromDate)->format('d-m-Y') . ' TO ' . \Carbon\Carbon::parse($toDate)->format('d-m-Y')) }}
+                    REPORT PERIOD: {{ (empty($from) && empty($to) && empty(request('from')) && empty(request('to'))) ? 'ALL TIME (ALL RECORDS)' : (\Carbon\Carbon::parse($fromDate)->format('d M Y') . ' TO ' . \Carbon\Carbon::parse($toDate)->format('d M Y')) }}
                     @if($includeBills && (!empty($imageBillPages) || collect($rows)->flatMap(fn($r)=>$r['bills'])->isNotEmpty()))
                         &nbsp;| BILL ATTACHMENTS FOLLOW ON NEXT PAGES.
                     @endif

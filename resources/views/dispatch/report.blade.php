@@ -516,9 +516,9 @@ html.dark-mode .highlight-dispatch-date,
             <span>•</span>
             <span>Transporter: {{ $d['transportName'] ?? 'N/A' }}</span>
             <span>•</span>
-            <span>Ordered: {{ \Carbon\Carbon::parse($d['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }}</span>
+            <span>Ordered: {{ \Carbon\Carbon::parse($d['date'])->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</span>
             <span>•</span>
-            <span class="highlight-expected-delivery">EXPECTED DELIVERY DATE: {{ $dueDate ? strtoupper($dueDate) : 'NOT SPECIFIED' }}{!! $dueDaysBadge !!}</span>
+            <span class="highlight-expected-delivery">EXPECTED DELIVERY DATE: {{ $dueDate ?: 'NOT SPECIFIED' }}{!! $dueDaysBadge !!}</span>
             @if(!empty($d['dispatchDate']))
               <span>•</span>
               <span class="highlight-dispatch-date">
@@ -556,11 +556,11 @@ html.dark-mode .highlight-dispatch-date,
           </div>
           <div>
             <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:600; margin-bottom:3px;">Date & Time</div>
-            <div style="font-size:0.85rem; font-weight:500;">{{ \Carbon\Carbon::parse($d['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i:s A') }}</div>
+            <div style="font-size:0.85rem; font-weight:500;">{{ \Carbon\Carbon::parse($d['date'])->timezone('Asia/Kolkata')->format('d M Y, h:i:s A') }}</div>
           </div>
           <div style="background:rgba(2, 132, 199, 0.08); padding:8px 12px; border-radius:8px; border:1px solid rgba(2, 132, 199, 0.25);">
             <div style="color:#0284c7 !important; font-size:0.72rem; text-transform:uppercase; font-weight:800; letter-spacing:0.3px;">Expected Delivery Date</div>
-            <div style="font-size:1.05rem; font-weight:800; color:#0284c7 !important; margin-top:2px;">{{ !empty($d['dueDate']) && $d['dueDate'] !== '—' && $d['dueDate'] !== 'N/A' ? strtoupper($d['dueDate']) : 'NOT SPECIFIED' }}</div>
+            <div style="font-size:1.05rem; font-weight:800; color:#0284c7 !important; margin-top:2px;">{{ !empty($d['dueDate']) && $d['dueDate'] !== '—' && $d['dueDate'] !== 'N/A' ? $d['dueDate'] : 'NOT SPECIFIED' }}</div>
             @if($dueDaysBadge)
               <div style="margin-top:4px;">{!! $dueDaysBadge !!}</div>
             @endif

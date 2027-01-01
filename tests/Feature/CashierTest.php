@@ -455,7 +455,7 @@ class CashierTest extends TestCase
         // Also test rendered view directly to assert HTML contents
         $viewHtml = view('pdf.cashier-statement', [
             'reportId' => 101,
-            'generatedOn' => strtoupper(now()->format('d-M-Y H:i:s')),
+            'generatedOn' => now()->timezone('Asia/Kolkata')->format('d M Y, h:i:s A'),
             'fromDate' => now()->format('Y-m-d'),
             'toDate' => now()->format('Y-m-d'),
             'cashierName' => 'ONALI LAKHANI',

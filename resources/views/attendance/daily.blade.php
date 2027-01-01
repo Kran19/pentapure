@@ -491,8 +491,8 @@ function saveAllAttendance(mode = 'partial') {
 
     if (mode === 'final') {
         Swal.fire({
-            title: 'Are you sure for final save of date {{ \Carbon\Carbon::parse($date)->format('d-m-Y') }} attendance?',
-            text: "You won't be able to edit attendance for date {{ \Carbon\Carbon::parse($date)->format('d-m-Y') }} after this.",
+            title: 'Are you sure for final save of date {{ \Carbon\Carbon::parse($date)->format('d M Y') }} attendance?',
+            text: "You won't be able to edit attendance for date {{ \Carbon\Carbon::parse($date)->format('d M Y') }} after this.",
             icon: 'warning',
             showCancelButton: true,
             confirmButtonColor: '#e67e22',

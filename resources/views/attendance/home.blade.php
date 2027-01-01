@@ -216,7 +216,7 @@
             @endphp
             <tr style="border-bottom:1px solid #f1f5f9; {{ $isToday ? 'background:#fefce8;' : '' }}">
               <td style="padding:0.75rem; font-weight:bold; color:#0f172a;">
-                {{ $dateObj->format('d-m-Y') }}
+                {{ $dateObj->format('d M Y') }}
                 @if($isToday)
                   <span style="background:#fef08a; color:#854d0e; font-size:0.7rem; padding:2px 6px; border-radius:4px; margin-left:4px; font-weight:700;">TODAY</span>
                 @endif
@@ -253,7 +253,7 @@
                 @if($sub->createdBy)
                   <span style="font-weight:600; color:#1e293b;">{{ $sub->createdBy->name }}</span>
                   @if($sub->updated_at)
-                    <br><small style="color:#94a3b8;">{{ $sub->updated_at->format('d-m-Y, H:i') }}</small>
+                    <br><small style="color:#94a3b8;">{{ $sub->updated_at->format('d M Y, h:i A') }}</small>
                   @endif
                 @else
                   <span style="color:#94a3b8;">—</span>
@@ -329,7 +329,7 @@
             @endphp
             <tr style="border-bottom:1px solid #f1f5f9; {{ $subDate->isToday() ? 'background:#fefce8;' : '' }}">
               <td style="padding:0.75rem; font-weight:bold; color:#0f172a;">
-                {{ $subDate->format('d-m-Y') }}
+                {{ $subDate->format('d M Y') }}
                 @if($subDate->isToday())
                   <span style="background:#fef08a; color:#854d0e; font-size:0.7rem; padding:2px 6px; border-radius:4px; margin-left:4px; font-weight:700;">TODAY</span>
                 @endif
@@ -348,7 +348,7 @@
               <td style="padding:0.75rem; color:#475569;">
                 @if($sub->submittedBy)
                   <span style="font-weight:600; color:#1e293b;">{{ $sub->submittedBy->name }}</span>
-                  <br><small style="color:#7f8c8d;">{{ $sub->submitted_at ? \Carbon\Carbon::parse($sub->submitted_at)->format('d-m-Y, H:i') : '' }}</small>
+                  <br><small style="color:#7f8c8d;">{{ $sub->submitted_at ? \Carbon\Carbon::parse($sub->submitted_at)->format('d M Y, h:i A') : '' }}</small>
                 @else
                   —
                 @endif
@@ -414,7 +414,7 @@
             @endphp
             <tr style="border-bottom:1px solid #f1f5f9; {{ $subDate->isToday() ? 'background:#fefce8;' : '' }}">
               <td style="padding:0.75rem; font-weight:bold; color:#0f172a;">
-                {{ $subDate->format('d-m-Y') }}
+                {{ $subDate->format('d M Y') }}
                 @if($subDate->isToday())
                   <span style="background:#fef08a; color:#854d0e; font-size:0.7rem; padding:2px 6px; border-radius:4px; margin-left:4px; font-weight:700;">TODAY</span>
                 @endif
@@ -427,7 +427,7 @@
               <td style="padding:0.75rem; color:#475569;">
                 @if($sub->submittedBy)
                   <span style="font-weight:600; color:#1e293b;">{{ $sub->submittedBy->name }}</span>
-                  <br><small style="color:#7f8c8d;">{{ $sub->submitted_at ? \Carbon\Carbon::parse($sub->submitted_at)->format('d-m-Y, H:i') : '' }}</small>
+                  <br><small style="color:#7f8c8d;">{{ $sub->submitted_at ? \Carbon\Carbon::parse($sub->submitted_at)->format('d M Y, h:i A') : '' }}</small>
                 @else
                   —
                 @endif

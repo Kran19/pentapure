@@ -154,7 +154,7 @@ table, th, td, div, span, p, a, strong, small {
         $closingBalance = $closingBalance ?? $runningBal;
     }
     $reportId = $reportId ?? rand(1000, 9999);
-    $generatedOn = strtoupper($generatedOn ?? now()->timezone('Asia/Kolkata')->format('d-M-Y H:i:s'));
+    $generatedOn = $generatedOn ?? now()->timezone('Asia/Kolkata')->format('d M Y, h:i:s A');
     $cashierName = strtoupper($cashierName ?? 'ALL CASHIERS');
     $site = strtoupper($site ?? 'ALL');
     $sumIn = (float) ($sumIn ?? ($pageData['summary']['totalIn'] ?? 0.00));
@@ -219,7 +219,7 @@ table, th, td, div, span, p, a, strong, small {
     <tr>
         <td colspan="2" style="border-bottom: 1px solid #cbd5e1; background: #f1f5f9; padding: 8px 10px;">
             <span class="meta-title">
-                DURATION: {{ \Carbon\Carbon::parse($fromDate)->format('d-m-Y') }} - {{ \Carbon\Carbon::parse($toDate)->format('d-m-Y') }}
+                DURATION: {{ \Carbon\Carbon::parse($fromDate)->format('d M Y') }} - {{ \Carbon\Carbon::parse($toDate)->format('d M Y') }}
                 @if(!empty($dateRange) && $dateRange !== 'all')
                     ({{ strtoupper(str_replace('_', ' ', $dateRange)) }})
                 @endif
@@ -270,7 +270,7 @@ table, th, td, div, span, p, a, strong, small {
             @forelse($rowsList as $idx => $row)
             <tr>
                 <td>
-                    {{ \Carbon\Carbon::parse($row['date'])->timezone('Asia/Kolkata')->format('d-m-Y') }}
+                    {{ \Carbon\Carbon::parse($row['date'])->timezone('Asia/Kolkata')->format('d M Y') }}
                     <br><span style="font-size: 7.5px; color: #64748b;">{{ \Carbon\Carbon::parse($row['date'])->timezone('Asia/Kolkata')->format('h:i A') }}</span>
                 </td>
                 @if($showCashierCol)
@@ -393,7 +393,7 @@ table, th, td, div, span, p, a, strong, small {
                 <div class="footer-note">
                     THIS IS A SYSTEM-GENERATED STATEMENT. NO SIGNATURE REQUIRED.<br>
                     FOR QUERIES, CONTACT THE PPF ADMINISTRATOR.<br>
-                    REPORT PERIOD: {{ \Carbon\Carbon::parse($fromDate)->format('d-m-Y') }} TO {{ \Carbon\Carbon::parse($toDate)->format('d-m-Y') }}
+                    REPORT PERIOD: {{ \Carbon\Carbon::parse($fromDate)->format('d M Y') }} TO {{ \Carbon\Carbon::parse($toDate)->format('d M Y') }}
                 </div>
             </td>
             <td style="width: 40%; text-align: right; vertical-align: bottom; padding-right: 10px;">

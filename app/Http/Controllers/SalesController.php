@@ -242,7 +242,7 @@ class SalesController extends Controller
             'dispatchStatus'  => $o->dispatch_status,
             'notes'           => $o->notes,
             'date'            => $o->created_at->toISOString(),
-            'dueDate'         => $o->due_date ? \Carbon\Carbon::parse($o->due_date)->format('d-m-Y') : null,
+            'dueDate'         => $o->due_date ? \Carbon\Carbon::parse($o->due_date)->format('d M Y') : null,
             'rawDueDate'      => $o->due_date ? \Carbon\Carbon::parse($o->due_date)->format('Y-m-d') : null,
             'totalQty'        => (float) $o->items->sum('quantity'),
             'dispatchedQty'   => (float) $o->items->sum('dispatched_qty'),
@@ -770,19 +770,19 @@ class SalesController extends Controller
                 $rawDispatchDate = null;
 
                 if ($latestDispatchLog && $latestDispatchLog->created_at) {
-                    $dispatchDate = $latestDispatchLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y');
-                    $dispatchDateTime = $latestDispatchLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A');
+                    $dispatchDate = $latestDispatchLog->created_at->timezone('Asia/Kolkata')->format('d M Y');
+                    $dispatchDateTime = $latestDispatchLog->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A');
                     $rawDispatchDate = $latestDispatchLog->created_at->toISOString();
                 } elseif ($latestDispatchLog && !empty($latestDispatchLog->date)) {
                     $dCarbon = \Carbon\Carbon::parse($latestDispatchLog->date)->timezone('Asia/Kolkata');
-                    $dispatchDate = $dCarbon->format('d-m-Y');
-                    $dispatchDateTime = $dCarbon->format('d-m-Y, h:i A');
+                    $dispatchDate = $dCarbon->format('d M Y');
+                    $dispatchDateTime = $dCarbon->format('d M Y, h:i A');
                     $rawDispatchDate = $dCarbon->toISOString();
                 } elseif (in_array($computedStatus, ['DONE', 'COMPLETED', 'FULLY DISPATCHED', 'FULLY_DISPATCHED']) || $dispatchedQty > 0) {
                     $fallbackDate = $o->updated_at ?? $o->created_at;
                     if ($fallbackDate) {
-                        $dispatchDate = $fallbackDate->timezone('Asia/Kolkata')->format('d-m-Y');
-                        $dispatchDateTime = $fallbackDate->timezone('Asia/Kolkata')->format('d-m-Y, h:i A');
+                        $dispatchDate = $fallbackDate->timezone('Asia/Kolkata')->format('d M Y');
+                        $dispatchDateTime = $fallbackDate->timezone('Asia/Kolkata')->format('d M Y, h:i A');
                         $rawDispatchDate = $fallbackDate->toISOString();
                     }
                 }
@@ -791,8 +791,8 @@ class SalesController extends Controller
                     return [
                         'id'           => $dl->id,
                         'dispatchId'   => 'DSP-' . str_pad($dl->id, 4, '0', STR_PAD_LEFT),
-                        'date'         => $dl->created_at ? $dl->created_at->timezone('Asia/Kolkata')->format('d-m-Y') : null,
-                        'dateTime'     => $dl->created_at ? $dl->created_at->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') : null,
+                        'date'         => $dl->created_at ? $dl->created_at->timezone('Asia/Kolkata')->format('d M Y') : null,
+                        'dateTime'     => $dl->created_at ? $dl->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') : null,
                         'rawDate'      => $dl->created_at ? $dl->created_at->toISOString() : null,
                         'dispatchedBy' => $dl->user?->name ?? 'System',
                         'driverNo'     => $dl->driver_no,
@@ -821,7 +821,7 @@ class SalesController extends Controller
                     'status'             => $o->status,
                     'dispatchStatus'     => $computedStatus,
                     'date'               => $o->created_at->toISOString(),
-                    'dueDate'            => $o->due_date ? \Carbon\Carbon::parse($o->due_date)->format('d-m-Y') : null,
+                    'dueDate'            => $o->due_date ? \Carbon\Carbon::parse($o->due_date)->format('d M Y') : null,
                     'rawDueDate'         => $o->due_date ? \Carbon\Carbon::parse($o->due_date)->format('Y-m-d') : null,
                     'dispatchDate'       => $dispatchDate,
                     'dispatchDateTime'   => $dispatchDateTime,

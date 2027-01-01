@@ -343,7 +343,7 @@
                                 <br><span style="color:#027a48; font-size: 8px;">(Current)</span>
                             @endif
                         </td>
-                        <td>{{ $historyLog->created_at->timezone('Asia/Kolkata')->format('d-m-Y h:i A') }}</td>
+                        <td>{{ $historyLog->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</td>
                         <td>
                             <strong>DSP-{{ str_pad($historyLog->id, 4, '0', STR_PAD_LEFT) }}</strong>
                             @php $histLrMode = \App\Models\DispatchLog::lrTypeLabel($historyLog->lr_type ?? null); @endphp

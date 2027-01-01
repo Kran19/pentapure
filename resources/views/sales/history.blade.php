@@ -204,7 +204,7 @@ html.dark-mode .sales-pagination-btn.active {
   $statusFilter = request('status', '');
   $dueFilter = request('due', '');
 
-  $todayFormatted = now()->format('d-m-Y');
+  $todayFormatted = now()->timezone('Asia/Kolkata')->format('d M Y');
 
   $timeline = collect($pageData['orders'] ?? [])->map(fn($o) => array_merge($o, ['_type' => 'ORDER']));
 
@@ -585,7 +585,7 @@ html.dark-mode .sales-pagination-btn.active {
           <div style="margin-top:6px; font-size:0.8rem; color:var(--text-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
             <span class="badge badge-open" style="font-size:0.6rem;">ORDER</span>
             <span>•</span>
-            <span>{{ \Carbon\Carbon::parse($item['date'])->format('d-m-Y') }}</span>
+            <span>{{ \Carbon\Carbon::parse($item['date'])->format('d M Y') }}</span>
             @if(!empty($item['dueDate']))
               @php
                 $rawDue = $item['rawDueDate'] ?? (!empty($item['dueDate']) && $item['dueDate'] !== 'Not Specified' ? \Carbon\Carbon::parse($item['dueDate'])->format('Y-m-d') : null);
@@ -662,7 +662,7 @@ html.dark-mode .sales-pagination-btn.active {
           </div>
           <div>
             <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:600; margin-bottom:3px;">Date & Time</div>
-            <div style="font-size:0.85rem; font-weight:500;">{{ \Carbon\Carbon::parse($item['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }}</div>
+            <div style="font-size:0.85rem; font-weight:500;">{{ \Carbon\Carbon::parse($item['date'])->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</div>
           </div>
           <div>
             <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:600; margin-bottom:3px;">Expected Delivery Date</div>

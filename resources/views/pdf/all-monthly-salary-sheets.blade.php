@@ -89,7 +89,7 @@
                         @if(!empty($adjustment->paid_note))
                             @php
                               try {
-                                $formattedPaidNote = \Carbon\Carbon::parse($adjustment->paid_note)->format('d-m-Y');
+                                $formattedPaidNote = \Carbon\Carbon::parse($adjustment->paid_note)->format('d M Y');
                               } catch (\Throwable $e) {
                                 $formattedPaidNote = $adjustment->paid_note;
                               }

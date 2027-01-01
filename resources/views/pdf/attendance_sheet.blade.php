@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Attendance Sheet - {{ \Carbon\Carbon::parse($date)->format('d-m-Y') }}</title>
+    <title>Attendance Sheet - {{ \Carbon\Carbon::parse($date)->format('d M Y') }}</title>
     <style>
         @page {
             size: A4 portrait;
@@ -128,7 +128,7 @@
                     ATTENDANCE SHEET
                 </td>
                 <td style="width: 25%; text-align: right; vertical-align: middle; border: none; background: transparent; padding: 0; font-size: 10.5px; font-weight: bold;">
-                    DATE: {{ \Carbon\Carbon::parse($date)->format('d-m-Y') }}
+                    DATE: {{ \Carbon\Carbon::parse($date)->format('d M Y') }}
                 </td>
             </tr>
         </table>

@@ -1374,7 +1374,7 @@ class VaultHubController extends Controller
         $this->notificationService->recordRenewalNotification($document, $nextVersion, $userId);
         $this->notificationService->syncForDocument($document);
 
-        $expStr = Carbon::parse($validated['expiry_date'])->format('d-m-Y');
+        $expStr = Carbon::parse($validated['expiry_date'])->format('d M Y');
         $this->activityService->log(
             VaultActivityLog::TYPE_POLICY_RENEWED,
             "Renewed \"{$document->title}\" to v{$nextVersion}{$fileNote} (valid until {$expStr}). Previous version preserved.",
@@ -1783,7 +1783,7 @@ class VaultHubController extends Controller
                     ? url($basePath . '/version/' . $v->id . '/file?download=1')
                     : ($primaryFile['download_url'] ?? null),
                 'uploaded_by' => $v->uploader?->name ?? 'System',
-                'created_at' => $v->created_at?->timezone('Asia/Kolkata')->format('d-m-Y h:i A'),
+                'created_at' => $v->created_at?->timezone('Asia/Kolkata')->format('d M Y, h:i A'),
             ];
         })->values();
 

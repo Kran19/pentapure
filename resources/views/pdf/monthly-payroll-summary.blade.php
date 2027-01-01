@@ -88,7 +88,7 @@
                 <div style="font-size:11px; color:#000; font-weight:bold; margin-top:2px; text-transform:uppercase;">PERIOD: {{ \Carbon\Carbon::parse($month)->format('F Y') }}</div>
             </td>
             <td style="border:none; width:130px; text-align:right; vertical-align:middle; padding:0;">
-                <div style="font-size:8.5px; color:#475569;">Generated On: {{ date('d-m-Y h:i A') }}</div>
+                <div style="font-size:8.5px; color:#475569;">Generated On: {{ date('d M Y, h:i A') }}</div>
             </td>
         </tr>
     </table>

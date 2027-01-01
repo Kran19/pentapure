@@ -134,7 +134,7 @@
             <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Opening Balance</div>
             <div style="font-size:1.8rem; font-weight:bold; color:{{ $openingBal >= 0 ? '#0284c7' : 'var(--danger)' }}; margin-top:5px;">{{ $fmtInr($openingBal) }}</div>
             @if(!empty($startDate))
-                <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Brought forward before {{ \Carbon\Carbon::parse($startDate)->format('d/m/Y') }}</div>
+                <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Brought forward before {{ \Carbon\Carbon::parse($startDate)->format('d M Y') }}</div>
             @endif
         </div>
         @endif
@@ -264,7 +264,7 @@
                     @forelse($pageData['transactions'] as $tx)
                     <tr style="border-bottom:1px solid var(--border-soft, #DDCFAF);">
                         <td style="padding:12px; font-size:0.75rem; white-space:nowrap;">
-                            {{ \Carbon\Carbon::parse($tx->date ?: $tx->created_at)->timezone('Asia/Kolkata')->format('d/m/Y') }}<br>
+                            {{ \Carbon\Carbon::parse($tx->date ?: $tx->created_at)->timezone('Asia/Kolkata')->format('d M Y') }}<br>
                             <span style="color:var(--text-muted);">{{ \Carbon\Carbon::parse($tx->date ?: $tx->created_at)->timezone('Asia/Kolkata')->format('h:i A') }}</span>
                         </td>
                         <td style="padding:12px; font-weight:600; color:var(--text-main); white-space:nowrap;">

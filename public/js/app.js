@@ -3994,7 +3994,7 @@ const app = {
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.8rem;">
           <div><div style="color:var(--text-muted); font-size:0.8rem;">Type</div><div style="font-weight:600;">${t.type}</div></div>
           <div><div style="color:var(--text-muted); font-size:0.8rem;">Amount</div><div style="font-weight:700; font-size:1.2rem; color:${color}">\u20b9${Number(t.amount).toLocaleString()}</div></div>
-          <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${new Date(t.date || t.created_at).toLocaleString()}</div></div>
+          <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${(t.date || t.created_at) ? this.formatDateIST(t.date || t.created_at) : 'N/A'}</div></div>
         </div>
         <div style="margin-top:1rem;"><div style="color:var(--text-muted); font-size:0.8rem;">Note</div><div>${t.note||'\u2014'}</div></div>
         ${t.reference ? '<div style="margin-top:0.5rem;"><div style="color:var(--text-muted); font-size:0.8rem;">Reference</div><div>'+t.reference+'</div></div>' : ''}
@@ -4109,7 +4109,7 @@ const app = {
         
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Transport</div><div>${trans.name||'N/A'}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Dispatch</div><div><span class="badge ${o.dispatchStatus==='PENDING'?'badge-pending':'badge-done'}">${o.dispatchStatus||'PENDING'}</span></div></div>
-        <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${new Date(o.date).toLocaleString()}</div></div>
+        <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${o.date ? this.formatDateIST(o.date) : 'N/A'}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Total</div><div style="font-weight:700; font-size:1.2rem; color:var(--secondary);">\u20b9${(o.total||0).toLocaleString()}</div></div>
       </div>
       ${this.renderSalesNoteHtml(o.notes, 'Sales Note / Instructions', true)}
@@ -4239,7 +4239,7 @@ const app = {
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Name</div><div style="font-weight:600;">${c.name}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">GST</div><div>${c.gst||'N/A'}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Contact</div><div>${c.contact||'N/A'}</div></div>
-        <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${c.date ? new Date(c.date).toLocaleString() : 'N/A'}</div></div>
+        <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${c.date ? this.formatDateIST(c.date) : 'N/A'}</div></div>
       </div>
       ${c.address ? '<div style="margin-bottom:1rem;"><div style="color:var(--text-muted); font-size:0.8rem;">Address</div><div>'+c.address+'</div></div>' : ''}
       <button class="btn mt-1" onclick="app.editCompany(${c.id})" style="width:100%; display:flex; align-items:center; justify-content:center; gap:6px; background:var(--warning); color:#000; font-weight:bold; margin-bottom:0.5rem;">✏️ Edit Company</button>
@@ -4262,7 +4262,7 @@ const app = {
         <div><div style="color:var(--text-muted); font-size:0.8rem;">GST</div><div>${t.gst||'N/A'}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Contact</div><div>${t.contact||'N/A'}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Vehicles</div><div>${t.vehicles||'N/A'}</div></div>
-        <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${t.date ? new Date(t.date).toLocaleString() : 'N/A'}</div></div>
+        <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${t.date ? this.formatDateIST(t.date) : 'N/A'}</div></div>
       </div>
       <button class="btn btn-secondary" onclick="app.closeDrawer()" style="width:100%;">Close</button>
     `);
@@ -4289,7 +4289,7 @@ const app = {
       <h3 style="margin-bottom:1rem;">Dispatch Details</h3>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.8rem; margin-bottom:1rem;">
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Order</div><div style="font-weight:600;">#${String(d.orderId || '').toUpperCase()}</div></div>
-        <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${new Date(d.date).toLocaleString()}</div></div>
+        <div><div style="color:var(--text-muted); font-size:0.8rem;">Date</div><div>${d.date ? this.formatDateIST(d.date) : 'N/A'}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Company</div><div>${d.companyName||'N/A'}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Transport</div><div>${d.transportName||'N/A'}</div></div>
         <div><div style="color:var(--text-muted); font-size:0.8rem;">Dispatched By</div><div>${d.dispatchedBy||'System'}</div></div>

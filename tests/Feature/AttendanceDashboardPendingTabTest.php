@@ -88,8 +88,8 @@ class AttendanceDashboardPendingTabTest extends TestCase
         $response->assertSee('tab-content-pending');
 
         // Verify pending dates are present in the view
-        $response->assertSee('10-10-2026');
-        $response->assertSee('11-10-2026');
+        $response->assertSee('10 Oct 2026');
+        $response->assertSee('11 Oct 2026');
         $response->assertSee('PARTIAL SAVED');
         $response->assertSee('PENDING');
 
@@ -148,8 +148,8 @@ class AttendanceDashboardPendingTabTest extends TestCase
         $response->assertStatus(200);
 
         $content = $response->getContent();
-        $response->assertSee('12-10-2026');
-        $response->assertSee('11-10-2026');
+        $response->assertSee('12 Oct 2026');
+        $response->assertSee('11 Oct 2026');
         $response->assertSee('SUBMITTED');
         // Pending date with edit permission must show 'Open'
         $this->assertStringContainsString('/sub_admin/attendance/daily?date=2026-10-12', $content);
@@ -183,7 +183,7 @@ class AttendanceDashboardPendingTabTest extends TestCase
         $response->assertStatus(200);
 
         $content = $response->getContent();
-        $response->assertSee('12-10-2026');
+        $response->assertSee('12 Oct 2026');
         $response->assertSee('SUBMITTED');
         // When sub admin has view-only permission, button must be 'View' and not 'Open'
         $this->assertStringContainsString('>View<', preg_replace('/\s+/', '', $content));
@@ -240,17 +240,17 @@ class AttendanceDashboardPendingTabTest extends TestCase
         $content = $response->getContent();
 
         // 10th and 11th must appear in the pending list
-        $response->assertSee('10-10-2026');
-        $response->assertSee('11-10-2026');
+        $response->assertSee('10 Oct 2026');
+        $response->assertSee('11 Oct 2026');
         $this->assertStringContainsString('/daily?date=2026-10-10', $content);
         $this->assertStringContainsString('/daily?date=2026-10-11', $content);
 
-        // Date-wise ordering: 10-10-2026 must appear before 11-10-2026 in the pending table
-        $pos10 = strpos($content, '10-10-2026');
-        $pos11 = strpos($content, '11-10-2026');
+        // Date-wise ordering: 10 Oct 2026 must appear before 11 Oct 2026 in the pending table
+        $pos10 = strpos($content, '10 Oct 2026');
+        $pos11 = strpos($content, '11 Oct 2026');
         $this->assertNotFalse($pos10);
         $this->assertNotFalse($pos11);
-        $this->assertLessThan($pos11, $pos10, '10-10-2026 must appear before 11-10-2026 in date-wise order');
+        $this->assertLessThan($pos11, $pos10, '10 Oct 2026 must appear before 11 Oct 2026 in date-wise order');
 
         // Now submit attendance for 10-10-2026
         AttendanceSubmission::whereDate('attendance_date', '2026-10-10')->update([
@@ -267,8 +267,8 @@ class AttendanceDashboardPendingTabTest extends TestCase
         // Check Pending tab section only contains 11-10-2026 as pending
         $pendingSection = substr($contentAfter, strpos($contentAfter, 'tab-content-pending'));
         $pendingSection = substr($pendingSection, 0, strpos($pendingSection, 'tab-content-all'));
-        $this->assertStringContainsString('11-10-2026', $pendingSection);
-        $this->assertStringNotContainsString('10-10-2026', $pendingSection);
+        $this->assertStringContainsString('11 Oct 2026', $pendingSection);
+        $this->assertStringNotContainsString('10 Oct 2026', $pendingSection);
     }
 
     public function test_attendance_dashboard_opens_all_records_tab_on_initial_open(): void
@@ -330,8 +330,8 @@ class AttendanceDashboardPendingTabTest extends TestCase
         $content = $response->getContent();
 
         // Check earliest and latest dates from the 55 records are present
-        $firstDateFormatted = Carbon::parse('2026-08-01')->format('d-m-Y');
-        $lastDateFormatted  = Carbon::parse('2026-08-01')->addDays(54)->format('d-m-Y');
+        $firstDateFormatted = Carbon::parse('2026-08-01')->format('d M Y');
+        $lastDateFormatted  = Carbon::parse('2026-08-01')->addDays(54)->format('d M Y');
         $this->assertStringContainsString($firstDateFormatted, $content);
         $this->assertStringContainsString($lastDateFormatted, $content);
     }
@@ -393,13 +393,13 @@ class AttendanceDashboardPendingTabTest extends TestCase
         $allSection = substr($allSection, 0, strpos($allSection, 'id="tab-content-submitted"'));
 
         // All Records table must display SUBMITTED, PARTIAL_SAVED, and PENDING dates
-        $this->assertStringContainsString('12-10-2026', $allSection);
+        $this->assertStringContainsString('12 Oct 2026', $allSection);
         $this->assertStringContainsString('SUBMITTED', $allSection);
 
-        $this->assertStringContainsString('11-10-2026', $allSection);
+        $this->assertStringContainsString('11 Oct 2026', $allSection);
         $this->assertStringContainsString('PARTIAL SAVED', $allSection);
 
-        $this->assertStringContainsString('10-10-2026', $allSection);
+        $this->assertStringContainsString('10 Oct 2026', $allSection);
         $this->assertStringContainsString('PENDING', $allSection);
     }
 

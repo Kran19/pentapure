@@ -52,7 +52,7 @@
   if ($q) {
     $filtered = $filtered->filter(function($t) use ($q) {
       $query = strtolower($q);
-      $dateStr = \Carbon\Carbon::parse($t['date'])->timezone('Asia/Kolkata')->format('d-m-Y');
+      $dateStr = \Carbon\Carbon::parse($t['date'])->timezone('Asia/Kolkata')->format('d M Y');
       $details = ($t['note'] ?? '') . ' ' . ($t['description'] ?? '') . ' ' . ($t['reference'] ?? '') . ' ' . ($t['cashier_name'] ?? '') . ' ' . $dateStr;
       return str_contains(strtolower($details), $query) || str_contains((string)$t['amount'], $query);
     });
@@ -295,7 +295,7 @@
         @forelse($paginated as $t)
           <tr style="border-bottom:1px solid var(--border-soft, #DDCFAF);">
             <td style="padding:12px; font-size:0.75rem; white-space:nowrap;">
-              {{ \Carbon\Carbon::parse($t['date'])->timezone('Asia/Kolkata')->format('d-m-Y') }}<br>
+              {{ \Carbon\Carbon::parse($t['date'])->timezone('Asia/Kolkata')->format('d M Y') }}<br>
               <span style="color:var(--text-muted);">{{ \Carbon\Carbon::parse($t['date'])->timezone('Asia/Kolkata')->format('h:i A') }}</span>
             </td>
             <td style="padding:12px; text-align:center;">
@@ -406,7 +406,7 @@
       <tbody>
         @forelse($pageData['dailyData'] ?? [] as $d)
           <tr style="border-bottom:1px solid var(--border-soft, #DDCFAF);">
-            <td style="padding:12px; font-weight:600;">{{ \Carbon\Carbon::parse($d['date'])->format('d-m-Y') }}</td>
+            <td style="padding:12px; font-weight:600;">{{ \Carbon\Carbon::parse($d['date'])->format('d M Y') }}</td>
             <td style="padding:12px; text-align:right; color:#16a34a; font-weight:600;">+₹{{ number_format($d['in'], 2) }}</td>
             <td style="padding:12px; text-align:right; color:#dc2626; font-weight:600;">-₹{{ number_format($d['out'], 2) }}</td>
             <td style="padding:12px; text-align:right; font-weight:bold; color:{{ $d['balance'] >= 0 ? '#16a34a' : '#dc2626' }}">
@@ -805,8 +805,7 @@
     }
 
     tbody.innerHTML = pageItems.map(t => {
-      const d = new Date(t.date);
-      const dateFormatted = String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+      const dateFormatted = formatDate(t.date);
       let hours = d.getHours();
       const minutes = String(d.getMinutes()).padStart(2, '0');
       const ampm = hours >= 12 ? 'PM' : 'AM';
@@ -1087,7 +1086,9 @@
   function formatDate(dStr) {
     if (!dStr) return '';
     const d = new Date(dStr);
-    return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
+    if (isNaN(d.getTime())) return '';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
   }
 
   // Background live sync every 4 seconds so newly added users & entries appear automatically

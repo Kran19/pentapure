@@ -58,9 +58,9 @@
           @foreach($pageData['purchaseOrders'] as $po)
           <tr id="po-row-{{ $po->id }}">
             <td style="font-size:0.8rem; color:var(--text-muted); white-space:nowrap;">
-              <div style="font-weight:600; color:var(--text-main);">{{ $po->created_at->format('d-m-Y') }}</div>
+              <div style="font-weight:600; color:var(--text-main);">{{ $po->created_at->format('d M Y') }}</div>
               @if($po->status === 'RECEIVED' && ($po->date || $po->updated_at))
-                <div style="font-size:0.72rem; color:#059669; font-weight:600;">Rec: {{ \Carbon\Carbon::parse($po->date ?? $po->updated_at)->format('d-m-Y') }}</div>
+                <div style="font-size:0.72rem; color:#059669; font-weight:600;">Rec: {{ \Carbon\Carbon::parse($po->date ?? $po->updated_at)->format('d M Y') }}</div>
               @endif
             </td>
             <td>

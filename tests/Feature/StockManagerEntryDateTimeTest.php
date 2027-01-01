@@ -165,8 +165,8 @@ class StockManagerEntryDateTimeTest extends TestCase
         ])->get('/sub_admin/stock-manager/history');
 
         $historyRes->assertStatus(200);
-        $historyRes->assertSee('17-11-2026, 05:45 PM');
-        $historyRes->assertSee('Entered: 18-11-2026, 10:30 AM');
+        $historyRes->assertSee('17 Nov 2026, 05:45 PM');
+        $historyRes->assertSee('Entered: 18 Nov 2026, 10:30 AM');
 
         // 2. Today's inward KPI on Stock Manager Home should be 0 (since stock belongs to 17 Nov, not 18 Nov)
         $homeRes = $this->withSession([

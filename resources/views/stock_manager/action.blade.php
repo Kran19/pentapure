@@ -905,7 +905,9 @@ function getIstNowParts(offsetDays = 0) {
 function formatSmHumanDate(dateStr) {
   if (!dateStr) return '';
   const [y, m, d] = dateStr.split('-');
-  return `${d}-${m}-${y}`;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthIdx = parseInt(m, 10) - 1;
+  return `${d} ${months[monthIdx] || m} ${y}`;
 }
 
 function updateSmDateTimeUi() {

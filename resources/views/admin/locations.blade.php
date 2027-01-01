@@ -66,7 +66,7 @@
               @endif
             </td>
             <td style="color:var(--text-muted);">{{ $loc->description ?: '—' }}</td>
-            <td>{{ date('d-m-Y, h:i A', strtotime($loc->created_at)) }}</td>
+            <td>{{ date('d M Y, h:i A', strtotime($loc->created_at)) }}</td>
             <td>
               @if(!empty($isReadOnly))
                 <span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">View Only</span>

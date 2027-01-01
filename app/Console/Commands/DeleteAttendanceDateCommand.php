@@ -50,7 +50,7 @@ class DeleteAttendanceDateCommand extends Command
               ->orWhere('attendance_date', 'like', "{$date}%");
         })->count();
 
-        $formattedDisplay = Carbon::parse($date)->format('d-m-Y');
+        $formattedDisplay = Carbon::parse($date)->format('d M Y');
 
         $this->line("Found <comment>{$punchCount}</comment> punch record(s) and <comment>{$subCount}</comment> submission record(s) for <comment>{$formattedDisplay} ({$date})</comment>.");
 

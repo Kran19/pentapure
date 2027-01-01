@@ -681,7 +681,7 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
               <span>•</span>
               <span>Dispatch ID: <strong style="color:var(--text-main, #111827);">#{{ $d['id'] }}</strong></span>
               <span>•</span>
-              <span>Dispatch Date: <strong style="color:var(--text-main, #111827);">{{ \Carbon\Carbon::parse($d['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i A') }}</strong></span>
+              <span>Dispatch Date: <strong style="color:var(--text-main, #111827);">{{ \Carbon\Carbon::parse($d['date'])->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</strong></span>
               <span>•</span>
               <span>Sales By: <strong style="color:var(--text-main, #111827);">{{ $d['salesPerson'] ?? 'N/A' }}</strong></span>
               <span>•</span>
@@ -721,7 +721,7 @@ html.dark-mode .dispatch-filters-grid .select2-container--default .select2-selec
           </div>
           <div>
             <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:600; margin-bottom:3px;">Dispatch Date</div>
-            <div style="font-size:0.85rem; font-weight:600; color:var(--text-main, #111827);">{{ \Carbon\Carbon::parse($d['date'])->timezone('Asia/Kolkata')->format('d-m-Y, h:i:s A') }}</div>
+            <div style="font-size:0.85rem; font-weight:600; color:var(--text-main, #111827);">{{ \Carbon\Carbon::parse($d['date'])->timezone('Asia/Kolkata')->format('d M Y, h:i:s A') }}</div>
           </div>
           <div>
             <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:600; margin-bottom:3px;">Order</div>
