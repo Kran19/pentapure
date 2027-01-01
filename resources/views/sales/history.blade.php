@@ -50,6 +50,20 @@ html.dark-mode .highlight-dispatch-date,
   padding-left: 2.35rem !important;
   padding-right: 2.3rem !important;
 }
+.sales-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: center;
+}
+.sales-filters-grid > div {
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .sales-filters-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .sales-filters-grid .select2-container {
   width: 100% !important;
 }
@@ -201,6 +215,7 @@ html.dark-mode .sales-pagination-btn.active {
   $startDate = request('start', '');
   $endDate = request('end', '');
   $companyId = request('company_id', '');
+  $salesPersonFilter = trim((string) request('sales_person', ''));
   $statusFilter = request('status', '');
   $dueFilter = request('due', '');
 
@@ -225,6 +240,16 @@ html.dark-mode .sales-pagination-btn.active {
   if ($companyId) {
     $timeline = $timeline->filter(function($item) use ($companyId) {
       return (string)($item['companyId'] ?? '') === (string)$companyId;
+    });
+  }
+
+  if ($salesPersonFilter !== '') {
+    $timeline = $timeline->filter(function($item) use ($salesPersonFilter) {
+      $cid = $item['createdById'] ?? null;
+      if ($salesPersonFilter === 'system') {
+        return empty($cid);
+      }
+      return (string) ($cid ?? '') === (string) $salesPersonFilter;
     });
   }
 
@@ -401,7 +426,7 @@ html.dark-mode .sales-pagination-btn.active {
     @if(empty($isReadOnly))
     <a class="btn btn-sm" href="{{ url($salesActionPrefix . '/action') }}" style="width:auto; padding:0.5rem 1rem; text-decoration:none;">+ Create New Order</a>
     @endif
-    @php $pdfUrl = route('history.pdf', ['user_slug' => request()->segment(1) ?: 'sales', 'panel' => 'sales']) . '?range=' . urlencode((string)$dateRange) . '&start=' . urlencode((string)$startDate) . '&end=' . urlencode((string)$endDate) . '&company_id=' . urlencode((string)$companyId) . '&status=' . urlencode((string)$statusFilter) . '&q=' . urlencode((string)$q) . '&due=' . urlencode((string)$dueFilter); @endphp
+    @php $pdfUrl = route('history.pdf', ['user_slug' => request()->segment(1) ?: 'sales', 'panel' => 'sales']) . '?range=' . urlencode((string)$dateRange) . '&start=' . urlencode((string)$startDate) . '&end=' . urlencode((string)$endDate) . '&company_id=' . urlencode((string)$companyId) . '&sales_person=' . urlencode((string)$salesPersonFilter) . '&status=' . urlencode((string)$statusFilter) . '&q=' . urlencode((string)$q) . '&due=' . urlencode((string)$dueFilter); @endphp
     <button id="export-pdf-btn" class="btn btn-sm btn-secondary" style="width:auto; padding:0.5rem 1rem;"
       onclick="app.exportHistoryPdf(this, '{{ $pdfUrl }}')">📄 Export PDF</button>
     @if(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER']) && empty($isReadOnly))
@@ -433,7 +458,7 @@ html.dark-mode .sales-pagination-btn.active {
 </div>
 
 @php
-  $hasActiveSalesFilters = trim((string) $q) !== '' || !empty($companyId) || ($dateRange && $dateRange !== 'all') || trim((string) $statusFilter) !== '' || trim((string) $dueFilter) !== '';
+  $hasActiveSalesFilters = trim((string) $q) !== '' || !empty($companyId) || ($salesPersonFilter !== '') || ($dateRange && $dateRange !== 'all') || trim((string) $statusFilter) !== '' || trim((string) $dueFilter) !== '';
 @endphp
 <form id="sales-history-filter-form" method="GET" action="" style="margin-bottom:1.2rem; display:flex; flex-direction:column; gap:10px;">
   @if($dueFilter)
@@ -443,8 +468,8 @@ html.dark-mode .sales-pagination-btn.active {
     <input type="hidden" name="per_page" value="{{ $perPage }}">
   @endif
 
-  <!-- 3 Filter Boxes in 1 Line -->
-  <div class="sales-filters-grid" style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; align-items:center;">
+  <!-- 4 Filter Boxes in 1 Line -->
+  <div class="sales-filters-grid">
 
     <!-- 1st: Date Range Filter -->
     <div>
@@ -472,7 +497,19 @@ html.dark-mode .sales-pagination-btn.active {
       </select>
     </div>
 
-    <!-- 3rd: Status Filter -->
+    <!-- 3rd: Sales Person Filter with Select2 Smart Search -->
+    <div>
+      <select name="sales_person" id="sales-history-person-select" onchange="if (!window.jQuery || !jQuery(this).hasClass('select2-hidden-accessible')) this.form.submit()" style="width:100%; height:43px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333); font-weight:600;">
+        <option value="">ALL SALES PERSONS</option>
+        @foreach($pageData['salesPersons'] ?? [] as $sp)
+          <option value="{{ $sp['id'] }}" {{ (string)$salesPersonFilter === (string)$sp['id'] ? 'selected' : '' }}>
+            {{ strtoupper($sp['name']) }}
+          </option>
+        @endforeach
+      </select>
+    </div>
+
+    <!-- 4th: Status Filter -->
     <div>
       <select name="status" id="sales-history-status-select" onchange="this.form.submit()" style="width:100%; height:43px; padding:0.6rem 0.8rem; border-radius:8px; border:1px solid var(--border-soft, #DDCFAF); background:var(--input-bg, transparent); color:var(--text-main, #333); font-weight:600;">
         <option value="">ALL STATUS</option>
@@ -992,12 +1029,20 @@ html.dark-mode .sales-pagination-btn.active {
       : Object.values((window.serverPageData && window.serverPageData.orders) || {});
 
     const activeCompany = document.getElementById('sales-history-company-select')?.value || '';
+    const activeSalesPerson = document.getElementById('sales-history-person-select')?.value || '';
     const norm = normalizeSalesSearchQuery(query);
     const tokens = norm ? norm.split(/\s+/).filter(Boolean) : [];
 
-    const scoped = activeCompany
+    let scoped = activeCompany
       ? allOrders.filter(o => String(o.companyId ?? '') === String(activeCompany))
       : allOrders;
+
+    if (activeSalesPerson) {
+      scoped = scoped.filter(o => {
+        if (activeSalesPerson === 'system') return !o.createdById;
+        return String(o.createdById ?? '') === String(activeSalesPerson);
+      });
+    }
 
     return scoped.filter(o => {
       if (!tokens.length) return true;
@@ -1107,11 +1152,13 @@ html.dark-mode .sales-pagination-btn.active {
     }
   }
 
-  function initSalesHistoryCompanySelect2() {
-    const el = document.getElementById('sales-history-company-select');
+  function initSalesHistoryFilterSelect2(selectorId, placeholder, eventNs, attempt = 0) {
+    const el = document.getElementById(selectorId);
     if (!el) return;
     if (typeof window.jQuery === 'undefined' || typeof jQuery.fn.select2 === 'undefined') {
-      setTimeout(initSalesHistoryCompanySelect2, 60);
+      if (attempt < 40) {
+        setTimeout(() => initSalesHistoryFilterSelect2(selectorId, placeholder, eventNs, attempt + 1), 60);
+      }
       return;
     }
     const $sel = jQuery(el);
@@ -1120,13 +1167,13 @@ html.dark-mode .sales-pagination-btn.active {
     }
     $sel.select2({
       width: '100%',
-      placeholder: 'ALL COMPANIES',
+      placeholder: placeholder,
       allowClear: true
     });
-    $sel.off('change.salesHistComp').on('change.salesHistComp', function() {
+    $sel.off('change.' + eventNs).on('change.' + eventNs, function() {
       if (this.form) this.form.submit();
     });
-    $sel.off('select2:open.salesHistCompFocus').on('select2:open.salesHistCompFocus', function() {
+    $sel.off('select2:open.' + eventNs + 'Focus').on('select2:open.' + eventNs + 'Focus', function() {
       setTimeout(() => {
         const f = document.querySelector('.select2-container--open .select2-search__field');
         if (f) f.focus();
@@ -1134,12 +1181,17 @@ html.dark-mode .sales-pagination-btn.active {
     });
   }
 
+  function initSalesHistoryCompanySelect2() {
+    initSalesHistoryFilterSelect2('sales-history-company-select', 'ALL COMPANIES', 'salesHistComp');
+    initSalesHistoryFilterSelect2('sales-history-person-select', 'ALL SALES PERSONS', 'salesHistPerson');
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     window._historyLogs = @json($paginatedArray);
     window.serverPageData = @json($pageData);
     initSalesHistoryCompanySelect2();
 
-    const hasSearchQuery = @json(trim((string)$q) !== '' || !empty($companyId));
+    const hasSearchQuery = @json(trim((string)$q) !== '' || !empty($companyId) || ($salesPersonFilter !== ''));
     if (hasSearchQuery) {
       const accordions = document.querySelectorAll('.sales-history-card [id^="sales-acc-"]');
       if (accordions.length === 1) {

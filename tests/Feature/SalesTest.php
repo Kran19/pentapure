@@ -1202,6 +1202,160 @@ namespace Tests\Feature;
             $clamped->assertSee('Showing <strong style="color:var(--text-main, #111827);">21</strong> to <strong style="color:var(--text-main, #111827);">22</strong> of <strong style="color:var(--text-main, #111827);">22</strong> orders', false);
             $this->assertSame(2, substr_count($clamped->getContent(), 'class="card sales-history-card"'));
         }
+
+        public function test_multi_user_sales_history_supports_sales_person_filter_pdf_and_isolation(): void
+        {
+            $multiUser = User::create([
+                'name' => 'Multi Sales Lead',
+                'username' => 'multi_user_sales_lead',
+                'email' => 'multilead@example.com',
+                'password' => 'password123',
+                'role' => 'MULTI_USER',
+                'status' => 'ACTIVE',
+                'permissions' => ['view_sales_history', 'edit_sales_history', 'view_sales_action', 'edit_sales_action'],
+            ]);
+
+            $salesPersonTwo = User::create([
+                'name' => 'Aarav Patel',
+                'email' => 'aarav.sales@example.com',
+                'password' => 'password123',
+                'role' => 'SALES',
+                'status' => 'ACTIVE',
+            ]);
+
+            User::create([
+                'name' => 'Cashier Unrelated',
+                'email' => 'cashier.unrelated@example.com',
+                'password' => 'password123',
+                'role' => 'CASHIER',
+                'status' => 'ACTIVE',
+            ]);
+
+            $orderBySalesOne = Order::create([
+                'created_by'      => $this->salesUser->id,
+                'company_id'      => $this->company->id,
+                'transporter_id'  => $this->transporter->id,
+                'total'           => 1000,
+                'status'          => 'OPEN',
+                'dispatch_status' => 'PENDING',
+                'notes'           => 'Order created by Sales Manager',
+            ]);
+            OrderItem::create([
+                'order_id'   => $orderBySalesOne->id,
+                'product_id' => $this->product->id,
+                'grade'      => 'GRADE-A',
+                'quantity'   => 10,
+                'price'      => 100,
+            ]);
+
+            // Create 12 orders by Aarav Patel to verify pagination + filter preservation
+            $aaravOrderIds = [];
+            for ($i = 1; $i <= 12; $i++) {
+                $ord = Order::create([
+                    'created_by'      => $salesPersonTwo->id,
+                    'company_id'      => $this->company->id,
+                    'transporter_id'  => $this->transporter->id,
+                    'total'           => 500 + $i,
+                    'status'          => 'OPEN',
+                    'dispatch_status' => 'PENDING',
+                    'notes'           => "Aarav Patel Order {$i}",
+                ]);
+                OrderItem::create([
+                    'order_id'   => $ord->id,
+                    'product_id' => $this->product->id,
+                    'grade'      => 'GRADE-A',
+                    'quantity'   => 5,
+                    'price'      => 100,
+                ]);
+                $aaravOrderIds[] = $ord->id;
+            }
+
+            $orderByMulti = Order::create([
+                'created_by'      => $multiUser->id,
+                'company_id'      => $this->company->id,
+                'transporter_id'  => $this->transporter->id,
+                'total'           => 2000,
+                'status'          => 'OPEN',
+                'dispatch_status' => 'PENDING',
+                'notes'           => 'Order created by Multi Sales Lead',
+            ]);
+            OrderItem::create([
+                'order_id'   => $orderByMulti->id,
+                'product_id' => $this->product->id,
+                'grade'      => 'GRADE-A',
+                'quantity'   => 20,
+                'price'      => 100,
+            ]);
+
+            $multiSession = ['auth_user' => [
+                'id'         => $multiUser->id,
+                'name'       => $multiUser->name,
+                'role'       => 'MULTI_USER',
+                'login_slug' => 'multi_user',
+            ]];
+
+            // 1. Multi-user sees Sales Person dropdown containing all salespersons (excluding Cashier Unrelated)
+            $allResp = $this->withSession($multiSession)->get('/multi_user/sales/history');
+            $allResp->assertStatus(200);
+            $allHtml = $allResp->getContent();
+            $this->assertSame(1, preg_match('/<select[^>]*id="sales-history-person-select"[\s\S]*?<\/select>/i', $allHtml, $personSelectMatch));
+            $personSelectHtml = $personSelectMatch[0];
+            $this->assertStringContainsString('ALL SALES PERSONS', $personSelectHtml);
+            $this->assertStringContainsString('AARAV PATEL', $personSelectHtml);
+            $this->assertStringContainsString('MULTI SALES LEAD', $personSelectHtml);
+            $this->assertStringContainsString('SALES MANAGER', $personSelectHtml);
+            $this->assertStringNotContainsString('CASHIER UNRELATED', $personSelectHtml);
+
+            // Alphabetical order inside dropdown: AARAV PATEL < MULTI SALES LEAD < SALES MANAGER
+            $posA = strpos($personSelectHtml, 'AARAV PATEL');
+            $posM = strpos($personSelectHtml, 'MULTI SALES LEAD');
+            $posS = strpos($personSelectHtml, 'SALES MANAGER');
+            $this->assertTrue($posA !== false && $posM !== false && $posS !== false && $posA < $posM && $posM < $posS);
+
+            // 2. Filtering by Aarav Patel shows only his 12 orders, preserves filter in PDF + pagination + Reset
+            $filtered = $this->withSession($multiSession)->get('/multi_user/sales/history?sales_person=' . $salesPersonTwo->id . '&per_page=10&page=1');
+            $filtered->assertStatus(200);
+            $filtered->assertSee("#{$aaravOrderIds[11]} —");
+            $filtered->assertDontSee("#{$orderBySalesOne->id} —");
+            $filtered->assertDontSee("#{$orderByMulti->id} —");
+            $filtered->assertSee('🔄 Reset');
+            $filtered->assertSee('sales_person=' . $salesPersonTwo->id, false);
+            $this->assertSame(10, substr_count($filtered->getContent(), 'class="card sales-history-card"'));
+
+            $filteredPage2 = $this->withSession($multiSession)->get('/multi_user/sales/history?sales_person=' . $salesPersonTwo->id . '&per_page=10&page=2');
+            $filteredPage2->assertStatus(200);
+            $this->assertSame(2, substr_count($filteredPage2->getContent(), 'class="card sales-history-card"'));
+
+            // 3. Invalid non-numeric sales_person fails closed with 0 orders
+            $invalidFilter = $this->withSession($multiSession)->get('/multi_user/sales/history?sales_person=invalid_xyz');
+            $invalidFilter->assertStatus(200);
+            $this->assertSame(0, substr_count($invalidFilter->getContent(), 'class="card sales-history-card"'));
+
+            // 4. Multi-user PDF export respects sales_person filter
+            $pdfResp = $this->withSession($multiSession)->get('/multi_user/history/sales/pdf?range=all&sales_person=' . $salesPersonTwo->id);
+            $pdfResp->assertStatus(200);
+            $pdfResp->assertHeader('Content-Type', 'application/pdf');
+
+            $invalidPdfResp = $this->withSession($multiSession)->get('/multi_user/history/sales/pdf?range=all&sales_person=invalid_xyz');
+            $invalidPdfResp->assertStatus(200);
+            $invalidPdfResp->assertHeader('Content-Type', 'application/pdf');
+
+            // 5. Security: standalone SALES user cannot bypass creator isolation via ?sales_person=
+            $salesOneSession = ['auth_user' => [
+                'id'   => $this->salesUser->id,
+                'name' => $this->salesUser->name,
+                'role' => 'SALES',
+            ]];
+            $spoofedHistory = $this->withSession($salesOneSession)->get('/sales/history?sales_person=' . $salesPersonTwo->id);
+            $spoofedHistory->assertStatus(200);
+            $this->assertSame(1, preg_match('/<select[^>]*id="sales-history-person-select"[\s\S]*?<\/select>/i', $spoofedHistory->getContent(), $salesOnlySelectMatch));
+            $this->assertStringNotContainsString('AARAV PATEL', $salesOnlySelectMatch[0]);
+            $spoofedHistory->assertDontSee("#{$aaravOrderIds[0]} —");
+
+            $spoofedPdf = $this->withSession($salesOneSession)->get('/sales/history/sales/pdf?range=all&sales_person=' . $salesPersonTwo->id);
+            $spoofedPdf->assertStatus(200);
+            $spoofedPdf->assertHeader('Content-Type', 'application/pdf');
+        }
     }
 
 

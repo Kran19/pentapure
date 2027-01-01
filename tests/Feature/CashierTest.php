@@ -768,6 +768,12 @@ class CashierTest extends TestCase
         $this->assertStringContainsString('Showing 3 to 3 of 3 entries', $pagHtml);
         $this->assertStringContainsString('onclick="changeLedgerPage(1)"', $pagHtml);
         $this->assertStringContainsString('onclick="changeLedgerPage(2)"', $pagHtml);
+
+        // 6. Export PDF modal JS must not contain corrupted \x22 inline attribute quotes in #sp-member
+        $appJs = file_get_contents(public_path('js/app.js'));
+        $this->assertIsString($appJs);
+        $this->assertStringNotContainsString('\x22', $appJs);
+        $this->assertStringContainsString('onCashierPdfMemberChange', $appJs);
     }
 }
 

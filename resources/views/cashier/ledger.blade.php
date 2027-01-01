@@ -1156,7 +1156,11 @@
     const nextDisabled = ledgerCurrentPage >= totalPages;
     html += `<button type="button" class="btn btn-sm btn-secondary pag-next" onclick="changeLedgerPage(${ledgerCurrentPage + 1})" ${nextDisabled ? 'disabled' : ''} style="padding:4px 10px; font-size:0.8rem; font-weight:600;${nextDisabled ? ' opacity:0.5; cursor:not-allowed;' : ''}">Next</button>`;
 
-    controlsEl.innerHTML = html;
+    const controlsSig = `${total}|${totalPages}|${ledgerCurrentPage}`;
+    if (controlsEl.dataset.sig !== controlsSig || !controlsEl.hasChildNodes()) {
+      controlsEl.innerHTML = html;
+      controlsEl.dataset.sig = controlsSig;
+    }
   }
 
   function resetLedgerFilters() {
@@ -1185,8 +1189,23 @@
     return parts[2] + ' ' + (months[mIdx] || '') + ' ' + parts[0];
   }
 
+  function computeLedgerSyncDigest(pd) {
+    if (!pd) return '';
+    try {
+      return JSON.stringify({
+        t: pd.transactions || [],
+        m: pd.teamTransactions || [],
+        tm: pd.teamMembers || [],
+        ub: pd.userBranch || ''
+      });
+    } catch (e) {
+      return String(Date.now());
+    }
+  }
+
   // Background live sync every 4 seconds so newly added users & entries appear automatically
   function startLedgerAutoSync() {
+    window._lastLedgerSyncDigest = computeLedgerSyncDigest(window.serverPageData);
     setInterval(() => {
       if (document.hidden) return;
       if (document.querySelector('.swal2-container')) return;
@@ -1199,6 +1218,11 @@
         if (!data || !data.success || !data.pageData) return;
 
         const newPageData = data.pageData;
+        const newDigest = computeLedgerSyncDigest(newPageData);
+        if (newDigest && newDigest === window._lastLedgerSyncDigest) {
+          return;
+        }
+        window._lastLedgerSyncDigest = newDigest;
         window.serverPageData = newPageData;
 
         // Check and update team member options in select dropdown

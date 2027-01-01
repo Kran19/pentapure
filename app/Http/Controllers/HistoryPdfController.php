@@ -279,9 +279,22 @@ class HistoryPdfController extends Controller
     {
         $q = request('q');
         $companyId = request('company_id');
+        $salesPersonId = trim((string) request('sales_person', ''));
         $statusFilter = request('status');
+        $user = $this->authUser();
 
         $query = Order::with(['company', 'items'])->whereBetween('created_at', [$from, $to]);
+        if ($user && strtoupper((string) ($user['role'] ?? '')) === 'SALES') {
+            $query->where('created_by', $user['id']);
+        } elseif ($salesPersonId !== '') {
+            if ($salesPersonId === 'system') {
+                $query->whereNull('created_by');
+            } elseif (ctype_digit($salesPersonId)) {
+                $query->where('created_by', (int) $salesPersonId);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
         if ($q) {
             $normalizedQ = preg_replace('/\b(order|ord|dsp)\s*[-#:]?\s*(\d+)/i', '$1#$2', trim((string) $q));
             $tokens = array_values(array_filter(preg_split('/\s+/', (string) $normalizedQ)));

@@ -697,6 +697,61 @@ class SalesController extends Controller
             $query->where('created_by', $user['id']);
         }
         $orders = $query->orderByDesc('created_at')->get();
+        $creatorIds = $orders->pluck('created_by')->filter()->map('intval')->unique()->values()->all();
+        $hasSystemCreator = $orders->contains(fn ($o) => empty($o->created_by) || !$o->creator);
+
+        if ($user && strtoupper((string) ($user['role'] ?? '')) === 'SALES') {
+            $salesPersons = collect([[
+                'id'   => (string) ($user['id'] ?? ''),
+                'name' => strtoupper((string) ($user['name'] ?? 'ME')),
+            ]])->filter(fn ($sp) => $sp['id'] !== '')->values();
+        } else {
+            $salesPersons = \App\Models\User::query()
+                ->select('id', 'name', 'role', 'status', 'permissions')
+                ->orderByRaw('LOWER(name) ASC')
+                ->orderBy('name')
+                ->get()
+                ->filter(function ($u) use ($creatorIds) {
+                    if (in_array((int) $u->id, $creatorIds, true)) {
+                        return true;
+                    }
+                    if (strtoupper((string) ($u->status ?? '')) === 'BLOCKED') {
+                        return false;
+                    }
+                    if (strtoupper((string) ($u->role ?? '')) === 'SALES') {
+                        return true;
+                    }
+                    $perms = is_array($u->permissions)
+                        ? $u->permissions
+                        : (is_string($u->permissions) ? (json_decode($u->permissions, true) ?: []) : []);
+                    foreach ($perms as $perm) {
+                        $p = strtolower(trim((string) $perm));
+                        if (
+                            $p === 'sales'
+                            || str_contains($p, 'sales_action')
+                            || str_contains($p, 'sales_home')
+                            || str_contains($p, 'sales_history')
+                            || str_starts_with($p, 'sales_')
+                        ) {
+                            return true;
+                        }
+                    }
+                    return false;
+                })
+                ->map(fn ($u) => [
+                    'id'   => (string) $u->id,
+                    'name' => strtoupper((string) ($u->name ?? 'USER')),
+                ])
+                ->values();
+
+            if ($hasSystemCreator) {
+                $salesPersons->push([
+                    'id'   => 'system',
+                    'name' => 'SYSTEM',
+                ]);
+            }
+        }
+
         $companies = Company::orderByRaw('LOWER(name) ASC')->orderBy('name')->get();
         $transporters = Transporter::orderBy('name')->get();
 
@@ -808,6 +863,7 @@ class SalesController extends Controller
 
                 return [
                     'id'                 => $o->id,
+                    'createdById'        => $o->created_by,
                     'createdBy'          => $o->creator?->name ?? 'System',
                     'companyId'          => $o->company_id,
                     'companyName'        => strtoupper($o->company?->name ?? ''),
@@ -860,6 +916,7 @@ class SalesController extends Controller
             'companies'          => $companies->map(fn($c)=>[
                 'id'=>$c->id,'name'=>strtoupper($c->name ?? ''),'gst'=>$c->gst,'contact'=>$c->contact,'address'=>$c->address,'date'=>$c->created_at->toISOString()
             ]),
+            'salesPersons'       => $salesPersons->values()->toArray(),
             'transportCompanies' => self::getTransportCompanies(),
         ];
         return view('sales.history', compact('pageData'));

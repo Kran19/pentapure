@@ -3259,7 +3259,66 @@ const app = {
     .catch(() => this.toast('Network error.', 'error'));
   },
 
+  onCashierPdfMemberChange(tmId) {
+    const siteEl = document.getElementById('sp-site');
+    if (!siteEl) return;
+
+    const members = window.serverPageData?.teamMembers || [];
+    let branch = '';
+    if (tmId && tmId !== 'all') {
+      const tm = members.find(m => String(m.id) === String(tmId) || (m.name && m.name.toLowerCase() === String(tmId).toLowerCase()));
+      if (tm && tm.branch) branch = String(tm.branch).trim();
+    } else {
+      branch = String(window.serverPageData?.userBranch || '').trim();
+    }
+
+    siteEl.innerHTML = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = 'ALL SITES / ALL BRANCHES';
+    siteEl.appendChild(allOpt);
+
+    if (branch) {
+      const brOpt = document.createElement('option');
+      brOpt.value = branch;
+      brOpt.textContent = branch;
+      brOpt.selected = true;
+      siteEl.appendChild(brOpt);
+      siteEl.value = branch;
+    } else {
+      const allSites = (window.serverPageData?.sites || []).filter(s => s && String(s).toLowerCase() !== 'all');
+      allSites.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.textContent = s;
+        siteEl.appendChild(opt);
+      });
+      allOpt.selected = true;
+      siteEl.value = 'all';
+    }
+    siteEl.style.borderColor = '#30363d';
+  },
+
+  onCashierPdfDateTypeChange(v) {
+    const isAll = (v === 'all');
+    const isRange = (v === 'custom');
+    const customGrid = document.getElementById('sp-custom-date-grid');
+    const asOnContainer = document.getElementById('sp-as-on-date-container');
+    const dateLabel = document.getElementById('sp-date-label');
+    if (customGrid) customGrid.style.display = isRange ? 'grid' : 'none';
+    if (asOnContainer) asOnContainer.style.display = (isRange || isAll) ? 'none' : 'block';
+    if (!isRange && !isAll && dateLabel) {
+      dateLabel.innerText = (v === 'as_on_date') ? 'Statement As On Date' : 'Date';
+    }
+  },
+
   downloadCashierPdf() {
+    const escHtml = (val) => String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
     const urlParams = new URLSearchParams(window.location.search);
     const activeTab = document.getElementById('ledger-tab-select')?.value || urlParams.get('tab') || 'personal';
     const selectedMember = document.getElementById('team-member-select')?.value || urlParams.get('team_member') || 'all';
@@ -3290,7 +3349,7 @@ const app = {
       sites = [...new Set([...serverSites, ...txSites])].filter(Boolean).sort();
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = (typeof getIstYmd === 'function') ? getIstYmd(new Date()) : new Date().toISOString().split('T')[0];
     let earliestDate = window.serverPageData?.earliestDate;
     if (!earliestDate && txs && txs.length > 0) {
       const validDates = txs.map(t => {
@@ -3306,8 +3365,8 @@ const app = {
 
     const pageRange = document.getElementById('ledger-range-select')?.value || 'all';
     const pageSpecificDate = document.getElementById('ledger-specific-date')?.value || urlParams.get('specific_date') || '';
-    const pageStart = document.getElementById('ledger-start-date')?.value || '';
-    const pageEnd = document.getElementById('ledger-end-date')?.value || '';
+    let pageStart = document.getElementById('ledger-start-date')?.value || '';
+    let pageEnd = document.getElementById('ledger-end-date')?.value || '';
     const currentSearch = (document.getElementById('ledger-search-input')?.value || urlParams.get('q') || '').trim();
 
     let defaultDateType = 'all';
@@ -3315,13 +3374,18 @@ const app = {
     if (pageSpecificDate) {
       defaultDateType = 'single_day';
       defaultAsOn = pageSpecificDate;
-    } else if (pageRange === 'custom' && pageStart && pageEnd) {
-      defaultDateType = 'custom';
     } else if (pageRange === 'today') {
       defaultDateType = 'single_day';
       defaultAsOn = today;
-    } else {
-      defaultDateType = 'all';
+    } else if (pageRange === 'custom' && (pageStart || pageEnd)) {
+      defaultDateType = 'custom';
+    } else if (['this_week', 'last_week', 'this_month', 'last_month'].includes(pageRange) && typeof getLedgerRangeBoundsYmd === 'function') {
+      const bounds = getLedgerRangeBoundsYmd(pageRange, pageStart, pageEnd);
+      if (bounds.startYmd || bounds.endYmd) {
+        defaultDateType = 'custom';
+        pageStart = bounds.startYmd || defaultFromDate;
+        pageEnd = bounds.endYmd || today;
+      }
     }
 
     Swal.fire({
@@ -3331,53 +3395,25 @@ const app = {
           <div style="margin-bottom:0.8rem;">
             <label style="font-size:0.78rem; color:#8b949e; display:block; margin-bottom:4px; font-weight:600;">Search Query (Export Filter)</label>
             <div style="display:flex; gap:6px;">
-              <input id="sp-search" type="text" value="${currentSearch.replace(/"/g, '&quot;')}" placeholder="e.g. Note, amount, reference, cashier..." style="flex:1; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
+              <input id="sp-search" type="text" value="${escHtml(currentSearch)}" placeholder="e.g. Note, amount, reference, cashier..." style="flex:1; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
               ${currentSearch ? `<button type="button" onclick="document.getElementById('sp-search').value='';" style="padding:0.4rem 0.6rem; background:#30363d; color:#e6edf3; border:none; border-radius:6px; font-size:0.75rem; cursor:pointer;" title="Clear search filter">Clear</button>` : ''}
             </div>
-            ${currentSearch ? `<div style="font-size:0.75rem; color:#f59e0b; margin-top:3px; font-weight:600;">🔍 Exporting filtered results matching: "${currentSearch}"</div>` : ''}
+            ${currentSearch ? `<div style="font-size:0.75rem; color:#f59e0b; margin-top:3px; font-weight:600;">🔍 Exporting filtered results matching: "${escHtml(currentSearch)}"</div>` : ''}
           </div>
 
           ${isTeam ? `
           <div style="margin-bottom:0.8rem;">
             <label style="font-size:0.78rem; color:#8b949e; display:block; margin-bottom:4px; font-weight:600;">Team Member</label>
-            <select id="sp-member" onchange="
-              const tmId = this.value;
-              const siteEl = document.getElementById('sp-site');
-              if (siteEl) {
-                const members = window.serverPageData?.teamMembers || [];
-                let b = window.serverPageData?.userBranch || '';
-                if (tmId !== 'all') {
-                  const tm = members.find(m => String(m.id) === String(tmId));
-                  if (tm && tm.branch) b = tm.branch;
-                }
-                if (b) {
-                  siteEl.innerHTML = '<option value=\x22all\x22>ALL SITES / ALL BRANCHES</option><option value=\x22' + b + '\x22 selected>' + b + '</option>';
-                  siteEl.value = b;
-                  siteEl.style.borderColor = '#30363d';
-                } else {
-                  const allSites = window.serverPageData?.sites || [];
-                  siteEl.innerHTML = '<option value=\x22all\x22 selected>ALL SITES / ALL BRANCHES</option>' + allSites.map(s => '<option value=\x22' + s + '\x22>' + s + '</option>').join('');
-                }
-              }
-            " style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
+            <select id="sp-member" onchange="app.onCashierPdfMemberChange(this.value)" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
               <option value="all" ${selectedMember === 'all' ? 'selected' : ''}>ALL TEAM MEMBERS</option>
-              ${teamMembers.map(m => `<option value="${m.id}" ${(String(selectedMember) === String(m.id) || selectedMember.toLowerCase() === m.name.toLowerCase()) ? 'selected' : ''}>${m.name}${m.branch ? ' (' + m.branch + ')' : ''}</option>`).join('')}
+              ${teamMembers.map(m => `<option value="${escHtml(m.id)}" ${(String(selectedMember) === String(m.id) || (m.name && selectedMember.toLowerCase() === m.name.toLowerCase())) ? 'selected' : ''}>${escHtml(m.name)}${m.branch ? ' (' + escHtml(m.branch) + ')' : ''}</option>`).join('')}
             </select>
           </div>
           ` : ''}
 
           <div style="margin-bottom:0.8rem;">
             <label style="font-size:0.78rem; color:#8b949e; display:block; margin-bottom:4px; font-weight:600;">Date Filter Mode</label>
-            <select id="sp-date-type" onchange="
-              const v = this.value;
-              const isAll = (v === 'all');
-              const isRange = (v === 'custom');
-              document.getElementById('sp-custom-date-grid').style.display = isRange ? 'grid' : 'none';
-              document.getElementById('sp-as-on-date-container').style.display = (isRange || isAll) ? 'none' : 'block';
-              if (!isRange && !isAll) {
-                document.getElementById('sp-date-label').innerText = (v === 'as_on_date') ? 'Statement As On Date' : 'Date';
-              }
-            " style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
+            <select id="sp-date-type" onchange="app.onCashierPdfDateTypeChange(this.value)" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
               <option value="all" ${defaultDateType === 'all' ? 'selected' : ''}>All Records (All Time)</option>
               <option value="as_on_date" ${defaultDateType === 'as_on_date' ? 'selected' : ''}>As on date (All records up to date)</option>
               <option value="single_day" ${defaultDateType === 'single_day' ? 'selected' : ''}>Specific Date (Single day)</option>
@@ -3387,17 +3423,17 @@ const app = {
 
           <div id="sp-as-on-date-container" style="display:${(defaultDateType === 'as_on_date' || defaultDateType === 'single_day') ? 'block' : 'none'}; margin-bottom:0.8rem;">
             <label id="sp-date-label" style="font-size:0.78rem; color:#8b949e; display:block; margin-bottom:4px; font-weight:600;">${defaultDateType === 'single_day' ? 'Date' : 'Statement As On Date'}</label>
-            <input id="sp-as-on" type="date" value="${defaultAsOn}" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
+            <input id="sp-as-on" type="date" value="${escHtml(defaultAsOn)}" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
           </div>
 
           <div id="sp-custom-date-grid" style="display:${defaultDateType === 'custom' ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:0.8rem; margin-bottom:0.8rem;">
             <div>
               <label style="font-size:0.78rem; color:#8b949e; display:block; margin-bottom:4px; font-weight:600;">From Date</label>
-              <input id="sp-from" type="date" value="${pageStart || defaultFromDate}" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
+              <input id="sp-from" type="date" value="${escHtml(pageStart || defaultFromDate)}" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
             </div>
             <div>
               <label style="font-size:0.78rem; color:#8b949e; display:block; margin-bottom:4px; font-weight:600;">To Date</label>
-              <input id="sp-to" type="date" value="${pageEnd || today}" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
+              <input id="sp-to" type="date" value="${escHtml(pageEnd || today)}" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
             </div>
           </div>
 
@@ -3405,7 +3441,7 @@ const app = {
             <label style="font-size:0.78rem; color:#8b949e; display:block; margin-bottom:4px; font-weight:600;">Site / Branch</label>
             <select id="sp-site" onchange="this.style.borderColor='#30363d';" style="width:100%; padding:0.55rem; border-radius:6px; background:#161b22; border:1px solid #30363d; color:#e6edf3;">
               <option value="all" ${!defaultBranch ? 'selected' : ''}>ALL SITES / ALL BRANCHES</option>
-              ${sites.filter(s => s && s.toLowerCase() !== 'all').map(s => `<option value="${s}" ${s === defaultBranch ? 'selected' : ''}>${s}</option>`).join('')}
+              ${sites.filter(s => s && s.toLowerCase() !== 'all').map(s => `<option value="${escHtml(s)}" ${s === defaultBranch ? 'selected' : ''}>${escHtml(s)}</option>`).join('')}
             </select>
           </div>
 
