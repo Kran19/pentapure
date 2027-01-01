@@ -866,6 +866,11 @@ class AdminUsersViewEditPermissionsTest extends TestCase
                     $this->assertStringContainsString('display:none', $menuStyle);
                 }
             }
+
+            $activeLinks = $xpath->query("//*[@id='admin-sidebar']//a[contains(concat(' ', normalize-space(@class), ' '), ' nav-item ') and contains(concat(' ', normalize-space(@class), ' '), ' active ')]");
+            $this->assertSame(1, $activeLinks->length, "Expected exactly 1 active nav link on {$url}, found {$activeLinks->length}");
+            $activeHref = (string) $activeLinks->item(0)?->attributes->getNamedItem('href')?->nodeValue;
+            $this->assertStringEndsWith($url, parse_url($activeHref, PHP_URL_PATH) ?: '', "Active nav link href '{$activeHref}' must match {$url}");
         };
 
         $assertActivePanelOnly('/multi_user/home', 'stock-manager');
@@ -1187,11 +1192,22 @@ class AdminUsersViewEditPermissionsTest extends TestCase
         $this->assertStringContainsString('/multi_user4/notifications', $dashHtml);
         $this->assertStringContainsString('/multi_user4/logs', $dashHtml);
 
-        // View-Only admin_company_vault + admin_attendance can read pages (200) but CANNOT mutate (403)
-        $this->withSession($freshAdminSession)->get('/multi_user4/vault-management')->assertStatus(200);
+        // View-Only admin_company_vault + admin_attendance can read pages (200) and manage active link & sub-accordion states cleanly
+        $vmHtml = $this->withSession($freshAdminSession)->get('/multi_user4/vault-management')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('id="sub-vault-mgmt-toggle"', $vmHtml);
+        $this->assertStringContainsString('is-sub-active', $vmHtml);
+        $this->assertStringContainsString('href="http://localhost/multi_user4/vault-management" class="nav-item active"', $vmHtml);
+
+        $attDailyHtml = $this->withSession($freshAdminSession)->get('/multi_user4/attendance/daily')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('id="sub-att-toggle"', $attDailyHtml);
+        $this->assertStringContainsString('is-sub-active', $attDailyHtml);
+        $this->assertStringContainsString('href="http://localhost/multi_user4/attendance/daily" class="nav-item active"', $attDailyHtml);
+
+        $logsHtml = $this->withSession($freshAdminSession)->get('/multi_user4/cashier-logs')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('href="http://localhost/multi_user4/logs" class="nav-item active"', $logsHtml);
+
         $this->withSession($freshAdminSession)->get('/multi_user4/vault-hub/notifications')->assertStatus(200);
         $this->withSession($freshAdminSession)->get('/multi_user4/attendance/dashboard')->assertStatus(200);
-        $this->withSession($freshAdminSession)->get('/multi_user4/attendance/daily')->assertStatus(200);
         $this->withSession($freshAdminSession)->postJson('/multi_user4/attendance/workers', ['name' => 'Blocked'])->assertStatus(403);
         $this->withSession($freshAdminSession)->postJson('/multi_user4/vault-hub/upload', [])->assertStatus(403);
 
@@ -1215,6 +1231,7 @@ class AdminUsersViewEditPermissionsTest extends TestCase
         $this->assertStringContainsString('data-panel="cashier"', $ledgerHtml);
         $this->assertStringContainsString('/multi_user5/cashier/action', $ledgerHtml);
         $this->assertStringContainsString('/multi_user5/cashier/ledger', $ledgerHtml);
+        $this->assertStringContainsString('href="http://localhost/multi_user5/cashier/ledger" class="nav-item active"', $ledgerHtml);
         $this->assertStringNotContainsString('/multi_user5/cashier/history', $ledgerHtml);
         $this->assertStringNotContainsString('Cashier Categories', $ledgerHtml);
         $this->withSession($freshCashierSession)->get('/multi_user5/categories')->assertStatus(403);

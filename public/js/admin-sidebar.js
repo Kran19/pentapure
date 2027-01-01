@@ -69,6 +69,29 @@
     if (!sidebar) return;
     ensureBackdrop();
 
+    // Ensure the active link and its enclosing panel/accordion stay open & scrolled into view on load
+    var activeLink = sidebar.querySelector('.nav-item.active');
+    if (activeLink) {
+      var panelGroup = activeLink.closest('.sidebar-panel-group');
+      if (panelGroup) {
+        panelGroup.classList.add('is-open');
+        var panelBtn = panelGroup.querySelector('.sidebar-panel-header');
+        var panelMenu = panelGroup.querySelector('.sidebar-panel-menu');
+        if (panelBtn) {
+          panelBtn.classList.add('is-open', 'is-active-panel');
+          panelBtn.setAttribute('aria-expanded', 'true');
+        }
+        if (panelMenu) panelMenu.style.display = 'block';
+      }
+      var subMenu = activeLink.closest('[id$="-submenu"]');
+      if (subMenu) {
+        subMenu.style.display = 'block';
+      }
+      if (activeLink.scrollIntoView) {
+        setTimeout(function () { activeLink.scrollIntoView({ block: 'nearest' }); }, 40);
+      }
+    }
+
     // Close drawer after tapping a navigation link on mobile
     sidebar.addEventListener('click', function (e) {
       var link = e.target.closest ? e.target.closest('a.nav-item') : null;

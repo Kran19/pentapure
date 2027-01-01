@@ -187,6 +187,31 @@
       font-size: 0.88rem;
       border-radius: 9px;
       margin-bottom: 2px;
+      border-left: 3px solid transparent;
+    }
+    .admin-sidebar .sidebar-panel-menu .nav-item.is-sub-active {
+      background: rgba(244, 180, 0, 0.16);
+      color: var(--dark-brand, #2B241C) !important;
+      font-weight: 700;
+      border-left: 3px solid #D97706;
+    }
+    .admin-sidebar .sidebar-panel-menu .nav-item.active {
+      background: linear-gradient(90deg, #F4B400 0%, #FFD76A 100%) !important;
+      color: #1F1912 !important;
+      font-weight: 700 !important;
+      border-left: 4px solid #92400E !important;
+      box-shadow: 0 2px 8px rgba(217, 119, 6, 0.26) !important;
+    }
+    html.dark-mode .admin-sidebar .sidebar-panel-menu .nav-item.is-sub-active {
+      background: rgba(244, 180, 0, 0.14);
+      color: #FEF08A !important;
+      border-left-color: #F4B400;
+    }
+    html.dark-mode .admin-sidebar .sidebar-panel-menu .nav-item.active {
+      background: linear-gradient(90deg, #F4B400 0%, #FFD76A 100%) !important;
+      color: #111827 !important;
+      font-weight: 700 !important;
+      border-left: 4px solid #FFFBEB !important;
     }
     @media (max-width: 768px) {
       body.admin-mode .admin-sidebar .sidebar-panel-group {
@@ -248,7 +273,15 @@
               default => str_replace('_', ' ', strtoupper($rawRole)),
           };
 
-          $seg = request()->segment(2) ?? 'dashboard';
+          $pathSegments = explode('/', trim(request()->path(), '/'));
+          if (strtolower($pathSegments[0] ?? '') === 'public') {
+              array_shift($pathSegments);
+          }
+          $activeSlug = ($pathSegments[0] ?? '') ?: (session('auth_user.login_slug') ?? 'admin');
+          $activeSeg2 = strtolower($pathSegments[1] ?? '');
+          $activeSeg3 = strtolower($pathSegments[2] ?? '');
+          $seg = $activeSeg2 ?: 'dashboard';
+
           $role = $authUser['role'] ?? session('auth_user')['role'] ?? 'ADMIN';
           $rawSidebarPerms = $authUser['permissions'] ?? session('auth_user')['permissions'] ?? null;
           $permsUnconfigured = ($rawSidebarPerms === null);
@@ -259,14 +292,6 @@
           if (!is_array($perms)) {
             $perms = [];
           }
-
-          $activeSlug = (request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1)) ?: (session('auth_user.login_slug') ?? 'admin');
-          $pathSegments = explode('/', trim(request()->path(), '/'));
-          if (strtolower($pathSegments[0] ?? '') === 'public') {
-              array_shift($pathSegments);
-          }
-          $activeSeg2 = strtolower($pathSegments[1] ?? '');
-          $activeSeg3 = strtolower($pathSegments[2] ?? '');
 
           $normSidebarPerms = array_map(fn($p) => is_string($p) ? strtolower(trim($p)) : $p, $perms);
           $can = function($m) use ($role, $normSidebarPerms, $permsUnconfigured) {
@@ -465,55 +490,54 @@
               $hasAttendancePanel = $can('attendance_dashboard') || $can('attendance_departments') || $can('attendance_workers') || 
                                     $can('attendance_daily') || $can('attendance_reports');
 
-              $subSeg2 = request()->segment(2) ?? '';
-              $subSeg3 = request()->segment(3) ?? '';
+              $subSeg2 = $activeSeg2;
+              $subSeg3 = $activeSeg3;
 
               $isSubStockMgmtActive = ($can('admin_stock') || $can('admin_products') || $can('admin_grades') || $can('admin_locations'))
-                  && in_array($seg, ['stock', 'products', 'grades', 'locations'], true)
-                  && !in_array($subSeg2, ['stock-manager', 'stock_manager'], true)
+                  && in_array($activeSeg2, ['stock', 'product', 'products', 'grades', 'locations'], true)
                   && (
-                      ($seg=='stock' && $can('admin_stock'))
-                      || ($seg=='products' && $can('admin_products'))
-                      || ($seg=='grades' && $can('admin_grades'))
-                      || ($seg=='locations' && $can('admin_locations'))
+                      (in_array($activeSeg2, ['stock', 'product'], true) && $can('admin_stock'))
+                      || ($activeSeg2 === 'products' && $can('admin_products'))
+                      || ($activeSeg2 === 'grades' && $can('admin_grades'))
+                      || ($activeSeg2 === 'locations' && $can('admin_locations'))
                   );
 
               $isStockManagerPanelActive = $hasStockManagerPanel && (
-                  ($can('stock_manager_home') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && ($subSeg3=='home' || $subSeg3=='')) || ($seg=='home')))
-                  || ($can('stock_manager_action') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='action') || $seg=='action'))
-                  || ($can('stock_manager_stock') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && in_array($subSeg3, ['stock', 'product'], true)) || ($seg=='stock' && !$can('admin_stock'))))
-                  || ($can('stock_manager_po') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='po') || ($seg=='po' && !$can('admin_po'))))
-                  || ($can('stock_manager_history') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='history') || ($seg=='history' && !in_array($subSeg2, ['dispatch', 'cashier', 'sales', 'attendance']))))
-                  || ($can('stock_manager_products') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='products') || ($seg=='products' && !$can('admin_products'))))
-                  || ($can('stock_manager_grades') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='grades') || ($seg=='grades' && !$can('admin_grades'))))
-                  || ($can('stock_manager_locations') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='locations') || ($seg=='locations' && !$can('admin_locations'))))
+                  ($can('stock_manager_home') && ((in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && in_array($subSeg3, ['home', 'dashboard', ''], true)) || $activeSeg2 === 'home'))
+                  || ($can('stock_manager_action') && ((in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && in_array($subSeg3, ['action', 'outward'], true)) || in_array($activeSeg2, ['action', 'outward'], true)))
+                  || ($can('stock_manager_stock') && ((in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && in_array($subSeg3, ['stock', 'product', 'live'], true)) || (in_array($activeSeg2, ['stock', 'product'], true) && !$can('admin_stock'))))
+                  || ($can('stock_manager_po') && ((in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && $subSeg3 === 'po') || ($activeSeg2 === 'po' && !$can('admin_po'))))
+                  || ($can('stock_manager_history') && ((in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && in_array($subSeg3, ['history', 'note'], true)) || ($activeSeg2 === 'history' && !in_array($subSeg3, ['dispatch', 'cashier', 'sales', 'attendance', 'all-sheets'], true))))
+                  || ($can('stock_manager_products') && ((in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && $subSeg3 === 'products') || ($activeSeg2 === 'products' && !$can('admin_products'))))
+                  || ($can('stock_manager_grades') && ((in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && $subSeg3 === 'grades') || ($activeSeg2 === 'grades' && !$can('admin_grades'))))
+                  || ($can('stock_manager_locations') && ((in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && $subSeg3 === 'locations') || ($activeSeg2 === 'locations' && !$can('admin_locations'))))
               );
 
-              $isSubVaultMgmtActive = $can('admin_company_vault') && ($seg=='vault-management' || $activeSeg2=='vault-hub');
-              $isSubAttActive = $can('admin_attendance') && ($activeSeg2=='attendance' || $subSeg2=='attendance');
+              $isSubVaultMgmtActive = $can('admin_company_vault') && (in_array($activeSeg2, ['vault-management', 'company-vault'], true) || $activeSeg2 === 'vault-hub');
+              $isSubAttActive = $can('admin_attendance') && $activeSeg2 === 'attendance';
 
               $isAdminPanelActive = $hasAdminPanel && (
-                  ($can('admin_dashboard') && $seg=='dashboard')
-                  || ($can('admin_users') && $seg=='users')
+                  ($can('admin_dashboard') && (in_array($activeSeg2, ['dashboard', ''], true) || ($activeSeg2 === 'home' && !$can('stock_manager_home'))))
+                  || ($can('admin_users') && $activeSeg2 === 'users')
                   || $isSubStockMgmtActive
-                  || ($can('admin_po') && ($seg=='po' && !in_array($subSeg2, ['stock-manager', 'stock_manager'])))
-                  || ($can('admin_logs') && in_array($seg, ['logs', 'cashier-logs'], true))
-                  || ($can('admin_dispatch_activity') && $seg=='dispatch-activity')
-                  || ($can('admin_cashier_overview') && $seg=='cashier-overview')
+                  || ($can('admin_po') && $activeSeg2 === 'po')
+                  || ($can('admin_logs') && in_array($activeSeg2, ['logs', 'cashier-logs'], true))
+                  || ($can('admin_dispatch_activity') && $activeSeg2 === 'dispatch-activity')
+                  || ($can('admin_cashier_overview') && $activeSeg2 === 'cashier-overview')
                   || $isSubVaultMgmtActive
                   || $isSubAttActive
-                  || ($can('admin_notifications') && $seg=='notifications')
+                  || ($can('admin_notifications') && $activeSeg2 === 'notifications')
               );
 
-              $isVaultPanelActive = $hasVaultHubPanel && $activeSeg2=='vault-hub' && !in_array($activeSeg3, ['notifications', 'activity-log'], true);
+              $isVaultPanelActive = $hasVaultHubPanel && $activeSeg2 === 'vault-hub' && !in_array($activeSeg3, ['notifications', 'reminders', 'activity-log'], true);
 
-              $isCashierPanelActive = $hasCashierPanel && $subSeg2=='cashier';
+              $isCashierPanelActive = $hasCashierPanel && $subSeg2 === 'cashier';
 
-              $isSalesPanelActive = $hasSalesPanel && ($subSeg2=='sales' || $activeSeg2=='sales');
+              $isSalesPanelActive = $hasSalesPanel && $activeSeg2 === 'sales';
 
-              $isDispatchPanelActive = $hasDispatchPanel && ($subSeg2=='dispatch' || $activeSeg2=='dispatch');
+              $isDispatchPanelActive = $hasDispatchPanel && in_array($activeSeg2, ['dispatch', 'order-details'], true);
 
-              $isAttendancePanelActive = $hasAttendancePanel && ($activeSeg2=='attendance' || $subSeg2=='attendance');
+              $isAttendancePanelActive = $hasAttendancePanel && $activeSeg2 === 'attendance';
 
               $permittedPanelCount = (int)$hasStockManagerPanel
                   + (int)$hasAdminPanel
@@ -564,20 +588,20 @@
 
               <div class="sidebar-panel-menu" style="display:{{ $openAdminPanel ? 'block' : 'none' }};">
               @if($can('admin_dashboard'))
-              <a href="{{ url($activeSlug . '/dashboard') }}" class="nav-item {{ $seg=='dashboard' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/dashboard') }}" class="nav-item {{ in_array($activeSeg2, ['dashboard', ''], true) || ($activeSeg2 === 'home' && !$can('stock_manager_home')) ? 'active' : '' }}">
                 Dashboard
               </a>
               @endif
 
               @if($can('admin_users'))
-              <a href="{{ url($activeSlug . '/users') }}" class="nav-item {{ $seg=='users'?'active':'' }}">
+              <a href="{{ url($activeSlug . '/users') }}" class="nav-item {{ $activeSeg2 === 'users' ? 'active' : '' }}">
                 Users &amp; Hierarchy
               </a>
               @endif
 
               @if($can('admin_stock') || $can('admin_products') || $can('admin_grades') || $can('admin_locations'))
               <div>
-                <div class="nav-item" id="sub-stock-mgmt-toggle" onclick="toggleSubStockMgmtMenu()"
+                <div class="nav-item {{ $isSubStockMgmtActive ? 'is-sub-active' : '' }}" id="sub-stock-mgmt-toggle" onclick="toggleSubStockMgmtMenu()"
                   style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
                   <span>Stock Management</span>
                   <div style="display:flex; align-items:center; gap:6px;">
@@ -590,7 +614,7 @@
                 </div>
                 <div id="sub-stock-mgmt-submenu" style="display:{{ $isSubStockMgmtActive ? 'block' : 'none' }}; padding-left:1rem; border-left:2px solid var(--primary);">
                   @if($can('admin_stock'))
-                  <a href="{{ url($activeSlug . '/stock') }}" class="nav-item {{ $seg=='stock' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/stock') }}" class="nav-item {{ in_array($activeSeg2, ['stock', 'product'], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     <span>Live Stock</span>
                     @if(($sidebarLowStockCount ?? 0) > 0)
                       <span class="sidebar-badge badge-warning" title="{{ $sidebarLowStockCount }} low stock alert(s)">{{ $sidebarLowStockCount }}</span>
@@ -599,19 +623,19 @@
                   @endif
 
                   @if($can('admin_products'))
-                  <a href="{{ url($activeSlug . '/products') }}" class="nav-item {{ $seg=='products' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/products') }}" class="nav-item {{ $activeSeg2 === 'products' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Products Master
                   </a>
                   @endif
 
                   @if($can('admin_grades'))
-                  <a href="{{ url($activeSlug . '/grades') }}" class="nav-item {{ $seg=='grades' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/grades') }}" class="nav-item {{ $activeSeg2 === 'grades' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Grades Master
                   </a>
                   @endif
 
                   @if($can('admin_locations'))
-                  <a href="{{ url($activeSlug . '/locations') }}" class="nav-item {{ $seg=='locations' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/locations') }}" class="nav-item {{ $activeSeg2 === 'locations' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Storage Location
                   </a>
                   @endif
@@ -620,7 +644,7 @@
               @endif
 
               @if($can('admin_po'))
-              <a href="{{ url($activeSlug . '/po') }}" class="nav-item {{ $seg=='po' && !in_array($subSeg2, ['stock-manager', 'stock_manager']) ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/po') }}" class="nav-item {{ $activeSeg2 === 'po' ? 'active' : '' }}">
                 <span>Purchase Requests</span>
                 @if(($sidebarPendingPoCount ?? 0) > 0)
                   <span class="sidebar-badge badge-danger" title="{{ $sidebarPendingPoCount }} pending purchase request(s)">{{ $sidebarPendingPoCount }}</span>
@@ -629,7 +653,7 @@
               @endif
 
               @if($can('admin_dispatch_activity'))
-              <a href="{{ url($activeSlug . '/dispatch-activity') }}" class="nav-item {{ $seg=='dispatch-activity'?'active':'' }}">
+              <a href="{{ url($activeSlug . '/dispatch-activity') }}" class="nav-item {{ $activeSeg2 === 'dispatch-activity' ? 'active' : '' }}">
                 <span>Dispatch Overview</span>
                 @if(($sidebarPendingDispatchCount ?? 0) > 0)
                   <span class="sidebar-badge badge-warning" title="{{ $sidebarPendingDispatchCount }} pending dispatch order(s)">{{ $sidebarPendingDispatchCount }}</span>
@@ -638,7 +662,7 @@
               @endif
 
               @if($can('admin_cashier_overview'))
-              <a href="{{ url($activeSlug . '/cashier-overview') }}" class="nav-item {{ $seg=='cashier-overview'?'active':'' }}">
+              <a href="{{ url($activeSlug . '/cashier-overview') }}" class="nav-item {{ $activeSeg2 === 'cashier-overview' ? 'active' : '' }}">
                 Cashier Overview
               </a>
               @endif
@@ -648,7 +672,7 @@
                 $subVaultMenuAlertCount = (int)(($sidebarVaultAttentionCount ?? 0) > 0 ? $sidebarVaultAttentionCount : ($vaultUnreadNotifCount ?? 0));
               @endphp
               <div>
-                <div class="nav-item" id="sub-vault-mgmt-toggle" onclick="toggleSubVaultMgmtMenu()"
+                <div class="nav-item {{ $isSubVaultMgmtActive ? 'is-sub-active' : '' }}" id="sub-vault-mgmt-toggle" onclick="toggleSubVaultMgmtMenu()"
                   style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
                   <span>Vault Management</span>
                   <div style="display:flex; align-items:center; gap:6px;">
@@ -660,28 +684,28 @@
                   </div>
                 </div>
                 <div id="sub-vault-mgmt-submenu" style="display:{{ $isSubVaultMgmtActive ? 'block' : 'none' }}; padding-left:1rem; border-left:2px solid var(--primary);">
-                  <a href="{{ url($activeSlug . '/vault-management') }}" class="nav-item {{ $seg == 'vault-management' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/vault-management') }}" class="nav-item {{ in_array($activeSeg2, ['vault-management', 'company-vault'], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     All-in-One Overview
                   </a>
-                  <a href="{{ url($activeSlug . '/vault-hub/home') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && in_array($activeSeg3, ['home', 'dashboard', ''], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/vault-hub/home') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && in_array($activeSeg3, ['home', 'dashboard', 'documents', ''], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Dashboard
                   </a>
-                  <a href="{{ url($activeSlug . '/vault-hub/certificates') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'certificates' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/vault-hub/certificates') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && $activeSeg3 === 'certificates' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Certificates &amp; Licenses
                   </a>
-                  <a href="{{ url($activeSlug . '/vault-hub/insurance') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'insurance' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/vault-hub/insurance') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && $activeSeg3 === 'insurance' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Insurance
                   </a>
-                  <a href="{{ url($activeSlug . '/vault-hub/other-documents') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'other-documents' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/vault-hub/other-documents') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && $activeSeg3 === 'other-documents' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Other Documents
                   </a>
-                  <a href="{{ url($activeSlug . '/vault-hub/notifications') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'notifications' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/vault-hub/notifications') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && in_array($activeSeg3, ['notifications', 'reminders'], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     <span>Notifications</span>
                     @if(($vaultUnreadNotifCount ?? 0) > 0)
                       <span class="sidebar-badge badge-danger" title="{{ $vaultUnreadNotifCount }} unread vault notification(s)">{{ $vaultUnreadNotifCount }}</span>
                     @endif
                   </a>
-                  <a href="{{ url($activeSlug . '/vault-hub/activity-log') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'activity-log' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/vault-hub/activity-log') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && $activeSeg3 === 'activity-log' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Activity Log
                   </a>
                 </div>
@@ -690,7 +714,7 @@
 
               @if($can('admin_attendance'))
               <div>
-                <div class="nav-item" id="sub-att-toggle" onclick="toggleSubAttMenu()"
+                <div class="nav-item {{ $isSubAttActive ? 'is-sub-active' : '' }}" id="sub-att-toggle" onclick="toggleSubAttMenu()"
                   style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
                   <span>Attendance &amp; HR</span>
                   <div style="display:flex; align-items:center; gap:6px;">
@@ -702,22 +726,22 @@
                   </div>
                 </div>
                 <div id="sub-att-submenu" style="display:{{ $isSubAttActive ? 'block' : 'none' }}; padding-left:1rem; border-left:2px solid var(--primary);">
-                  <a href="{{ url($activeSlug . '/attendance/dashboard') }}" class="nav-item {{ $activeSeg2=='attendance' && ($activeSeg3=='dashboard' || $activeSeg3=='home' || $activeSeg3=='') ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/attendance/dashboard') }}" class="nav-item {{ $activeSeg2 === 'attendance' && in_array($activeSeg3, ['dashboard', 'home', ''], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Dashboard
                   </a>
-                  <a href="{{ url($activeSlug . '/attendance/daily') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='daily' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/attendance/daily') }}" class="nav-item {{ $activeSeg2 === 'attendance' && in_array($activeSeg3, ['daily', 'action'], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     <span>Daily Entry</span>
                     @if(($sidebarPendingAttendanceCount ?? 0) > 0)
                       <span class="sidebar-badge badge-warning" title="{{ $sidebarPendingAttendanceCount }} pending submission(s)">{{ $sidebarPendingAttendanceCount }}</span>
                     @endif
                   </a>
-                  <a href="{{ url($activeSlug . '/attendance/departments') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='departments' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/attendance/departments') }}" class="nav-item {{ $activeSeg2 === 'attendance' && $activeSeg3 === 'departments' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Departments
                   </a>
-                  <a href="{{ url($activeSlug . '/attendance/reports') }}" class="nav-item {{ $activeSeg2=='attendance' && in_array($activeSeg3, ['reports', 'history']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/attendance/reports') }}" class="nav-item {{ $activeSeg2 === 'attendance' && in_array($activeSeg3, ['reports', 'report', 'history'], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Reports
                   </a>
-                  <a href="{{ url($activeSlug . '/attendance/workers') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='workers' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                  <a href="{{ url($activeSlug . '/attendance/workers') }}" class="nav-item {{ $activeSeg2 === 'attendance' && in_array($activeSeg3, ['workers', 'worker', 'team'], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
                     Workers List
                   </a>
                 </div>
@@ -725,7 +749,7 @@
               @endif
 
               @if($can('admin_notifications'))
-              <a href="{{ url($activeSlug . '/notifications') }}" class="nav-item {{ $seg=='notifications'?'active':'' }}">
+              <a href="{{ url($activeSlug . '/notifications') }}" class="nav-item {{ $activeSeg2 === 'notifications' ? 'active' : '' }}">
                 <span>Notifications</span>
                 @if(($sidebarUnreadNotifCount ?? 0) > 0)
                   <span class="sidebar-badge badge-danger" title="{{ $sidebarUnreadNotifCount }} unread notification(s)">{{ $sidebarUnreadNotifCount }}</span>
@@ -734,7 +758,7 @@
               @endif
 
               @if($can('admin_logs'))
-              <a href="{{ url($activeSlug . '/logs') }}" class="nav-item {{ $seg=='logs'?'active':'' }}">
+              <a href="{{ url($activeSlug . '/logs') }}" class="nav-item {{ in_array($activeSeg2, ['logs', 'cashier-logs'], true) ? 'active' : '' }}">
                 Activity Logs
               </a>
               @endif
@@ -761,19 +785,19 @@
 
               <div class="sidebar-panel-menu" style="display:{{ $openStockManagerPanel ? 'block' : 'none' }};">
               @if($can('stock_manager_home'))
-              <a href="{{ url($activeSlug . '/home') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && ($subSeg3=='home' || $subSeg3=='')) || ($seg=='home') ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/home') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && in_array($subSeg3, ['home', 'dashboard', ''], true)) || $activeSeg2 === 'home' ? 'active' : '' }}">
                 Stock Manager Home
               </a>
               @endif
 
               @if($can('stock_manager_action'))
-              <a href="{{ url($activeSlug . '/stock-manager/action') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='action') || $seg=='action' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/stock-manager/action') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && in_array($subSeg3, ['action', 'outward'], true)) || in_array($activeSeg2, ['action', 'outward'], true) ? 'active' : '' }}">
                 Stock Action
               </a>
               @endif
 
               @if($can('stock_manager_stock'))
-              <a href="{{ url($activeSlug . '/stock-manager/stock') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='stock') || ($seg=='stock' && !$can('admin_stock')) ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/stock-manager/stock') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && in_array($subSeg3, ['stock', 'product', 'live'], true)) || (in_array($activeSeg2, ['stock', 'product'], true) && !$can('admin_stock')) ? 'active' : '' }}">
                 <span>Live Stock View</span>
                 @if(($sidebarLowStockCount ?? 0) > 0)
                   <span class="sidebar-badge badge-warning" title="{{ $sidebarLowStockCount }} low stock alert(s)">{{ $sidebarLowStockCount }}</span>
@@ -782,7 +806,7 @@
               @endif
 
               @if($can('stock_manager_po'))
-              <a href="{{ url($activeSlug . '/stock-manager/po') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='po') || ($seg=='po' && !$can('admin_po')) ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/stock-manager/po') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && $subSeg3 === 'po') || ($activeSeg2 === 'po' && !$can('admin_po')) ? 'active' : '' }}">
                 <span>Purchase Orders</span>
                 @if(($sidebarPendingPoCount ?? 0) > 0)
                   <span class="sidebar-badge badge-danger" title="{{ $sidebarPendingPoCount }} pending purchase order(s)">{{ $sidebarPendingPoCount }}</span>
@@ -791,25 +815,25 @@
               @endif
 
               @if($can('stock_manager_history'))
-              <a href="{{ url($activeSlug . '/stock-manager/history') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='history') || ($seg=='history' && !in_array($subSeg2, ['dispatch', 'cashier', 'sales', 'attendance'])) ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/stock-manager/history') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && in_array($subSeg3, ['history', 'note'], true)) || ($activeSeg2 === 'history' && !in_array($subSeg3, ['dispatch', 'cashier', 'sales', 'attendance', 'all-sheets'], true)) ? 'active' : '' }}">
                 Stock Manager History
               </a>
               @endif
 
               @if($can('stock_manager_products'))
-              <a href="{{ url($activeSlug . '/stock-manager/products') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='products') || ($seg=='products' && !$can('admin_products')) ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/stock-manager/products') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && $subSeg3 === 'products') || ($activeSeg2 === 'products' && !$can('admin_products')) ? 'active' : '' }}">
                 Products Master
               </a>
               @endif
 
               @if($can('stock_manager_grades'))
-              <a href="{{ url($activeSlug . '/stock-manager/grades') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='grades') || ($seg=='grades' && !$can('admin_grades')) ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/stock-manager/grades') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && $subSeg3 === 'grades') || ($activeSeg2 === 'grades' && !$can('admin_grades')) ? 'active' : '' }}">
                 Grades Master
               </a>
               @endif
 
               @if($can('stock_manager_locations'))
-              <a href="{{ url($activeSlug . '/stock-manager/locations') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='locations') || ($seg=='locations' && !$can('admin_locations')) ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/stock-manager/locations') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager'], true) && $subSeg3 === 'locations') || ($activeSeg2 === 'locations' && !$can('admin_locations')) ? 'active' : '' }}">
                 Storage Location
               </a>
               @endif
@@ -836,13 +860,13 @@
 
               <div class="sidebar-panel-menu" style="display:{{ $openSalesPanel ? 'block' : 'none' }};">
               @if($can('sales_home'))
-              <a href="{{ url($activeSlug . '/sales/home') }}" class="nav-item {{ $subSeg2=='sales' && ($subSeg3=='home' || $subSeg3=='') ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/sales/home') }}" class="nav-item {{ $subSeg2 === 'sales' && in_array($subSeg3, ['home', 'dashboard', ''], true) ? 'active' : '' }}">
                 Sales Dashboard
               </a>
               @endif
 
               @if($can('sales_action'))
-              <a href="{{ url($activeSlug . '/sales/action') }}" class="nav-item {{ $subSeg2=='sales' && $subSeg3=='action' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/sales/action') }}" class="nav-item {{ $subSeg2 === 'sales' && in_array($subSeg3, ['action', 'order', 'company', 'transport'], true) ? 'active' : '' }}">
                 <span>Sales Action / Orders</span>
                 @if(($sidebarPendingSalesCount ?? 0) > 0)
                   <span class="sidebar-badge badge-warning" title="{{ $sidebarPendingSalesCount }} open sales order(s)">{{ $sidebarPendingSalesCount }}</span>
@@ -851,7 +875,7 @@
               @endif
 
               @if($can('sales_history'))
-              <a href="{{ url($activeSlug . '/sales/history') }}" class="nav-item {{ $subSeg2=='sales' && $subSeg3=='history' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/sales/history') }}" class="nav-item {{ $subSeg2 === 'sales' && $subSeg3 === 'history' ? 'active' : '' }}">
                 Sales History
               </a>
               @endif
@@ -878,13 +902,13 @@
 
               <div class="sidebar-panel-menu" style="display:{{ $openDispatchPanel ? 'block' : 'none' }};">
               @if($can('dispatch_home'))
-              <a href="{{ url($activeSlug . '/dispatch/home') }}" class="nav-item {{ $subSeg2=='dispatch' && ($subSeg3=='home' || $subSeg3=='') ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/dispatch/home') }}" class="nav-item {{ $subSeg2 === 'dispatch' && in_array($subSeg3, ['home', 'dashboard', ''], true) ? 'active' : '' }}">
                 Dispatch Dashboard
               </a>
               @endif
 
               @if($can('dispatch_action'))
-              <a href="{{ url($activeSlug . '/dispatch/action') }}" class="nav-item {{ $subSeg2=='dispatch' && $subSeg3=='action' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/dispatch/action') }}" class="nav-item {{ ($subSeg2 === 'dispatch' && in_array($subSeg3, ['action', 'order', 'order-details'], true)) || $activeSeg2 === 'order-details' ? 'active' : '' }}">
                 <span>Dispatch Action / Entry</span>
                 @if(($sidebarPendingDispatchCount ?? 0) > 0)
                   <span class="sidebar-badge badge-warning" title="{{ $sidebarPendingDispatchCount }} pending dispatch order(s)">{{ $sidebarPendingDispatchCount }}</span>
@@ -893,13 +917,13 @@
               @endif
 
               @if($can('dispatch_history'))
-              <a href="{{ url($activeSlug . '/dispatch/history') }}" class="nav-item {{ $subSeg2=='dispatch' && $subSeg3=='history' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/dispatch/history') }}" class="nav-item {{ $subSeg2 === 'dispatch' && $subSeg3 === 'history' ? 'active' : '' }}">
                 Dispatch History
               </a>
               @endif
 
               @if($can('dispatch_report'))
-              <a href="{{ url($activeSlug . '/dispatch/report') }}" class="nav-item {{ $subSeg2=='dispatch' && $subSeg3=='report' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/dispatch/report') }}" class="nav-item {{ $subSeg2 === 'dispatch' && $subSeg3 === 'report' ? 'active' : '' }}">
                 Order Report
               </a>
               @endif
@@ -923,13 +947,13 @@
 
               <div class="sidebar-panel-menu" style="display:{{ $openCashierPanel ? 'block' : 'none' }};">
               @if($can('cashier_action'))
-              <a href="{{ url($activeSlug . '/cashier/action') }}" class="nav-item {{ $subSeg2=='cashier' && $subSeg3=='action' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/cashier/action') }}" class="nav-item {{ $subSeg2 === 'cashier' && in_array($subSeg3, ['action', 'home', ''], true) ? 'active' : '' }}">
                 Cashier Action / Entry
               </a>
               @endif
 
               @if($can('cashier_ledger'))
-              <a href="{{ url($activeSlug . '/cashier/ledger') }}" class="nav-item {{ $subSeg2=='cashier' && $subSeg3=='ledger' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/cashier/ledger') }}" class="nav-item {{ $subSeg2 === 'cashier' && $subSeg3 === 'ledger' ? 'active' : '' }}">
                 Cashier Ledger
               </a>
               @endif
@@ -956,13 +980,13 @@
 
               <div class="sidebar-panel-menu" style="display:{{ $openAttendancePanel ? 'block' : 'none' }};">
               @if($can('attendance_dashboard'))
-              <a href="{{ url($activeSlug . '/attendance/dashboard') }}" class="nav-item {{ $activeSeg2=='attendance' && ($activeSeg3=='dashboard' || $activeSeg3=='home' || $activeSeg3=='') ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/attendance/dashboard') }}" class="nav-item {{ $activeSeg2 === 'attendance' && in_array($activeSeg3, ['dashboard', 'home', ''], true) ? 'active' : '' }}">
                 Attendance Dashboard
               </a>
               @endif
 
               @if($can('attendance_daily'))
-              <a href="{{ url($activeSlug . '/attendance/daily') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='daily' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/attendance/daily') }}" class="nav-item {{ $activeSeg2 === 'attendance' && in_array($activeSeg3, ['daily', 'action'], true) ? 'active' : '' }}">
                 <span>Daily Attendance Entry</span>
                 @if(($sidebarPendingAttendanceCount ?? 0) > 0)
                   <span class="sidebar-badge badge-warning" title="{{ $sidebarPendingAttendanceCount }} pending submission(s)">{{ $sidebarPendingAttendanceCount }}</span>
@@ -971,19 +995,19 @@
               @endif
 
               @if($can('attendance_departments'))
-              <a href="{{ url($activeSlug . '/attendance/departments') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='departments' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/attendance/departments') }}" class="nav-item {{ $activeSeg2 === 'attendance' && $activeSeg3 === 'departments' ? 'active' : '' }}">
                 Departments Master
               </a>
               @endif
 
               @if($can('attendance_workers'))
-              <a href="{{ url($activeSlug . '/attendance/workers') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='workers' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/attendance/workers') }}" class="nav-item {{ $activeSeg2 === 'attendance' && in_array($activeSeg3, ['workers', 'worker', 'team'], true) ? 'active' : '' }}">
                 Workers Master
               </a>
               @endif
 
               @if($can('attendance_reports'))
-              <a href="{{ url($activeSlug . '/attendance/reports') }}" class="nav-item {{ $activeSeg2=='attendance' && in_array($activeSeg3, ['reports', 'history']) ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/attendance/reports') }}" class="nav-item {{ $activeSeg2 === 'attendance' && in_array($activeSeg3, ['reports', 'report', 'history'], true) ? 'active' : '' }}">
                 Reports &amp; Payroll
               </a>
               @endif
@@ -1010,25 +1034,25 @@
 
               <div class="sidebar-panel-menu" style="display:{{ $openVaultPanel ? 'block' : 'none' }};">
               @if($can('vault_hub_home'))
-              <a href="{{ url($activeSlug . '/vault-hub/home') }}" class="nav-item {{ $activeSeg2=='vault-hub' && ($activeSeg3=='home' || $activeSeg3=='dashboard' || $activeSeg3=='') ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/vault-hub/home') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && in_array($activeSeg3, ['home', 'dashboard', 'documents', ''], true) ? 'active' : '' }}">
                 Dashboard
               </a>
               @endif
 
               @if($can('vault_hub_certificates') || $can('vault_hub_documents'))
-              <a href="{{ url($activeSlug . '/vault-hub/certificates') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='certificates' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/vault-hub/certificates') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && $activeSeg3 === 'certificates' ? 'active' : '' }}">
                 Certificates &amp; Licenses
               </a>
               @endif
 
               @if($can('vault_hub_insurance') || $can('vault_hub_documents'))
-              <a href="{{ url($activeSlug . '/vault-hub/insurance') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='insurance' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/vault-hub/insurance') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && $activeSeg3 === 'insurance' ? 'active' : '' }}">
                 Insurance
               </a>
               @endif
 
               @if($can('vault_hub_other_documents') || $can('vault_hub_documents'))
-              <a href="{{ url($activeSlug . '/vault-hub/other-documents') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='other-documents' ? 'active' : '' }}">
+              <a href="{{ url($activeSlug . '/vault-hub/other-documents') }}" class="nav-item {{ $activeSeg2 === 'vault-hub' && $activeSeg3 === 'other-documents' ? 'active' : '' }}">
                 Other Documents
               </a>
               @endif
