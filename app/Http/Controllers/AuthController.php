@@ -232,7 +232,8 @@ class AuthController extends Controller
                 'admin_po' => $slug . '.po',
                 'admin_dispatch_activity' => $slug . '.dispatch.activity',
                 'admin_cashier_overview' => $slug . '.cashier_overview',
-                'admin_categories' => $slug . '.categories',
+                'admin_company_vault' => $isSubAdmin ? '/' . $slug . '/vault-management' : '/' . $slug . '/home',
+                'admin_attendance' => $isSubAdmin ? '/' . $slug . '/attendance/dashboard' : '/attendance/dashboard',
                 'admin_notifications' => $slug . '.notifications',
                 'admin_logs' => $slug . '.logs',
                 'stock_manager_home' => '/' . $slug . '/home',
@@ -251,22 +252,24 @@ class AuthController extends Controller
                 'dispatch_history' => $isSubAdmin ? '/' . $slug . '/dispatch/history' : '/dispatch/history',
                 'dispatch_report' => $isSubAdmin ? '/' . $slug . '/dispatch/report' : '/dispatch/report',
                 'cashier_action' => $isSubAdmin ? '/' . $slug . '/cashier/action' : '/' . $slug . '/action',
-                'cashier_history' => $isSubAdmin ? '/' . $slug . '/cashier/history' : '/' . $slug . '/history',
                 'cashier_ledger' => $isSubAdmin ? '/' . $slug . '/cashier/ledger' : '/' . $slug . '/ledger',
-                'cashier_categories' => $isSubAdmin ? '/' . $slug . '/categories' : '/' . $slug . '/categories',
                 'attendance_dashboard' => $isSubAdmin ? '/' . $slug . '/attendance/dashboard' : '/attendance/dashboard',
                 'attendance_daily' => $isSubAdmin ? '/' . $slug . '/attendance/daily' : '/attendance/daily',
                 'attendance_departments' => $isSubAdmin ? '/' . $slug . '/attendance/departments' : '/attendance/departments',
                 'attendance_workers' => $isSubAdmin ? '/' . $slug . '/attendance/workers' : '/attendance/workers',
                 'attendance_reports' => $isSubAdmin ? '/' . $slug . '/attendance/reports' : '/attendance/reports',
-                'admin_company_vault' => $isSubAdmin ? '/' . $slug . '/vault-management' : '/' . $slug . '/home',
                 'vault_hub_home' => $isSubAdmin ? '/' . $slug . '/vault-hub/home' : '/' . $slug . '/home',
                 'vault_hub_certificates' => $isSubAdmin ? '/' . $slug . '/vault-hub/certificates' : '/' . $slug . '/certificates',
                 'vault_hub_insurance' => $isSubAdmin ? '/' . $slug . '/vault-hub/insurance' : '/' . $slug . '/insurance',
                 'vault_hub_other_documents' => $isSubAdmin ? '/' . $slug . '/vault-hub/other-documents' : '/' . $slug . '/other-documents',
-                'vault_hub_notifications' => $isSubAdmin ? '/' . $slug . '/vault-hub/notifications' : '/' . $slug . '/home',
-                'vault_hub_activity_log' => $isSubAdmin ? '/' . $slug . '/vault-hub/activity-log' : '/' . $slug . '/home',
             ];
+            if ($role === 'STOCK_MANAGER') {
+                $routeMap['admin_categories'] = $slug . '.categories';
+            } elseif ($role === 'SUB_ADMIN') {
+                $routeMap['cashier_history'] = '/' . $slug . '/cashier/history';
+                $routeMap['vault_hub_notifications'] = '/' . $slug . '/vault-hub/notifications';
+                $routeMap['vault_hub_activity_log'] = '/' . $slug . '/vault-hub/activity-log';
+            }
 
             foreach ($routeMap as $key => $target) {
                 if ($hasPerm($key)) {

@@ -174,6 +174,12 @@ const app = {
       return;
     }
 
+    // Prevent duplicate background polls/timers if init() runs on both DOMContentLoaded and window.onload
+    if (this._initialized) {
+      return;
+    }
+    this._initialized = true;
+
     this.fetchLocations();
     this.fetchNotifications();
     setInterval(() => this.fetchNotifications(), 10000);
@@ -181,7 +187,18 @@ const app = {
   },
 
   fetchLocations() {
-    fetch('/api/locations')
+    const path = (window.location.pathname || '').toLowerCase();
+    const needsLocations = /(^|\/)(stock|stock-manager|locations|dispatch|sales|raw|semi|finished)(\/|$)/.test(path)
+      && !path.includes('/cashier/')
+      && !path.includes('/vault')
+      && !path.includes('/attendance/');
+    if (!needsLocations) {
+      return;
+    }
+    const baseUrl = this.getBaseUrl();
+    const slug = this.getCurrentSlug();
+    const locUrl = slug ? `${baseUrl}/${slug}/api/locations` : '/api/locations';
+    fetch(locUrl)
       .then(r => {
         if (!r.ok || !(r.headers.get('content-type') || '').includes('application/json')) {
           return null;

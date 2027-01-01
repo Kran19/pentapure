@@ -195,9 +195,28 @@
             <button type="submit" class="cv-btn cv-btn-secondary cv-btn-sm" style="height:36px;">Search</button>
           </form>
         @endif
+        @php
+          $vaultBridgeUser = session('auth_user') ?? [];
+          $vaultBridgeRole = strtoupper((string) ($vaultBridgeUser['role'] ?? ''));
+          $vaultBridgePerms = $vaultBridgeUser['permissions'] ?? [];
+          if (is_string($vaultBridgePerms)) {
+              $vaultBridgePerms = json_decode($vaultBridgePerms, true) ?: [];
+          }
+          $vaultBridgeNorm = is_array($vaultBridgePerms) ? array_map(fn($p) => strtolower(trim((string) $p)), $vaultBridgePerms) : [];
+          $canSeeVaultMgmtBtn = $vaultBridgeRole === 'ADMIN'
+              || in_array('can_manage', $vaultBridgeNorm, true)
+              || ($vaultBridgeRole !== 'MULTI_USER' ? (
+                  in_array('view_admin_company_vault', $vaultBridgeNorm, true) || in_array('edit_admin_company_vault', $vaultBridgeNorm, true)
+                  || in_array('view_vault_hub_home', $vaultBridgeNorm, true) || in_array('edit_vault_hub_home', $vaultBridgeNorm, true)
+              ) : (
+                  in_array('view_admin_company_vault', $vaultBridgeNorm, true) || in_array('edit_admin_company_vault', $vaultBridgeNorm, true)
+              ));
+        @endphp
+        @if($canSeeVaultMgmtBtn)
         <a href="{{ url('/' . (request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1)) . '/vault-management') }}" class="cv-btn cv-btn-secondary cv-btn-sm" style="height:36px;">
           All-in-One Overview
         </a>
+        @endif
         @if(empty($isReadOnly) && in_array($activeVaultPage ?? '', ['dashboard', 'certificates', 'insurance', 'other-documents'], true))
           <button type="button" class="cv-btn cv-btn-primary cv-btn-sm" style="height:36px;" onclick="cvOpenUploadModal(window.vaultActiveCategoryId)">
             + Upload Document

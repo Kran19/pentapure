@@ -80,14 +80,23 @@ class AttendanceController extends Controller
                 return true;
             }
 
-            // Explicit edit permission for this module
-            if (in_array('edit_' . $moduleKey, $normalized, true) || in_array('edit_module_' . $moduleKey, $normalized, true)) {
-                return true;
+            $keysToCheck = [$moduleKey];
+            if (str_starts_with($moduleKey, 'attendance_')) {
+                $keysToCheck[] = 'admin_attendance';
+            }
+
+            // Explicit edit permission for this module (or admin_attendance wildcard)
+            foreach ($keysToCheck as $k) {
+                if (in_array('edit_' . $k, $normalized, true) || in_array('edit_module_' . $k, $normalized, true)) {
+                    return true;
+                }
             }
 
             // Explicit view permission without edit means strictly view-only!
-            if (in_array('view_' . $moduleKey, $normalized, true) || in_array('view_module_' . $moduleKey, $normalized, true)) {
-                return false;
+            foreach ($keysToCheck as $k) {
+                if (in_array('view_' . $k, $normalized, true) || in_array('view_module_' . $k, $normalized, true)) {
+                    return false;
+                }
             }
 
             // If user has ANY granular view_ or edit_ permissions configured,

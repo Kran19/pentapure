@@ -295,7 +295,7 @@
           $headerNotifUrl = null;
           if ($role === 'ADMIN' || $can('admin_notifications')) {
               $headerNotifUrl = url($activeSlug . '/notifications');
-          } elseif (in_array($role, ['SUB_ADMIN', 'MULTI_USER'], true) && ($can('vault_hub_notifications') || $can('admin_company_vault'))) {
+          } elseif (in_array($role, ['SUB_ADMIN', 'MULTI_USER'], true) && $can('admin_company_vault')) {
               $headerNotifUrl = url($activeSlug . '/vault-hub/notifications');
           }
         @endphp
@@ -446,13 +446,13 @@
               $hasAdminPanel = $can('admin_dashboard') || $can('admin_users') || $can('admin_products') || 
                                $can('admin_stock') || $can('admin_po') || $can('admin_logs') || 
                                $can('admin_grades') || $can('admin_locations') || $can('admin_dispatch_activity') || 
-                               $can('admin_cashier_overview') || $can('admin_categories') || $can('admin_notifications');
+                               $can('admin_cashier_overview') || $can('admin_company_vault') || $can('admin_attendance') ||
+                               $can('admin_notifications');
 
               $hasVaultHubPanel = $can('vault_hub_home') || $can('vault_hub_certificates') || $can('vault_hub_insurance') ||
-                                  $can('vault_hub_other_documents') || $can('vault_hub_notifications') || $can('vault_hub_activity_log') ||
-                                  $can('vault_hub_documents') || $can('admin_company_vault');
+                                  $can('vault_hub_other_documents') || $can('vault_hub_documents');
 
-              $hasCashierPanel = $can('cashier_action') || $can('cashier_history') || $can('cashier_ledger') || $can('cashier_categories');
+              $hasCashierPanel = $can('cashier_action') || $can('cashier_ledger');
 
               $hasSalesPanel = $can('sales_home') || $can('sales_action') || $can('sales_history');
 
@@ -489,6 +489,9 @@
                   || ($can('stock_manager_locations') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='locations') || ($seg=='locations' && !$can('admin_locations'))))
               );
 
+              $isSubVaultMgmtActive = $can('admin_company_vault') && ($seg=='vault-management' || $activeSeg2=='vault-hub');
+              $isSubAttActive = $can('admin_attendance') && ($activeSeg2=='attendance' || $subSeg2=='attendance');
+
               $isAdminPanelActive = $hasAdminPanel && (
                   ($can('admin_dashboard') && $seg=='dashboard')
                   || ($can('admin_users') && $seg=='users')
@@ -497,16 +500,14 @@
                   || ($can('admin_logs') && in_array($seg, ['logs', 'cashier-logs'], true))
                   || ($can('admin_dispatch_activity') && $seg=='dispatch-activity')
                   || ($can('admin_cashier_overview') && $seg=='cashier-overview')
-                  || ($can('admin_categories') && $seg=='categories')
+                  || $isSubVaultMgmtActive
+                  || $isSubAttActive
                   || ($can('admin_notifications') && $seg=='notifications')
               );
 
-              $isVaultPanelActive = $hasVaultHubPanel && ($seg=='vault-management' || $activeSeg2=='vault-hub');
+              $isVaultPanelActive = $hasVaultHubPanel && $activeSeg2=='vault-hub' && !in_array($activeSeg3, ['notifications', 'activity-log'], true);
 
-              $isCashierPanelActive = $hasCashierPanel && (
-                  $subSeg2=='cashier'
-                  || ($seg=='categories' && $can('cashier_categories'))
-              );
+              $isCashierPanelActive = $hasCashierPanel && $subSeg2=='cashier';
 
               $isSalesPanelActive = $hasSalesPanel && ($subSeg2=='sales' || $activeSeg2=='sales');
 
@@ -535,6 +536,8 @@
               $adminPanelAlertCount = ($can('admin_stock') ? (int)($sidebarLowStockCount ?? 0) : 0)
                   + ($can('admin_po') ? (int)($sidebarPendingPoCount ?? 0) : 0)
                   + ($can('admin_dispatch_activity') ? (int)($sidebarPendingDispatchCount ?? 0) : 0)
+                  + ($can('admin_company_vault') ? (int)(($sidebarVaultAttentionCount ?? 0) > 0 ? $sidebarVaultAttentionCount : ($vaultUnreadNotifCount ?? 0)) : 0)
+                  + ($can('admin_attendance') ? (int)($sidebarPendingAttendanceCount ?? 0) : 0)
                   + ($can('admin_notifications') ? (int)($sidebarUnreadNotifCount ?? 0) : 0);
               $vaultPanelAlertCount = (int)(($sidebarVaultAttentionCount ?? 0) > 0 ? $sidebarVaultAttentionCount : ($vaultUnreadNotifCount ?? 0));
               $salesPanelAlertCount = $can('sales_action') ? (int)($sidebarPendingSalesCount ?? 0) : 0;
@@ -562,7 +565,7 @@
               <div class="sidebar-panel-menu" style="display:{{ $openAdminPanel ? 'block' : 'none' }};">
               @if($can('admin_dashboard'))
               <a href="{{ url($activeSlug . '/dashboard') }}" class="nav-item {{ $seg=='dashboard' ? 'active' : '' }}">
-                Admin Dashboard
+                Dashboard
               </a>
               @endif
 
@@ -640,10 +643,85 @@
               </a>
               @endif
 
-              @if($can('admin_categories'))
-              <a href="{{ url($activeSlug . '/categories') }}" class="nav-item {{ $seg=='categories'?'active':'' }}">
-                Expense Categories
-              </a>
+              @if($can('admin_company_vault'))
+              @php
+                $subVaultMenuAlertCount = (int)(($sidebarVaultAttentionCount ?? 0) > 0 ? $sidebarVaultAttentionCount : ($vaultUnreadNotifCount ?? 0));
+              @endphp
+              <div>
+                <div class="nav-item" id="sub-vault-mgmt-toggle" onclick="toggleSubVaultMgmtMenu()"
+                  style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+                  <span>Vault Management</span>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    @if($subVaultMenuAlertCount > 0)
+                      <span class="sidebar-badge badge-danger" title="{{ $subVaultMenuAlertCount }} vault alert(s)">{{ $subVaultMenuAlertCount }}</span>
+                    @endif
+                    <svg id="sub-vault-mgmt-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                      style="transition:transform 0.3s; {{ $isSubVaultMgmtActive ? 'transform:rotate(180deg);' : '' }}"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </div>
+                </div>
+                <div id="sub-vault-mgmt-submenu" style="display:{{ $isSubVaultMgmtActive ? 'block' : 'none' }}; padding-left:1rem; border-left:2px solid var(--primary);">
+                  <a href="{{ url($activeSlug . '/vault-management') }}" class="nav-item {{ $seg == 'vault-management' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    All-in-One Overview
+                  </a>
+                  <a href="{{ url($activeSlug . '/vault-hub/home') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && in_array($activeSeg3, ['home', 'dashboard', ''], true) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Dashboard
+                  </a>
+                  <a href="{{ url($activeSlug . '/vault-hub/certificates') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'certificates' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Certificates &amp; Licenses
+                  </a>
+                  <a href="{{ url($activeSlug . '/vault-hub/insurance') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'insurance' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Insurance
+                  </a>
+                  <a href="{{ url($activeSlug . '/vault-hub/other-documents') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'other-documents' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Other Documents
+                  </a>
+                  <a href="{{ url($activeSlug . '/vault-hub/notifications') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'notifications' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    <span>Notifications</span>
+                    @if(($vaultUnreadNotifCount ?? 0) > 0)
+                      <span class="sidebar-badge badge-danger" title="{{ $vaultUnreadNotifCount }} unread vault notification(s)">{{ $vaultUnreadNotifCount }}</span>
+                    @endif
+                  </a>
+                  <a href="{{ url($activeSlug . '/vault-hub/activity-log') }}" class="nav-item {{ $activeSeg2 == 'vault-hub' && $activeSeg3 == 'activity-log' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Activity Log
+                  </a>
+                </div>
+              </div>
+              @endif
+
+              @if($can('admin_attendance'))
+              <div>
+                <div class="nav-item" id="sub-att-toggle" onclick="toggleSubAttMenu()"
+                  style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+                  <span>Attendance &amp; HR</span>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    @if(($sidebarPendingAttendanceCount ?? 0) > 0)
+                      <span class="sidebar-badge badge-warning" title="{{ $sidebarPendingAttendanceCount }} pending attendance submission(s)">{{ $sidebarPendingAttendanceCount }}</span>
+                    @endif
+                    <svg id="sub-att-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                      style="transition:transform 0.3s; {{ $isSubAttActive ? 'transform:rotate(180deg);' : '' }}"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </div>
+                </div>
+                <div id="sub-att-submenu" style="display:{{ $isSubAttActive ? 'block' : 'none' }}; padding-left:1rem; border-left:2px solid var(--primary);">
+                  <a href="{{ url($activeSlug . '/attendance/dashboard') }}" class="nav-item {{ $activeSeg2=='attendance' && ($activeSeg3=='dashboard' || $activeSeg3=='home' || $activeSeg3=='') ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Dashboard
+                  </a>
+                  <a href="{{ url($activeSlug . '/attendance/daily') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='daily' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    <span>Daily Entry</span>
+                    @if(($sidebarPendingAttendanceCount ?? 0) > 0)
+                      <span class="sidebar-badge badge-warning" title="{{ $sidebarPendingAttendanceCount }} pending submission(s)">{{ $sidebarPendingAttendanceCount }}</span>
+                    @endif
+                  </a>
+                  <a href="{{ url($activeSlug . '/attendance/departments') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='departments' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Departments
+                  </a>
+                  <a href="{{ url($activeSlug . '/attendance/reports') }}" class="nav-item {{ $activeSeg2=='attendance' && in_array($activeSeg3, ['reports', 'history']) ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Reports
+                  </a>
+                  <a href="{{ url($activeSlug . '/attendance/workers') }}" class="nav-item {{ $activeSeg2=='attendance' && $activeSeg3=='workers' ? 'active' : '' }}" style="font-size:0.9rem; padding:0.6rem 1rem;">
+                    Workers List
+                  </a>
+                </div>
+              </div>
               @endif
 
               @if($can('admin_notifications'))
@@ -850,21 +928,9 @@
               </a>
               @endif
 
-              @if($can('cashier_history'))
-              <a href="{{ url($activeSlug . '/cashier/history') }}" class="nav-item {{ $subSeg2=='cashier' && $subSeg3=='history' ? 'active' : '' }}">
-                Cashier History
-              </a>
-              @endif
-
               @if($can('cashier_ledger'))
               <a href="{{ url($activeSlug . '/cashier/ledger') }}" class="nav-item {{ $subSeg2=='cashier' && $subSeg3=='ledger' ? 'active' : '' }}">
                 Cashier Ledger
-              </a>
-              @endif
-
-              @if($can('cashier_categories'))
-              <a href="{{ url($activeSlug . '/categories') }}" class="nav-item {{ $seg=='categories' || ($subSeg2=='cashier' && $subSeg3=='categories') ? 'active' : '' }}">
-                Cashier Categories
               </a>
               @endif
               </div>
@@ -943,17 +1009,6 @@
               </button>
 
               <div class="sidebar-panel-menu" style="display:{{ $openVaultPanel ? 'block' : 'none' }};">
-              @if($can('admin_company_vault'))
-              <a href="{{ url($activeSlug . '/vault-management') }}" class="nav-item {{ $seg=='vault-management' ? 'active' : '' }}">
-                <span>Vault Management</span>
-                @if(($sidebarVaultAttentionCount ?? 0) > 0)
-                  <span class="sidebar-badge badge-danger" title="{{ $sidebarVaultAttentionCount }} expired or expiring vault document(s)">{{ $sidebarVaultAttentionCount }}</span>
-                @elseif(($vaultUnreadNotifCount ?? 0) > 0)
-                  <span class="sidebar-badge badge-danger" title="{{ $vaultUnreadNotifCount }} unread vault notification(s)">{{ $vaultUnreadNotifCount }}</span>
-                @endif
-              </a>
-              @endif
-
               @if($can('vault_hub_home'))
               <a href="{{ url($activeSlug . '/vault-hub/home') }}" class="nav-item {{ $activeSeg2=='vault-hub' && ($activeSeg3=='home' || $activeSeg3=='dashboard' || $activeSeg3=='') ? 'active' : '' }}">
                 Dashboard
@@ -975,21 +1030,6 @@
               @if($can('vault_hub_other_documents') || $can('vault_hub_documents'))
               <a href="{{ url($activeSlug . '/vault-hub/other-documents') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='other-documents' ? 'active' : '' }}">
                 Other Documents
-              </a>
-              @endif
-
-              @if($can('vault_hub_notifications') || $can('vault_hub_reminders'))
-              <a href="{{ url($activeSlug . '/vault-hub/notifications') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='notifications' ? 'active' : '' }}">
-                <span>Notifications</span>
-                @if(($vaultUnreadNotifCount ?? 0) > 0)
-                  <span class="sidebar-badge badge-danger" title="{{ $vaultUnreadNotifCount }} unread vault notification(s)">{{ $vaultUnreadNotifCount }}</span>
-                @endif
-              </a>
-              @endif
-
-              @if($can('vault_hub_activity_log'))
-              <a href="{{ url($activeSlug . '/vault-hub/activity-log') }}" class="nav-item {{ $activeSeg2=='vault-hub' && $activeSeg3=='activity-log' ? 'active' : '' }}">
-                Activity Log
               </a>
               @endif
               </div>
@@ -1343,6 +1383,22 @@
     function toggleSubStockMgmtMenu() {
       const menu = document.getElementById('sub-stock-mgmt-submenu');
       const arrow = document.getElementById('sub-stock-mgmt-arrow');
+      if (!menu || !arrow) return;
+      const isOpen = menu.style.display !== 'none';
+      menu.style.display = isOpen ? 'none' : 'block';
+      arrow.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+    }
+    function toggleSubVaultMgmtMenu() {
+      const menu = document.getElementById('sub-vault-mgmt-submenu');
+      const arrow = document.getElementById('sub-vault-mgmt-arrow');
+      if (!menu || !arrow) return;
+      const isOpen = menu.style.display !== 'none';
+      menu.style.display = isOpen ? 'none' : 'block';
+      arrow.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+    }
+    function toggleSubAttMenu() {
+      const menu = document.getElementById('sub-att-submenu');
+      const arrow = document.getElementById('sub-att-arrow');
       if (!menu || !arrow) return;
       const isOpen = menu.style.display !== 'none';
       menu.style.display = isOpen ? 'none' : 'block';

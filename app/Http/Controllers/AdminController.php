@@ -242,8 +242,6 @@ class AdminController extends Controller
                 'view_vault_hub_certificates', 'edit_vault_hub_certificates',
                 'view_vault_hub_insurance', 'edit_vault_hub_insurance',
                 'view_vault_hub_other_documents', 'edit_vault_hub_other_documents',
-                'view_vault_hub_notifications', 'edit_vault_hub_notifications',
-                'view_vault_hub_activity_log', 'edit_vault_hub_activity_log',
             ];
         }
         

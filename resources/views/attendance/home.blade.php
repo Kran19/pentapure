@@ -68,6 +68,7 @@
       in_array($userRole, ['ADMIN', 'SUPER_ADMIN']) ||
       in_array('can_manage', $normPerms, true) ||
       in_array('edit_attendance_dashboard', $normPerms, true) ||
+      in_array('edit_admin_attendance', $normPerms, true) ||
       (!$hasGranular && in_array('attendance_dashboard', $normPerms, true)) ||
       ($userRole === 'ATTENDANCE' && !$hasGranular)
   );
@@ -108,9 +109,10 @@
 
   <!-- Quick Actions (Only show pages the user has access to) -->
   @php
-    $canViewDaily = in_array($userRole, ['ADMIN', 'SUPER_ADMIN']) || in_array('can_manage', $normPerms, true) || in_array('view_attendance_daily', $normPerms, true) || in_array('edit_attendance_daily', $normPerms, true) || (!$hasGranular && in_array('attendance_daily', $normPerms, true)) || ($userRole === 'ATTENDANCE' && !$hasGranular);
-    $canViewReports = in_array($userRole, ['ADMIN', 'SUPER_ADMIN']) || in_array('can_manage', $normPerms, true) || in_array('view_attendance_reports', $normPerms, true) || in_array('edit_attendance_reports', $normPerms, true) || (!$hasGranular && in_array('attendance_reports', $normPerms, true)) || ($userRole === 'ATTENDANCE' && !$hasGranular);
-    $canViewWorkers = in_array($userRole, ['ADMIN', 'SUPER_ADMIN']) || in_array('can_manage', $normPerms, true) || in_array('view_attendance_workers', $normPerms, true) || in_array('edit_attendance_workers', $normPerms, true) || (!$hasGranular && in_array('attendance_workers', $normPerms, true)) || ($userRole === 'ATTENDANCE' && !$hasGranular);
+    $hasAdminAttendancePerm = in_array('view_admin_attendance', $normPerms, true) || in_array('edit_admin_attendance', $normPerms, true);
+    $canViewDaily = in_array($userRole, ['ADMIN', 'SUPER_ADMIN']) || in_array('can_manage', $normPerms, true) || $hasAdminAttendancePerm || in_array('view_attendance_daily', $normPerms, true) || in_array('edit_attendance_daily', $normPerms, true) || (!$hasGranular && in_array('attendance_daily', $normPerms, true)) || ($userRole === 'ATTENDANCE' && !$hasGranular);
+    $canViewReports = in_array($userRole, ['ADMIN', 'SUPER_ADMIN']) || in_array('can_manage', $normPerms, true) || $hasAdminAttendancePerm || in_array('view_attendance_reports', $normPerms, true) || in_array('edit_attendance_reports', $normPerms, true) || (!$hasGranular && in_array('attendance_reports', $normPerms, true)) || ($userRole === 'ATTENDANCE' && !$hasGranular);
+    $canViewWorkers = in_array($userRole, ['ADMIN', 'SUPER_ADMIN']) || in_array('can_manage', $normPerms, true) || $hasAdminAttendancePerm || in_array('view_attendance_workers', $normPerms, true) || in_array('edit_attendance_workers', $normPerms, true) || (!$hasGranular && in_array('attendance_workers', $normPerms, true)) || ($userRole === 'ATTENDANCE' && !$hasGranular);
   @endphp
   @if($canViewDaily || $canViewReports || $canViewWorkers)
   <div class="card" style="margin-top:1.5rem; padding:1.5rem;">

@@ -118,6 +118,16 @@ class AuthMiddleware
                 abort(403, 'Unauthorized. Vault Monitoring is available in Admin Vault Management only.');
             }
 
+            if (
+                $userRoleUpper === 'MULTI_USER'
+                && in_array($moduleKey, ['admin_categories', 'cashier_categories', 'cashier_history'], true)
+            ) {
+                if ($request->expectsJson() || $request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => 'Unauthorized. This legacy page is disabled for Multi User accounts.'], 403);
+                }
+                abort(403, 'Unauthorized. This legacy page is disabled for Multi User accounts.');
+            }
+
             $userPermissions = $user['permissions'] ?? [];
             if (is_string($userPermissions)) {
                 $userPermissions = json_decode($userPermissions, true) ?: [];
@@ -193,11 +203,12 @@ class AuthMiddleware
                 'dispatch_update_lr' => ['dispatch_history', 'dispatch_action', 'dispatch_report', 'admin_dispatch_activity'],
                 'dispatch_revert' => ['dispatch_history', 'dispatch_action', 'admin_dispatch_activity'],
                 'dispatch_update' => ['dispatch_history', 'dispatch_action', 'admin_dispatch_activity'],
-                'attendance_dashboard' => ['attendance_dashboard', 'attendance_home', 'attendance'],
-                'attendance_daily' => ['attendance_daily', 'daily', 'attendance_entry'],
-                'attendance_departments' => ['attendance_departments', 'attendance_department', 'departments'],
-                'attendance_workers' => ['attendance_workers', 'attendance_worker', 'workers', 'team'],
-                'attendance_reports' => ['attendance_reports', 'attendance_history', 'reports', 'history'],
+                'attendance_dashboard' => ['attendance_dashboard', 'attendance_home', 'attendance', 'admin_attendance'],
+                'attendance_daily' => ['attendance_daily', 'daily', 'attendance_entry', 'admin_attendance'],
+                'attendance_departments' => ['attendance_departments', 'attendance_department', 'departments', 'admin_attendance'],
+                'attendance_workers' => ['attendance_workers', 'attendance_worker', 'workers', 'team', 'admin_attendance'],
+                'attendance_reports' => ['attendance_reports', 'attendance_history', 'reports', 'history', 'admin_attendance'],
+                'admin_attendance' => ['admin_attendance'],
                 'vault_hub_home' => ['vault_hub_home', 'vault_hub_documents', 'admin_company_vault'],
                 'vault_hub_certificates' => ['vault_hub_certificates', 'vault_hub_documents', 'admin_company_vault'],
                 'vault_hub_insurance' => ['vault_hub_insurance', 'vault_hub_documents', 'admin_company_vault'],
@@ -212,7 +223,8 @@ class AuthMiddleware
                     'vault_hub_home', 'vault_hub_certificates', 'vault_hub_insurance', 'vault_hub_other_documents',
                     'vault_hub_documents', 'vault_hub_action', 'admin_company_vault',
                 ],
-                'admin_company_vault' => ['admin_company_vault', 'vault_hub_home', 'vault_hub_certificates'],
+                'admin_company_vault' => ['admin_company_vault'],
+                'admin_company_vault_strict' => ['admin_company_vault'],
             ];
             $keysToCheck = $moduleEquivalents[$moduleKey] ?? [$moduleKey];
 
@@ -551,7 +563,7 @@ class AuthMiddleware
             $smSub = in_array($section, ['stock-manager', 'stock_manager']) ? $action : $section;
             $smArg = in_array($section, ['stock-manager', 'stock_manager']) ? $subaction : $action;
             if (in_array($smSub, ['home', 'dashboard', ''])) return 'stock_manager_home';
-            if ($smSub === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) return 'cashier_history';
+            if ($smSub === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) return 'cashier_tx_manage';
             if (in_array($smSub, ['action', 'outward'])) return 'stock_manager_action';
             if ($smSub === 'stock' && $smArg === 'note') return 'stock_manager_history';
             if (in_array($smSub, ['stock', 'live', 'adjust', 'limit', 'rate', 'delete', 'bulk-add', 'product'])) return 'stock_manager_stock';
@@ -569,7 +581,9 @@ class AuthMiddleware
 
         // 5b. Vault Hub / Company Vault panel routes
         if (in_array($section, ['vault-hub', 'vault_hub', 'company-vault', 'vault-management']) || $prefix === 'vault_hub') {
-            if ($section === 'vault-management') return 'vault_hub_document_read';
+            if ($section === 'vault-management') {
+                return str_starts_with($prefix, 'multi_user') ? 'admin_company_vault_strict' : 'vault_hub_document_read';
+            }
             $vhSub = in_array($section, ['vault-hub', 'vault_hub']) ? $action : $section;
             if (in_array($vhSub, ['home', 'dashboard', '', 'company-vault', 'documents'])) return 'vault_hub_home';
             if (in_array($vhSub, ['certificates'])) return 'vault_hub_certificates';
@@ -690,7 +704,8 @@ class AuthMiddleware
             'admin_po'                => '/' . $slug . '/po',
             'admin_dispatch_activity' => '/' . $slug . '/dispatch-activity',
             'admin_cashier_overview'  => '/' . $slug . '/cashier-overview',
-            'admin_categories'        => '/' . $slug . '/categories',
+            'admin_company_vault'     => $isSubAdmin ? '/' . $slug . '/vault-management' : $vaultPrefix . '/home',
+            'admin_attendance'        => '/' . $slug . '/attendance/dashboard',
             'admin_notifications'     => '/' . $slug . '/notifications',
             'admin_logs'              => '/' . $slug . '/logs',
             'stock_manager_home'      => '/' . $slug . '/home',
@@ -709,22 +724,24 @@ class AuthMiddleware
             'dispatch_history'        => '/' . $slug . '/dispatch/history',
             'dispatch_report'         => '/' . $slug . '/dispatch/report',
             'cashier_action'          => $isSubAdmin ? '/' . $slug . '/cashier/action' : '/' . $slug . '/action',
-            'cashier_history'         => $isSubAdmin ? '/' . $slug . '/cashier/history' : '/' . $slug . '/history',
             'cashier_ledger'          => $isSubAdmin ? '/' . $slug . '/cashier/ledger' : '/' . $slug . '/ledger',
-            'cashier_categories'      => $isSubAdmin ? '/' . $slug . '/categories' : '/' . $slug . '/categories',
             'attendance_dashboard'    => '/' . $slug . '/attendance/dashboard',
             'attendance_daily'        => '/' . $slug . '/attendance/daily',
             'attendance_departments'  => '/' . $slug . '/attendance/departments',
             'attendance_workers'      => '/' . $slug . '/attendance/workers',
             'attendance_reports'      => '/' . $slug . '/attendance/reports',
-            'admin_company_vault'       => $isSubAdmin ? '/' . $slug . '/vault-management' : $vaultPrefix . '/home',
             'vault_hub_home'            => $vaultPrefix . '/home',
             'vault_hub_certificates'    => $vaultPrefix . '/certificates',
             'vault_hub_insurance'       => $vaultPrefix . '/insurance',
             'vault_hub_other_documents' => $vaultPrefix . '/other-documents',
-            'vault_hub_notifications'   => $user['role'] === 'VAULT_HUB' ? $vaultPrefix . '/home' : $vaultPrefix . '/notifications',
-            'vault_hub_activity_log'    => $user['role'] === 'VAULT_HUB' ? $vaultPrefix . '/home' : $vaultPrefix . '/activity-log',
         ];
+        if (($user['role'] ?? '') === 'STOCK_MANAGER') {
+            $routeMap['admin_categories'] = '/' . $slug . '/categories';
+        } elseif (($user['role'] ?? '') === 'SUB_ADMIN') {
+            $routeMap['cashier_history'] = '/' . $slug . '/cashier/history';
+            $routeMap['vault_hub_notifications'] = $vaultPrefix . '/notifications';
+            $routeMap['vault_hub_activity_log'] = $vaultPrefix . '/activity-log';
+        }
 
         foreach ($routeMap as $k => $targetUrl) {
             if (

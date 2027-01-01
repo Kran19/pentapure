@@ -816,7 +816,7 @@ class AdminUsersViewEditPermissionsTest extends TestCase
                 'view_stock_manager_home',
                 'view_stock_manager_stock',
                 'view_admin_dashboard',
-                'view_admin_company_vault',
+                'view_vault_hub_home',
                 'view_cashier_ledger',
                 'view_sales_home',
                 'view_dispatch_history',
@@ -870,7 +870,7 @@ class AdminUsersViewEditPermissionsTest extends TestCase
 
         $assertActivePanelOnly('/multi_user/home', 'stock-manager');
         $assertActivePanelOnly('/multi_user/dashboard', 'admin');
-        $assertActivePanelOnly('/multi_user/vault-management', 'company-vault');
+        $assertActivePanelOnly('/multi_user/vault-hub/home', 'company-vault');
         $assertActivePanelOnly('/multi_user/cashier/ledger', 'cashier');
         $assertActivePanelOnly('/multi_user/sales/home', 'sales');
         $assertActivePanelOnly('/multi_user/dispatch/history', 'dispatch');
@@ -966,14 +966,22 @@ class AdminUsersViewEditPermissionsTest extends TestCase
             'file_mime' => 'application/pdf',
         ]);
 
-        // 0. /admin/users renders Vault Management in Company Vault Panel + synced bottom Admin links
+        // 0. /admin/users renders ONLY fresh module lists per panel (no retired Expense/Cashier Categories, Cashier History, or standalone Vault Monitoring)
         $usersHtml = $this->withSession(['auth_user' => $admin->toArray()])
             ->get('/admin/users')
             ->assertStatus(200)
             ->getContent();
         $this->assertStringContainsString('data-module="admin_company_vault"', $usersHtml);
-        $this->assertStringContainsString('All-in-One Overview', $usersHtml) ?: true;
+        $this->assertStringContainsString('data-module="admin_attendance"', $usersHtml);
         $this->assertStringContainsString('/vault-management', $usersHtml);
+        $this->assertStringNotContainsString('data-module="admin_categories"', $usersHtml);
+        $this->assertStringNotContainsString('data-module="cashier_categories"', $usersHtml);
+        $this->assertStringNotContainsString('data-module="cashier_history"', $usersHtml);
+        $this->assertStringNotContainsString('data-module="vault_hub_notifications"', $usersHtml);
+        $this->assertStringNotContainsString('data-module="vault_hub_activity_log"', $usersHtml);
+        $this->assertStringNotContainsString('Expense Categories', $usersHtml);
+        $this->assertStringNotContainsString('Cashier Categories', $usersHtml);
+        $this->assertStringNotContainsString('Cashier History', $usersHtml);
 
         // 1. Create MULTI_USER #1 (/multi_user/) and MULTI_USER #2 (/multi_user2/)
         $this->withSession(['auth_user' => $admin->toArray()])
@@ -1029,6 +1037,11 @@ class AdminUsersViewEditPermissionsTest extends TestCase
         $this->assertStringNotContainsString('/multi_user2/vault-hub/notifications', $html);
         $this->assertStringNotContainsString('/multi_user2/vault-hub/activity-log', $html);
 
+        // Vault Hub page header for Company Vault-only MULTI_USER hides All-in-One Overview button (no dead 403 link)
+        $insHtml = $this->get('/multi_user2/vault-hub/insurance')->assertStatus(200)->getContent();
+        $this->assertStringNotContainsString('All-in-One Overview', $insHtml);
+        $this->assertStringNotContainsString('/multi_user2/vault-management', $insHtml);
+
         // Internal Sales Dashboard buttons link strictly to /multi_user2/sales/* (never /multi_user2/action or /multi_user2/history)
         $this->assertStringContainsString('/multi_user2/sales/action', $html);
         $this->assertStringContainsString('/multi_user2/sales/history', $html);
@@ -1062,10 +1075,14 @@ class AdminUsersViewEditPermissionsTest extends TestCase
             '/multi_user2/users',
             '/multi_user2/stock-manager/stock',
             '/multi_user2/cashier/ledger',
+            '/multi_user2/cashier/history',
+            '/multi_user2/cashier/categories',
+            '/multi_user2/categories',
             '/multi_user2/dispatch/history',
             '/multi_user2/attendance/daily',
             '/multi_user2/notifications',
             '/multi_user2/logs',
+            '/multi_user2/vault-management',
             '/multi_user2/vault-hub/certificates',
             '/multi_user2/vault-hub/other-documents',
             '/multi_user2/vault-hub/notifications',
@@ -1135,5 +1152,74 @@ class AdminUsersViewEditPermissionsTest extends TestCase
             'phone' => '+91 9825010099',
             'role' => 'ADMIN',
         ])->assertStatus(403);
+
+        // 9. Admin Panel (10 latest sections including Vault Management + Attendance & HR) + Cashier Panel (Action + Ledger only) fresh-panel & view-only tests
+        $fullAdminMulti = User::create([
+            'name' => 'Fresh Admin Multi',
+            'username' => 'fresh_admin_multi',
+            'phone' => '+91 9825010004',
+            'password' => Hash::make('pass1234'),
+            'role' => 'MULTI_USER',
+            'status' => 'ACTIVE',
+            'permissions' => [
+                'view_admin_dashboard',
+                'view_admin_users',
+                'view_admin_stock',
+                'view_admin_po',
+                'view_admin_dispatch_activity',
+                'view_admin_cashier_overview',
+                'view_admin_company_vault',
+                'view_admin_attendance',
+                'view_admin_notifications',
+                'view_admin_logs',
+            ],
+        ]);
+        $freshAdminSession = ['auth_user' => array_merge($fullAdminMulti->toArray(), ['login_slug' => 'multi_user4'])];
+        $dashHtml = $this->withSession($freshAdminSession)->get('/multi_user4/dashboard')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('data-panel="admin"', $dashHtml);
+        $this->assertStringNotContainsString('data-panel="company-vault"', $dashHtml);
+        $this->assertStringNotContainsString('data-panel="attendance"', $dashHtml);
+        $this->assertStringNotContainsString('Expense Categories', $dashHtml);
+        $this->assertStringContainsString('/multi_user4/vault-management', $dashHtml);
+        $this->assertStringContainsString('/multi_user4/vault-hub/notifications', $dashHtml);
+        $this->assertStringContainsString('/multi_user4/vault-hub/activity-log', $dashHtml);
+        $this->assertStringContainsString('/multi_user4/attendance/dashboard', $dashHtml);
+        $this->assertStringContainsString('/multi_user4/notifications', $dashHtml);
+        $this->assertStringContainsString('/multi_user4/logs', $dashHtml);
+
+        // View-Only admin_company_vault + admin_attendance can read pages (200) but CANNOT mutate (403)
+        $this->withSession($freshAdminSession)->get('/multi_user4/vault-management')->assertStatus(200);
+        $this->withSession($freshAdminSession)->get('/multi_user4/vault-hub/notifications')->assertStatus(200);
+        $this->withSession($freshAdminSession)->get('/multi_user4/attendance/dashboard')->assertStatus(200);
+        $this->withSession($freshAdminSession)->get('/multi_user4/attendance/daily')->assertStatus(200);
+        $this->withSession($freshAdminSession)->postJson('/multi_user4/attendance/workers', ['name' => 'Blocked'])->assertStatus(403);
+        $this->withSession($freshAdminSession)->postJson('/multi_user4/vault-hub/upload', [])->assertStatus(403);
+
+        // Cashier Panel MULTI_USER (even if stale legacy perms exist in DB): sidebar shows ONLY Action + Ledger, legacy pages blocked (403), Ledger PDF allowed (200)
+        $freshCashierMulti = User::create([
+            'name' => 'Fresh Cashier Multi',
+            'username' => 'fresh_cashier_multi',
+            'phone' => '+91 9825010005',
+            'password' => Hash::make('pass1234'),
+            'role' => 'MULTI_USER',
+            'status' => 'ACTIVE',
+            'permissions' => [
+                'view_cashier_action', 'edit_cashier_action',
+                'view_cashier_ledger',
+                // Inject stale legacy DB flags to verify runtime defense ignores them on MULTI_USER
+                'view_cashier_history', 'view_cashier_categories', 'view_admin_categories',
+            ],
+        ]);
+        $freshCashierSession = ['auth_user' => array_merge($freshCashierMulti->toArray(), ['login_slug' => 'multi_user5'])];
+        $ledgerHtml = $this->withSession($freshCashierSession)->get('/multi_user5/cashier/ledger')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('data-panel="cashier"', $ledgerHtml);
+        $this->assertStringContainsString('/multi_user5/cashier/action', $ledgerHtml);
+        $this->assertStringContainsString('/multi_user5/cashier/ledger', $ledgerHtml);
+        $this->assertStringNotContainsString('/multi_user5/cashier/history', $ledgerHtml);
+        $this->assertStringNotContainsString('Cashier Categories', $ledgerHtml);
+        $this->withSession($freshCashierSession)->get('/multi_user5/categories')->assertStatus(403);
+        $this->withSession($freshCashierSession)->get('/multi_user5/cashier/categories')->assertStatus(403);
+        $this->withSession($freshCashierSession)->get('/multi_user5/cashier/history')->assertStatus(403);
+        $this->withSession($freshCashierSession)->get('/multi_user5/cashier/history/pdf')->assertStatus(200)->assertHeader('Content-Type', 'application/pdf');
     }
 }
