@@ -124,27 +124,6 @@
           @endif
         </div>
         @endif
-
-        @if($canVaultPage('vault_hub_notifications') || $canVaultPage('vault_hub_activity_log'))
-        <div class="cv-nav-group">
-          <div class="cv-nav-group-label">Monitoring</div>
-          @if($canVaultPage('vault_hub_notifications'))
-          <a href="{{ url($base . '/notifications') }}" class="cv-nav-link {{ $active === 'notifications' ? 'active' : '' }}" title="Notifications">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
-            <span class="cv-nav-label">Notifications</span>
-            @if($unreadCount > 0)
-              <span class="cv-nav-badge" id="cv-sidebar-notif-badge">{{ $unreadCount }}</span>
-            @endif
-          </a>
-          @endif
-          @if($canVaultPage('vault_hub_activity_log'))
-          <a href="{{ url($base . '/activity-log') }}" class="cv-nav-link {{ $active === 'activity-log' ? 'active' : '' }}" title="Activity Log">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-            <span class="cv-nav-label">Activity Log</span>
-          </a>
-          @endif
-        </div>
-        @endif
       </nav>
 
       <div class="cv-sidebar-footer">
@@ -202,13 +181,6 @@
                 &larr; ERP
               </a>
             @endif
-
-            <a href="{{ url($base . '/notifications') }}" class="cv-icon-btn" title="Notifications" aria-label="Notifications">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
-              @if($unreadCount > 0)
-                <span class="cv-bell-badge" id="cv-header-notif-badge">{{ $unreadCount }}</span>
-              @endif
-            </a>
 
             @if(empty($isReadOnly))
               <button type="button" class="cv-btn cv-btn-primary" onclick="cvOpenUploadModal(window.vaultActiveCategoryId)">

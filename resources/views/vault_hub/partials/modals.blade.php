@@ -7,6 +7,7 @@
 @endphp
 
 {{-- 1. UPLOAD COMPANY DOCUMENT MODAL (PDF Pages 1 & 10) --}}
+@if(empty($isReadOnly))
 <div id="cv-upload-modal" class="cv-modal-backdrop" onclick="if(event.target.id==='cv-upload-modal') cvCloseModal('cv-upload-modal')">
   <div class="cv-modal" role="dialog" aria-modal="true" aria-labelledby="cv-upload-title">
     <div class="cv-modal-head">
@@ -512,6 +513,7 @@
     </form>
   </div>
 </div>
+@endif
 
 {{-- 5. DOCUMENT PREVIEW MODAL --}}
 <div id="cv-preview-modal" class="cv-modal-backdrop" onclick="if(event.target.id==='cv-preview-modal') cvCloseModal('cv-preview-modal')">
@@ -894,6 +896,7 @@ function cvStatusBadgeClass(statusLabel) {
   return 'cv-badge cv-badge-active';
 }
 
+@if(empty($isReadOnly))
 document.addEventListener('DOMContentLoaded', function() {
   cvBindMultiDropzone('up-dropzone', 'up');
   cvBindMultiDropzone('ver-dropzone', 'ver');
@@ -1264,6 +1267,7 @@ async function cvSubmitEdit(e) {
     btn.textContent = prevText;
   }
 }
+@endif
 
 let cvPreviewRequestSeq = 0;
 let cvPreviewState = { files: [], baseMeta: '', docTitle: '', verNum: 1 };
@@ -1397,6 +1401,7 @@ function cvToggleDocRow(docId, btnEl) {
   if (btnEl) btnEl.classList.toggle('open', nowOpen);
 }
 
+@if(empty($isReadOnly))
 function cvOpenStopModal(docId, docTitle, isInsurance, categoryName) {
   if (window.isReadOnly) {
     cvToast('You have read-only access.', 'error');
@@ -1475,4 +1480,5 @@ async function cvResumeDocument(docId, docTitle, isInsurance, btnEl) {
     if (btnEl) btnEl.disabled = false;
   }
 }
+@endif
 </script>

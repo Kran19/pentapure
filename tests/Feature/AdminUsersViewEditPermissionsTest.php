@@ -902,4 +902,238 @@ class AdminUsersViewEditPermissionsTest extends TestCase
         $this->assertStringContainsString('html.dark-mode .admin-sidebar .sidebar-panel-header', $css);
         $this->assertStringContainsString('.admin-sidebar .sidebar-panel-menu', $css);
     }
+
+    public function test_multi_user2_exact_department_page_parity_and_anti_url_hijacking_security(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $admin = $this->createAdmin();
+
+        $company = Company::create(['name' => 'PARITY TEST FOODS']);
+        $product = Product::create([
+            'name' => 'TURMERIC GRADE A',
+            'type' => 'RAW',
+            'unit' => 'KG',
+            'is_active' => true,
+        ]);
+        $loc = Location::firstOrCreate(['name' => 'Main Godown']);
+        $stockRow = Stock::create([
+            'product_id' => $product->id,
+            'user_id' => $admin->id,
+            'location_id' => $loc->id,
+            'stage' => 'RAW',
+            'grade' => 'NONE',
+            'quantity' => 500,
+            'transaction_type' => 'IN',
+        ]);
+        $tx = Transaction::create([
+            'user_id' => $admin->id,
+            'type' => 'OUT',
+            'amount' => 1200,
+            'site' => 'Main Factory',
+            'note' => 'Confidential Expense',
+        ]);
+        $bill = \App\Models\TransactionBill::create([
+            'transaction_id' => $tx->id,
+            'file_path' => 'bills/secret.pdf',
+            'file_type' => 'pdf',
+            'original_name' => 'secret.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => 512,
+            'sort_order' => 0,
+        ]);
+        $otherNotifId = (string) \Illuminate\Support\Str::uuid();
+        \Illuminate\Support\Facades\DB::table('notifications')->insert([
+            'id' => $otherNotifId,
+            'type' => 'App\\Notifications\\GeneralNotification',
+            'notifiable_type' => 'App\\Models\\User',
+            'notifiable_id' => $admin->id,
+            'data' => json_encode(['title' => 'Admin Only Alert', 'message' => 'Private']),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $certCat = \App\Models\VaultCategory::where('slug', \App\Models\VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $insCat = \App\Models\VaultCategory::where('slug', \App\Models\VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $certDoc = \App\Models\VaultDocument::create([
+            'vault_category_id' => $certCat->id,
+            'title' => 'SECRET GST CERT',
+            'issue_date' => now('Asia/Kolkata')->subYear()->toDateString(),
+            'is_lifetime' => true,
+            'status' => \App\Models\VaultDocument::STATUS_ACTIVE,
+            'current_version' => 1,
+            'file_path' => 'company_vault/certs/secret_gst.pdf',
+            'file_original_name' => 'secret_gst.pdf',
+            'file_mime' => 'application/pdf',
+        ]);
+
+        // 0. /admin/users renders Vault Management in Company Vault Panel + synced bottom Admin links
+        $usersHtml = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/users')
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringContainsString('data-module="admin_company_vault"', $usersHtml);
+        $this->assertStringContainsString('All-in-One Overview', $usersHtml) ?: true;
+        $this->assertStringContainsString('/vault-management', $usersHtml);
+
+        // 1. Create MULTI_USER #1 (/multi_user/) and MULTI_USER #2 (/multi_user2/)
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'name' => 'Multi User First',
+                'username' => 'multi_first_user',
+                'phone' => '+91 9825010001',
+                'role' => 'MULTI_USER',
+                'password' => 'pass1234',
+                'permissions' => ['view_stock_manager_home'],
+            ])
+            ->assertStatus(200);
+
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'name' => 'Multi User Two',
+                'username' => 'multi_second_user',
+                'phone' => '+91 9825010002',
+                'role' => 'MULTI_USER',
+                'password' => 'pass1234',
+                'permissions' => [
+                    'view_sales_home',
+                    'view_sales_action', 'edit_sales_action',
+                    'view_sales_history',
+                    'view_vault_hub_insurance', 'edit_vault_hub_insurance',
+                ],
+            ])
+            ->assertStatus(200);
+
+        // 2. Real login as MULTI_USER #2 allocates /multi_user2/*
+        $loginRes = $this->post('/login', [
+            'username' => 'multi_second_user',
+            'password' => 'pass1234',
+        ]);
+        $loginRes->assertRedirect('/multi_user2/sales/home');
+
+        // 3. /multi_user2/sales/home shows ONLY selected departments & EXACT selected pages + fixed sub-links
+        $homeRes = $this->get('/multi_user2/sales/home')->assertStatus(200);
+        $html = $homeRes->getContent();
+        $this->assertStringContainsString('data-panel="sales"', $html);
+        $this->assertStringContainsString('data-panel="company-vault"', $html);
+        $this->assertStringNotContainsString('data-panel="admin"', $html);
+        $this->assertStringNotContainsString('data-panel="stock-manager"', $html);
+        $this->assertStringNotContainsString('data-panel="dispatch"', $html);
+        $this->assertStringNotContainsString('data-panel="cashier"', $html);
+        $this->assertStringNotContainsString('data-panel="attendance"', $html);
+
+        // Exact Vault pages: ONLY Insurance shown (Vault Management, Dashboard, Certificates, Other Docs, Notifications, Activity Log hidden!)
+        $this->assertStringContainsString('/multi_user2/vault-hub/insurance', $html);
+        $this->assertStringNotContainsString('/multi_user2/vault-management', $html);
+        $this->assertStringNotContainsString('/multi_user2/vault-hub/certificates', $html);
+        $this->assertStringNotContainsString('/multi_user2/vault-hub/other-documents', $html);
+        $this->assertStringNotContainsString('/multi_user2/vault-hub/notifications', $html);
+        $this->assertStringNotContainsString('/multi_user2/vault-hub/activity-log', $html);
+
+        // Internal Sales Dashboard buttons link strictly to /multi_user2/sales/* (never /multi_user2/action or /multi_user2/history)
+        $this->assertStringContainsString('/multi_user2/sales/action', $html);
+        $this->assertStringContainsString('/multi_user2/sales/history', $html);
+        $this->assertStringNotContainsString('href="http://localhost/multi_user2/action"', $html);
+        $this->assertStringNotContainsString('href="http://localhost/multi_user2/history"', $html);
+        $this->assertStringNotContainsString('id="notif-bell-container"', $html);
+
+        // 4. Anti-URL-Hijacking: multi_user2 CANNOT jump to multi_user, multi_user3, admin, sub_admin, or standalone role slugs
+        foreach ([
+            '/multi_user/sales/home',
+            '/multi_user3/sales/home',
+            '/admin/users',
+            '/admin/sales/home',
+            '/sub_admin/sales/home',
+            '/sales/home',
+            '/sales2/home',
+            '/stock_manager/stock',
+            '/dispatch/history',
+            '/cashier/ledger',
+            '/attendance/daily',
+            '/vault_hub/insurance',
+        ] as $hijackUrl) {
+            $this->get($hijackUrl)->assertStatus(403);
+        }
+
+        // 5. Anti-URL-Bypass within /multi_user2/*: home redirects cleanly to permitted /multi_user2/sales/home, while unselected modules/debug/bills/stock APIs ALL return 403
+        $this->get('/multi_user2/home')->assertRedirect('/multi_user2/sales/home');
+
+        foreach ([
+            '/multi_user2/dashboard',
+            '/multi_user2/users',
+            '/multi_user2/stock-manager/stock',
+            '/multi_user2/cashier/ledger',
+            '/multi_user2/dispatch/history',
+            '/multi_user2/attendance/daily',
+            '/multi_user2/notifications',
+            '/multi_user2/logs',
+            '/multi_user2/vault-hub/certificates',
+            '/multi_user2/vault-hub/other-documents',
+            '/multi_user2/vault-hub/notifications',
+            '/multi_user2/vault-hub/activity-log',
+            '/multi_user2/debug-notifications',
+            '/multi_user2/debug-check-sub',
+            '/multi_user2/cashier/bill/' . $bill->id . '/view',
+            '/bill/' . $bill->id . '/view',
+            '/multi_user2/api/stock/locations?product_id=' . $product->id,
+            '/api/stock/locations?product_id=' . $product->id,
+        ] as $bypassGet) {
+            $this->get($bypassGet)->assertStatus(403);
+        }
+
+        // Previously unprotected nested stock clear fails closed (403) and stock remains intact
+        $this->postJson('/multi_user2/admin/stock/clear')->assertStatus(403);
+        $this->assertDatabaseHas('stocks', ['id' => $stockRow->id, 'quantity' => 500]);
+
+        // 6. Per-category Company Vault IDOR defense: edit_vault_hub_insurance CANNOT read/write/stop Certificate docs
+        $this->getJson("/multi_user2/vault-hub/document/{$certDoc->id}")->assertStatus(403);
+        $this->get("/multi_user2/vault-hub/document/{$certDoc->id}/file")->assertStatus(403);
+        $this->postJson("/multi_user2/vault-hub/document/{$certDoc->id}/stop", ['reason' => 'Hijack'])->assertStatus(403);
+        $this->postJson('/multi_user2/vault-hub/upload', [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'FORGED CERT UPLOAD',
+            'issue_date' => now('Asia/Kolkata')->toDateString(),
+            'is_lifetime' => '1',
+            'document_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('c.pdf', "%PDF-1.4\n%%EOF"),
+        ])->assertStatus(403);
+
+        // Authorized Insurance upload on /multi_user2 succeeds (201)
+        $this->post('/multi_user2/vault-hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'AUTHORIZED FLEET INSURANCE',
+            'issue_date' => now('Asia/Kolkata')->toDateString(),
+            'expiry_date' => now('Asia/Kolkata')->addYear()->toDateString(),
+            'document_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('ins.pdf', "%PDF-1.4\n%%EOF"),
+        ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'])
+            ->assertStatus(201);
+
+        // 7. Notification IDOR defense: multi_user2 cannot mark admin's notification as read
+        $this->postJson("/api/notifications/{$otherNotifId}/read")->assertStatus(403);
+        $this->assertNull(\Illuminate\Support\Facades\DB::table('notifications')->where('id', $otherNotifId)->value('read_at'));
+
+        // 8. Privilege escalation defense: non-ADMIN with edit_admin_users cannot create or edit ADMIN accounts
+        $userMgr = User::create([
+            'name' => 'Multi User Manager',
+            'username' => 'multi_user_mgr',
+            'phone' => '+91 9825010003',
+            'password' => Hash::make('pass1234'),
+            'role' => 'MULTI_USER',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_admin_users', 'edit_admin_users'],
+        ]);
+        $mgrSession = ['auth_user' => array_merge($userMgr->toArray(), ['login_slug' => 'multi_user3'])];
+        $this->withSession($mgrSession)->postJson('/multi_user3/users', [
+            'name' => 'Rogue Admin',
+            'username' => 'rogue_admin',
+            'phone' => '+91 9825010099',
+            'role' => 'ADMIN',
+            'password' => 'pass1234',
+        ])->assertStatus(403);
+        $this->withSession($mgrSession)->postJson('/multi_user3/users', [
+            'user_id' => $admin->id,
+            'name' => 'Tampered Admin',
+            'username' => $admin->username,
+            'phone' => '+91 9825010099',
+            'role' => 'ADMIN',
+        ])->assertStatus(403);
+    }
 }

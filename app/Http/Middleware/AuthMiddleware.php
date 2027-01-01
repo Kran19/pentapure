@@ -17,25 +17,62 @@ class AuthMiddleware
 
         // Live sync permissions and status from database on every request
         $hasConfiguredPerms = isset($user['permissions']) && $user['permissions'] !== null;
+        $hasExplicitSessionSlug = !empty($user['login_slug']);
+        $dbUser = null;
         if (isset($user['id'])) {
             $dbUser = \App\Models\User::find($user['id']);
-            if ($dbUser) {
-                if ($dbUser->status === 'BLOCKED') {
-                    session()->forget('auth_user');
-                    return redirect()->route('global.login')->with('error', 'Your account has been blocked.');
+            if (!$dbUser) {
+                session()->forget('auth_user');
+                if ($request->expectsJson() || $request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => 'Session invalid. Please login again.'], 401);
                 }
-                if ($dbUser->permissions !== null) {
-                    $user['permissions'] = $dbUser->permissions;
-                    $hasConfiguredPerms = true;
-                } else {
-                    $hasConfiguredPerms = false;
-                }
-                $user['role'] = $dbUser->role;
-                session(['auth_user' => $user]);
+                return redirect()->route('global.login')->with('error', 'Your session has expired. Please login again.');
             }
+            if ($dbUser->status === 'BLOCKED') {
+                session()->forget('auth_user');
+                if ($request->expectsJson() || $request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => 'Your account has been blocked.'], 403);
+                }
+                return redirect()->route('global.login')->with('error', 'Your account has been blocked.');
+            }
+            $user['name'] = $dbUser->name;
+            $user['branch'] = $dbUser->branch;
+            if ($dbUser->permissions !== null) {
+                $user['permissions'] = $dbUser->permissions;
+                $hasConfiguredPerms = true;
+            } else {
+                $hasConfiguredPerms = false;
+            }
+            $user['role'] = $dbUser->role;
+            if ($hasExplicitSessionSlug) {
+                $user['login_slug'] = $this->resolveAuthoritativeUserSlug($user, $dbUser);
+            }
+            session(['auth_user' => $user]);
         }
 
         $userRoleUpper = strtoupper($user['role'] ?? '');
+
+        // Strict URL slug ownership check: block cross-user / cross-panel URL hijacking for all non-Admin roles
+        $reqSeg1Raw = (string) ($request->segment(1) === 'public' ? $request->segment(2) : $request->segment(1));
+        $reqSeg1Lower = strtolower(trim($reqSeg1Raw));
+        $isGlobalDispatchDetailsHelper = !$hasExplicitSessionSlug && $request->is('dispatch/order-details/*');
+        if ($userRoleUpper !== 'ADMIN' && !$isGlobalDispatchDetailsHelper && preg_match('/^(admin|sub_admin|subadmin|multi_user|multiuser|stock_manager|stockmanager|cashier|sales|dispatch|attendance|vault_hub|vaulthub|raw|semi|finished)\d*$/i', $reqSeg1Lower)) {
+            $normalizedReqSeg1 = $this->normalizeRoleSlug($reqSeg1Lower);
+            if ($hasExplicitSessionSlug) {
+                $expectedSlug = $this->normalizeRoleSlug((string) $user['login_slug']);
+                $isSlugAllowed = ($normalizedReqSeg1 === $expectedSlug);
+            } else {
+                $reqBaseRole = preg_replace('/\d+$/', '', $normalizedReqSeg1);
+                $isSlugAllowed = ($reqBaseRole === strtolower($userRoleUpper));
+            }
+            if (!$isSlugAllowed) {
+                if ($request->expectsJson() || $request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => 'Unauthorized. You cannot access another user or panel URL.'], 403);
+                }
+                abort(403, 'Unauthorized. You cannot access another user or panel URL.');
+            }
+        }
+
         if (!empty($roles) && !in_array($userRoleUpper, array_map('strtoupper', $roles))) {
             if (in_array($userRoleUpper, ['SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER'])) {
                 // Allowed into middleware check for granular module evaluation below
@@ -56,11 +93,29 @@ class AuthMiddleware
             $isWrite = in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE']) && !$isExport;
             $moduleKey = $this->resolveModuleKey($request);
 
-            // Skip strict checks for routes that are not module-specific (profile, logout, notifications, etc.)
+            // Skip strict checks ONLY for explicit safe self-service routes (profile, logout, user notifications API)
             if ($moduleKey === null) {
                 view()->share('isReadOnly', false);
                 view()->share('authUser', $user);
                 return $next($request);
+            }
+
+            if (in_array($moduleKey, ['__admin_only__', '__unmapped_denied__'], true)) {
+                if ($request->expectsJson() || $request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => 'Unauthorized. Access to this endpoint is restricted.'], 403);
+                }
+                abort(403, 'Unauthorized. Access to this endpoint is restricted.');
+            }
+
+            $reqSeg1 = strtolower((string) ($request->segment(1) === 'public' ? $request->segment(2) : $request->segment(1)));
+            if (
+                in_array($moduleKey, ['vault_hub_notifications', 'vault_hub_activity_log'], true)
+                && ($userRoleUpper === 'VAULT_HUB' || str_starts_with($reqSeg1, 'vault_hub'))
+            ) {
+                if ($request->expectsJson() || $request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => 'Unauthorized. Vault Monitoring is available in Admin Vault Management only.'], 403);
+                }
+                abort(403, 'Unauthorized. Vault Monitoring is available in Admin Vault Management only.');
             }
 
             $userPermissions = $user['permissions'] ?? [];
@@ -94,8 +149,6 @@ class AuthMiddleware
                     'dispatch_action',
                     'admin_dispatch_activity',
                     'admin_dashboard',
-                    'stock_manager_home',
-                    'stock_manager_stock',
                 ],
                 'admin_stock' => ['admin_stock', 'stock_manager_stock'],
                 'stock_manager_stock' => ['stock_manager_stock', 'admin_stock'],
@@ -109,15 +162,33 @@ class AuthMiddleware
                 'stock_manager_po' => ['stock_manager_po', 'admin_po'],
                 'admin_categories' => ['admin_categories', 'cashier_categories'],
                 'cashier_categories' => ['cashier_categories', 'admin_categories'],
-                'stock_manager_home' => ['stock_manager_home', 'admin_dashboard'],
-                'admin_dashboard' => ['admin_dashboard', 'stock_manager_home'],
+                'stock_manager_home' => ['stock_manager_home'],
+                'admin_dashboard' => ['admin_dashboard'],
+                'stock_locations_read' => [
+                    'admin_stock',
+                    'stock_manager_stock',
+                    'stock_manager_action',
+                    'admin_locations',
+                    'stock_manager_locations',
+                    'sales_action',
+                    'dispatch_action',
+                ],
+                'stock_breakdown_read' => [
+                    'admin_stock',
+                    'stock_manager_stock',
+                    'stock_manager_action',
+                    'dispatch_action',
+                    'dispatch_home',
+                ],
+                'cashier_bill_view' => ['cashier_action', 'cashier_history', 'cashier_ledger', 'admin_cashier_overview'],
+                'cashier_pdf_read' => ['cashier_history', 'cashier_ledger', 'admin_cashier_overview'],
                 'sales_history' => ['sales_history'],
                 'sales_order_mutate' => ['sales_action', 'sales_history'],
                 'cashier_bill_manage' => ['cashier_history', 'cashier_action', 'cashier_ledger', 'admin_cashier_overview'],
                 'cashier_tx_manage' => ['cashier_history', 'cashier_ledger', 'cashier_action'],
                 'dispatch_history' => ['dispatch_history', 'dispatch_report'],
                 'dispatch_report' => ['dispatch_report', 'dispatch_history'],
-                'dispatch_lr_read' => ['dispatch_history', 'dispatch_report', 'dispatch_action', 'sales_history', 'sales_action', 'admin_dispatch_activity', 'admin_dashboard', 'stock_manager_home'],
+                'dispatch_lr_read' => ['dispatch_history', 'dispatch_report', 'dispatch_action', 'sales_history', 'sales_action', 'admin_dispatch_activity', 'admin_dashboard'],
                 'dispatch_lr_recover' => ['dispatch_history', 'dispatch_action', 'admin_dispatch_activity'],
                 'dispatch_update_lr' => ['dispatch_history', 'dispatch_action', 'dispatch_report', 'admin_dispatch_activity'],
                 'dispatch_revert' => ['dispatch_history', 'dispatch_action', 'admin_dispatch_activity'],
@@ -206,11 +277,18 @@ class AuthMiddleware
             }
 
             if (!$hasAnyModulePerm && empty($normalizedPerms)) {
-                if ($user['role'] === 'STOCK_MANAGER' && !$hasConfiguredPerms && (str_starts_with($moduleKey, 'stock_manager_') || in_array($moduleKey, ['admin_categories', 'cashier_categories']))) {
+                if ($user['role'] === 'STOCK_MANAGER' && !$hasConfiguredPerms && (str_starts_with($moduleKey, 'stock_manager_') || in_array($moduleKey, ['admin_categories', 'cashier_categories', 'stock_locations_read', 'stock_breakdown_read'], true))) {
                     $hasView = true;
                     $hasEdit = true;
-                } elseif ($user['role'] === 'VAULT_HUB' && str_starts_with($moduleKey, 'vault_hub_')) {
-                    // Legacy / default VAULT_HUB accounts without custom restrictions retain full 6-page access
+                } elseif ($user['role'] === 'VAULT_HUB' && in_array($moduleKey, [
+                    'vault_hub_home',
+                    'vault_hub_certificates',
+                    'vault_hub_insurance',
+                    'vault_hub_other_documents',
+                    'vault_hub_document_read',
+                    'vault_hub_document_write',
+                ], true)) {
+                    // Legacy / default VAULT_HUB accounts without custom restrictions retain full 4-vault access (without Monitoring)
                     $hasView = true;
                     $hasEdit = true;
                 } elseif (in_array($user['role'], ['SUB_ADMIN', 'MULTI_USER'], true) && !$hasConfiguredPerms && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home'])) {
@@ -221,8 +299,12 @@ class AuthMiddleware
 
             // Deny if no View access
             if (!$hasView) {
-                // If hitting the home/dashboard without view permission, redirect to their first permitted page
-                if ($request->isMethod('GET') && in_array($moduleKey, ['admin_dashboard', 'stock_manager_home', 'vault_hub_home'])) {
+                // Only redirect landing /home requests to the user's first permitted module; all specific section URLs strictly return 403
+                $shouldRedirectLandingHome = $request->isMethod('GET') && (
+                    $moduleKey === 'stock_manager_home'
+                    || ($moduleKey === 'vault_hub_home' && $userRoleUpper === 'VAULT_HUB')
+                );
+                if ($shouldRedirectLandingHome) {
                     $firstUrl = $this->getFirstPermittedUrl($user, $normalizedPerms, $request);
                     if ($firstUrl && $firstUrl !== $request->url()) {
                         return redirect($firstUrl);
@@ -271,19 +353,26 @@ class AuthMiddleware
         $seg3 = strtolower($segments[2] ?? '');
         $seg4 = strtolower($segments[3] ?? '');
 
-        // Skip auth/session helpers
-        if (in_array($seg1, ['logout', 'notifications']) || in_array($seg2, ['profile', 'logout'])) {
+        // Skip explicit safe self-service auth/session/user-notification helpers
+        if (in_array($seg1, ['logout'], true) || in_array($seg2, ['profile', 'logout'], true)) {
+            return null;
+        }
+        if ($seg1 === 'notifications' && $seg2 === 'subscribe') {
             return null;
         }
         if ($seg1 === 'api') {
             if ($seg2 === 'notifications') return null;
             if ($seg2 === 'locations') {
-                return $request->isMethod('GET') ? null : 'stock_manager_locations';
+                return $request->isMethod('GET') ? 'stock_locations_read' : 'stock_manager_locations';
             }
             if ($seg2 === 'stock' && $seg3 === 'locations') {
                 if ($seg4 === 'transfer') return 'stock_manager_stock';
-                return $request->isMethod('GET') ? null : 'stock_manager_stock';
+                return $request->isMethod('GET') ? 'stock_breakdown_read' : 'stock_manager_stock';
             }
+            if ($seg2 === 'dispatch' && $seg3 === 'order-details') {
+                return 'dispatch_lr_read';
+            }
+            return '__unmapped_denied__';
         }
 
         // Check if $seg1 is a role or user slug prefix (e.g. admin, sub_admin, multi_user, cashier, vault_hub, etc.)
@@ -306,20 +395,40 @@ class AuthMiddleware
         }
         $extra = strtolower($segments[$isRoleSlug ? 4 : 3] ?? '');
 
-        // Prefixed API helpers (must work for any Stock Manager / Sub-Admin regardless of home permission)
+        if (in_array($section, ['debug-notifications', 'debug-check-sub'], true)) {
+            return '__admin_only__';
+        }
+
+        // Nested /{slug}/admin/* aliases must also enforce explicit module permissions (fail-closed)
+        if ($section === 'admin' && $prefix !== '') {
+            if ($action === 'stock') return 'admin_stock';
+            if ($action === 'logs') return 'admin_logs';
+            if ($action === 'sales') return 'sales_history';
+            if ($action === 'dispatch') return 'dispatch_history';
+            if ($action === 'cashier') {
+                if ($subaction === 'bill') return 'cashier_bill_view';
+                if (in_array($subaction, ['auto-recover-bills', 'restore-bill-archive'], true)) return 'cashier_bill_manage';
+                return 'cashier_ledger';
+            }
+            if ($action === 'attendance') return 'attendance_daily';
+            if ($action === 'notifications') return '__admin_only__';
+            return '__admin_only__';
+        }
+
+        // Prefixed API helpers (must strictly enforce read/write module permissions)
         if ($section === 'api') {
             if ($action === 'notifications') return null;
             if ($action === 'locations') {
-                return $request->isMethod('GET') ? null : 'stock_manager_locations';
+                return $request->isMethod('GET') ? 'stock_locations_read' : 'stock_manager_locations';
             }
             if ($action === 'stock' && $subaction === 'locations') {
                 if ($extra === 'transfer') return 'stock_manager_stock';
-                return $request->isMethod('GET') ? null : 'stock_manager_stock';
+                return $request->isMethod('GET') ? 'stock_breakdown_read' : 'stock_manager_stock';
             }
             if ($action === 'dispatch') {
-                return 'dispatch_action';
+                return $subaction === 'order-details' ? 'dispatch_lr_read' : 'dispatch_action';
             }
-            return null;
+            return '__unmapped_denied__';
         }
 
         // 1. Attendance module
@@ -338,7 +447,7 @@ class AuthMiddleware
             $cashierSub = ($section === 'cashier') ? $action : $section;
             if ($cashierSub === 'bill') {
                 if ($request->isMethod('GET') || $subaction === 'view' || $extra === 'view') {
-                    return null;
+                    return 'cashier_bill_view';
                 }
                 return 'cashier_bill_manage';
             }
@@ -348,7 +457,11 @@ class AuthMiddleware
             if (in_array($cashierSub, ['auto-recover-bills', 'restore-bill-archive'], true)) {
                 return 'cashier_bill_manage';
             }
-            if (in_array($cashierSub, ['action', 'home', 'bill'])) return 'cashier_action';
+            if ($cashierSub === 'history' && ($subaction === 'pdf' || in_array('pdf', $segments, true))) {
+                return 'cashier_pdf_read';
+            }
+            if ($cashierSub === 'clear') return 'cashier_ledger';
+            if (in_array($cashierSub, ['action', 'home'])) return 'cashier_action';
             if (in_array($cashierSub, ['history'])) return 'cashier_history';
             if (in_array($cashierSub, ['ledger'])) return 'cashier_ledger';
             if (in_array($cashierSub, ['categories', 'category'])) return 'admin_categories';
@@ -363,7 +476,7 @@ class AuthMiddleware
         }
         if ($section === 'bill') {
             if ($request->isMethod('GET') || $action === 'view' || $subaction === 'view') {
-                return null;
+                return 'cashier_bill_view';
             }
             return 'cashier_bill_manage';
         }
@@ -476,14 +589,18 @@ class AuthMiddleware
 
         // 6. Admin Panel routes (or under admin / sub_admin / multi_user prefix)
         if (in_array($section, ['home', 'dashboard', ''])) {
-            if (in_array($prefix, ['sub_admin', 'multi_user'], true) && in_array($section, ['home', ''])) {
+            if (in_array($prefix, ['sub_admin', 'multi_user', 'stock_manager'], true) && in_array($section, ['home', ''])) {
                 return 'stock_manager_home';
             }
             return 'admin_dashboard';
         }
+        if ($section === 'order-details') return 'dispatch_lr_read';
+        if ($section === 'pdf') return 'dispatch_history';
         if ($section === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) return 'cashier_tx_manage';
         if (in_array($section, ['action', 'outward'])) return 'stock_manager_action';
         if (in_array($section, ['history'])) {
+            if ($action === 'all-sheets') return 'attendance_reports';
+            if ($action === 'cashier' || $action === 'pdf') return 'cashier_pdf_read';
             if ($action === 'dispatch' || $subaction === 'dispatch') return 'dispatch_history';
             if ($action === 'sales' || $subaction === 'sales') return 'sales_history';
             return 'stock_manager_history';
@@ -498,10 +615,60 @@ class AuthMiddleware
         if (in_array($section, ['locations'])) return 'admin_locations';
         if (in_array($section, ['dispatch-activity'])) return 'admin_dispatch_activity';
         if (in_array($section, ['cashier-overview'])) return 'admin_cashier_overview';
-        if (in_array($section, ['categories'])) return 'admin_categories';
+        if (in_array($section, ['categories', 'category'])) return 'admin_categories';
         if (in_array($section, ['notifications'])) return 'admin_notifications';
 
-        return null;
+        return '__unmapped_denied__';
+    }
+
+    protected function normalizeRoleSlug(string $slug): string
+    {
+        $slug = strtolower(trim($slug));
+        $base = preg_replace('/\d+$/', '', $slug);
+        $num = substr($slug, strlen((string) $base));
+        $base = match ($base) {
+            'subadmin' => 'sub_admin',
+            'multiuser' => 'multi_user',
+            'stockmanager' => 'stock_manager',
+            'vaulthub' => 'vault_hub',
+            default => $base,
+        };
+        return $base . $num;
+    }
+
+    protected function computeCanonicalSlugForUser(\App\Models\User $targetUser): string
+    {
+        $disabledPanels = ['RAW', 'SEMI', 'FINISHED'];
+        $allUsers = \App\Models\User::where('status', 'ACTIVE')
+            ->whereNotIn('role', $disabledPanels)
+            ->orderBy('role')
+            ->orderBy('id')
+            ->get(['id', 'role']);
+        $roleCounts = [];
+        foreach ($allUsers as $u) {
+            $r = strtolower((string) $u->role);
+            if (!isset($roleCounts[$r])) {
+                $roleCounts[$r] = 1;
+                $slug = $r;
+            } else {
+                $roleCounts[$r]++;
+                $slug = $r . $roleCounts[$r];
+            }
+            if ((int) $u->id === (int) $targetUser->id) {
+                return $slug;
+            }
+        }
+        return strtolower((string) $targetUser->role);
+    }
+
+    protected function resolveAuthoritativeUserSlug(array $user, \App\Models\User $dbUser): string
+    {
+        $roleBase = strtolower((string) $dbUser->role);
+        $sessSlug = $this->normalizeRoleSlug((string) ($user['login_slug'] ?? ''));
+        if ($sessSlug !== '' && preg_match('/^' . preg_quote($roleBase, '/') . '\d*$/', $sessSlug)) {
+            return $sessSlug;
+        }
+        return $this->computeCanonicalSlugForUser($dbUser);
     }
 
     /**
@@ -517,30 +684,23 @@ class AuthMiddleware
             'admin_dashboard'         => '/' . $slug . '/dashboard',
             'admin_users'             => '/' . $slug . '/users',
             'admin_stock'             => '/' . $slug . '/stock',
-            'stock_manager_stock'     => $isSubAdmin ? '/' . $slug . '/stock-manager/stock' : '/' . $slug . '/stock',
             'admin_products'          => '/' . $slug . '/products',
-            'stock_manager_products'  => $isSubAdmin ? '/' . $slug . '/stock-manager/products' : '/' . $slug . '/products',
             'admin_grades'            => '/' . $slug . '/grades',
-            'stock_manager_grades'    => $isSubAdmin ? '/' . $slug . '/stock-manager/grades' : '/' . $slug . '/grades',
             'admin_locations'         => '/' . $slug . '/locations',
-            'stock_manager_locations' => $isSubAdmin ? '/' . $slug . '/stock-manager/locations' : '/' . $slug . '/locations',
             'admin_po'                => '/' . $slug . '/po',
-            'stock_manager_po'        => $isSubAdmin ? '/' . $slug . '/stock-manager/po' : '/' . $slug . '/po',
             'admin_dispatch_activity' => '/' . $slug . '/dispatch-activity',
             'admin_cashier_overview'  => '/' . $slug . '/cashier-overview',
             'admin_categories'        => '/' . $slug . '/categories',
-            'admin_logs'              => '/' . $slug . '/logs',
             'admin_notifications'     => '/' . $slug . '/notifications',
-            'vault_hub_home'            => $vaultPrefix . '/home',
-            'vault_hub_certificates'    => $vaultPrefix . '/certificates',
-            'vault_hub_insurance'       => $vaultPrefix . '/insurance',
-            'vault_hub_other_documents' => $vaultPrefix . '/other-documents',
-            'vault_hub_notifications'   => $vaultPrefix . '/notifications',
-            'vault_hub_activity_log'    => $vaultPrefix . '/activity-log',
-            'admin_company_vault'       => $vaultPrefix . '/home',
-            'cashier_action'          => $isSubAdmin ? '/' . $slug . '/cashier/action' : '/cashier2/action',
-            'cashier_history'         => $isSubAdmin ? '/' . $slug . '/cashier/history' : '/cashier2/history',
-            'cashier_ledger'          => $isSubAdmin ? '/' . $slug . '/cashier/ledger' : '/cashier2/ledger',
+            'admin_logs'              => '/' . $slug . '/logs',
+            'stock_manager_home'      => '/' . $slug . '/home',
+            'stock_manager_action'    => $isSubAdmin ? '/' . $slug . '/stock-manager/action' : '/' . $slug . '/action',
+            'stock_manager_stock'     => $isSubAdmin ? '/' . $slug . '/stock-manager/stock' : '/' . $slug . '/stock',
+            'stock_manager_po'        => $isSubAdmin ? '/' . $slug . '/stock-manager/po' : '/' . $slug . '/po',
+            'stock_manager_history'   => $isSubAdmin ? '/' . $slug . '/stock-manager/history' : '/' . $slug . '/history',
+            'stock_manager_products'  => $isSubAdmin ? '/' . $slug . '/stock-manager/products' : '/' . $slug . '/products',
+            'stock_manager_grades'    => $isSubAdmin ? '/' . $slug . '/stock-manager/grades' : '/' . $slug . '/grades',
+            'stock_manager_locations' => $isSubAdmin ? '/' . $slug . '/stock-manager/locations' : '/' . $slug . '/locations',
             'sales_home'              => '/' . $slug . '/sales/home',
             'sales_action'            => '/' . $slug . '/sales/action',
             'sales_history'           => '/' . $slug . '/sales/history',
@@ -548,14 +708,22 @@ class AuthMiddleware
             'dispatch_action'         => '/' . $slug . '/dispatch/action',
             'dispatch_history'        => '/' . $slug . '/dispatch/history',
             'dispatch_report'         => '/' . $slug . '/dispatch/report',
-            'stock_manager_home'      => $isSubAdmin ? '/' . $slug . '/home' : '/' . $slug . '/home',
-            'stock_manager_action'    => $isSubAdmin ? '/' . $slug . '/stock-manager/action' : '/' . $slug . '/action',
-            'stock_manager_history'   => $isSubAdmin ? '/' . $slug . '/stock-manager/history' : '/' . $slug . '/history',
+            'cashier_action'          => $isSubAdmin ? '/' . $slug . '/cashier/action' : '/' . $slug . '/action',
+            'cashier_history'         => $isSubAdmin ? '/' . $slug . '/cashier/history' : '/' . $slug . '/history',
+            'cashier_ledger'          => $isSubAdmin ? '/' . $slug . '/cashier/ledger' : '/' . $slug . '/ledger',
+            'cashier_categories'      => $isSubAdmin ? '/' . $slug . '/categories' : '/' . $slug . '/categories',
             'attendance_dashboard'    => '/' . $slug . '/attendance/dashboard',
             'attendance_daily'        => '/' . $slug . '/attendance/daily',
             'attendance_departments'  => '/' . $slug . '/attendance/departments',
             'attendance_workers'      => '/' . $slug . '/attendance/workers',
             'attendance_reports'      => '/' . $slug . '/attendance/reports',
+            'admin_company_vault'       => $isSubAdmin ? '/' . $slug . '/vault-management' : $vaultPrefix . '/home',
+            'vault_hub_home'            => $vaultPrefix . '/home',
+            'vault_hub_certificates'    => $vaultPrefix . '/certificates',
+            'vault_hub_insurance'       => $vaultPrefix . '/insurance',
+            'vault_hub_other_documents' => $vaultPrefix . '/other-documents',
+            'vault_hub_notifications'   => $user['role'] === 'VAULT_HUB' ? $vaultPrefix . '/home' : $vaultPrefix . '/notifications',
+            'vault_hub_activity_log'    => $user['role'] === 'VAULT_HUB' ? $vaultPrefix . '/home' : $vaultPrefix . '/activity-log',
         ];
 
         foreach ($routeMap as $k => $targetUrl) {

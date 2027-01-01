@@ -16,7 +16,7 @@
   if (window.location.protocol === 'https:' && window.vaultBaseUrl.startsWith('http://')) {
     window.vaultBaseUrl = 'https://' + window.vaultBaseUrl.slice(7);
   }
-  window.isReadOnly = true;
+  window.isReadOnly = {{ !empty($isReadOnly) ? 'true' : 'false' }};
   window.vaultTodayIso = '{{ \App\Models\VaultDocument::todayIst()->toDateString() }}';
   window.vaultTodayPretty = '{{ \App\Models\VaultDocument::todayIst()->format("d M Y") }}';
   window.vaultActiveCategoryId = null;
@@ -1247,13 +1247,113 @@ html.dark-mode .vm-countdown-pill.is-warn {
 }
 
 /* ==========================================================================
-   Monitoring 2-Column Strip
+   Monitoring Full-Width Stack (Notifications + Activity Log)
    ========================================================================== */
-.vm-monitoring-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+.vm-monitoring-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
   scroll-margin-top: 84px;
+}
+.vm-mon-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--cv-border);
+  background: var(--cv-surface);
+}
+.vm-seg-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.vm-seg-tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--cv-border-strong);
+  background: var(--cv-surface-subtle);
+  color: var(--cv-text-secondary) !important;
+  font-size: 0.77rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.vm-seg-tab:hover {
+  border-color: var(--cv-yellow);
+  background: var(--cv-yellow-light);
+  color: var(--cv-text) !important;
+}
+.vm-seg-tab.active {
+  background: var(--cv-yellow) !important;
+  border-color: var(--cv-yellow-hover) !important;
+  color: #111111 !important;
+}
+.vm-mon-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.vm-mon-filter-bar .vm-mon-input {
+  width: auto !important;
+  flex: 1 1 260px;
+}
+.vm-mon-filter-bar .vm-mon-select {
+  width: auto !important;
+  min-width: 165px;
+  flex: 0 0 auto;
+}
+.vm-mon-input,
+.vm-mon-select {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cv-border-strong);
+  background: var(--cv-surface) !important;
+  color: var(--cv-text) !important;
+  -webkit-text-fill-color: var(--cv-text) !important;
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-sizing: border-box;
+}
+.vm-act-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(120px, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+}
+@media (max-width: 1180px) {
+  .vm-act-filter-grid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+.vm-act-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vm-act-field label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--cv-text-muted) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+}
+.vm-mon-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 0.75rem;
+  color: var(--cv-text-muted) !important;
+  margin-top: 4px;
+}
+.vm-mon-meta strong {
+  color: var(--cv-text) !important;
 }
 .vm-mon-card {
   background: var(--cv-surface);
@@ -1261,6 +1361,7 @@ html.dark-mode .vm-countdown-pill.is-warn {
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(17, 17, 17, 0.04);
+  scroll-margin-top: 84px;
 }
 .vm-mon-head {
   padding: 13px 16px;
@@ -1282,7 +1383,7 @@ html.dark-mode .vm-countdown-pill.is-warn {
   gap: 7px;
 }
 .vm-mon-item {
-  padding: 11px 16px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--cv-border-soft);
   display: flex;
   justify-content: space-between;
@@ -1340,6 +1441,16 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+.vm-badge-cat-cert {
+  background: #FEF3C7;
+  color: #9A5B00 !important;
+  border: 1px solid #FDE68A;
+}
+.vm-badge-cat-ins {
+  background: #DBEAFE;
+  color: #1D4ED8 !important;
+  border: 1px solid #BFDBFE;
 }
 
 /* ==========================================================================
@@ -1720,6 +1831,126 @@ body.cv-modal-open {
   border-color: #F4B400;
   background: var(--cv-yellow-light);
 }
+.cv-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cv-media-list {
+  display: none;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+}
+.cv-media-list.has-items {
+  display: flex;
+}
+.cv-media-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--cv-surface);
+  border: 1px solid var(--cv-border);
+}
+.cv-media-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.cv-media-type-tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.cv-media-type-tag.is-pdf {
+  background: #FEE2E2;
+  color: #B91C1C !important;
+}
+.cv-media-type-tag.is-img {
+  background: #FEF3C7;
+  color: #9A5B00 !important;
+}
+.cv-media-size {
+  font-size: 0.73rem;
+  color: var(--cv-text-muted) !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cv-media-primary-tag {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--cv-green-bg);
+  color: var(--cv-green) !important;
+  flex-shrink: 0;
+}
+.cv-media-remove {
+  background: none !important;
+  border: 1px solid var(--cv-red-border);
+  color: var(--cv-red-sub) !important;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cv-media-remove:hover {
+  background: var(--cv-red-bg) !important;
+}
+.cv-add-more-row {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.cv-add-more-row.is-visible {
+  display: flex;
+}
+.cv-add-more-media-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1.5px dashed #D99B00;
+  background: var(--cv-yellow-light) !important;
+  color: var(--cv-amber) !important;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cv-media-hint-count {
+  font-size: 0.74rem;
+  color: var(--cv-text-muted) !important;
+  font-weight: 600;
+}
+.vm-nested-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.vm-icon-btn.vm-icon-stop {
+  color: var(--cv-red-sub) !important;
+  border-color: var(--cv-red-border);
+}
+.vm-icon-btn.vm-icon-stop:hover {
+  background: #DC2626 !important;
+  border-color: #B91C1C !important;
+  color: #FFFFFF !important;
+}
 
 /* ==========================================================================
    RESPONSIVE BREAKPOINTS — Tablet (<= 1180px), Card-Rows (<= 900px), Mobile (<= 640px)
@@ -1736,9 +1967,6 @@ body.cv-modal-open {
     grid-column: 1 / -1;
     justify-content: flex-start;
     padding-top: 4px;
-  }
-  .vm-monitoring-grid {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -1792,6 +2020,37 @@ body.cv-modal-open {
   .vm-table tbody tr.vm-row-stopped {
     background: var(--cv-surface-subtle) !important;
     border-left: 4px solid #9CA3AF !important;
+  }
+
+  .vm-table tbody tr.vm-act-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 13px 14px;
+    margin-bottom: 10px;
+    border-radius: 12px;
+    border: 1.5px solid var(--cv-border);
+    background: var(--cv-surface);
+  }
+  .vm-table tbody tr.vm-act-row td {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0 !important;
+    width: 100%;
+    padding: 0 !important;
+    border: none !important;
+    text-align: right;
+  }
+  .vm-table tbody tr.vm-act-row td::before {
+    content: attr(data-label);
+    font-size: 0.7rem;
+    font-weight: 800;
+    color: var(--cv-text-muted);
+    text-transform: uppercase;
+    flex-shrink: 0;
+    text-align: left;
   }
 
   .vm-mobile-lbl {
@@ -2019,18 +2278,31 @@ body.cv-modal-open {
 <div class="cv-toast-wrap" id="cv-toast-wrap" aria-live="polite"></div>
 
 <div class="vm-page">
-  {{-- PAGE HEADER (STRICT VIEW-ONLY OVERVIEW) --}}
+  {{-- PAGE HEADER --}}
   <div class="vm-header">
     <div class="vm-header-left">
       <h1 class="vm-title">
         <span>Vault Management</span>
-        <span class="cv-badge cv-badge-permanent">View Only</span>
+        @if(empty($canUploadAny))
+          <span class="cv-badge cv-badge-permanent">View Only</span>
+        @endif
         @if($kpis['expiredDocuments'] > 0)
           <span class="cv-badge vm-badge-expired-solid">{{ $kpis['expiredDocuments'] }} Expired</span>
         @endif
       </h1>
-      <p class="vm-subtitle">Read-only overview of all company insurance policies, certificates, licenses, other documents, alerts, and history.</p>
+      <p class="vm-subtitle">
+        @if(!empty($canUploadAny))
+          Manage all company insurance policies, certificates, licenses, other documents, notifications, and audit history.
+        @else
+          Read-only overview of all company insurance policies, certificates, licenses, other documents, alerts, and history.
+        @endif
+      </p>
     </div>
+    @if(!empty($canUploadAny))
+      <div class="vm-header-actions">
+        <button type="button" class="cv-btn cv-btn-primary" onclick="cvOpenUploadModal()">+ Upload Document</button>
+      </div>
+    @endif
   </div>
 
   {{-- LIVE DATABASE KPI CARDS (EXPIRED CARD BOLDLY HIGHLIGHTED IN RED) --}}
@@ -2153,12 +2425,19 @@ body.cv-modal-open {
             @endif
           </a>
         @endif
-        @if(!empty($sectionPerms['notifications']['view']) || !empty($sectionPerms['activity']['view']))
-          <a href="#section-monitoring" class="vm-jump-chip">
-            <span>🔔 Alerts &amp; Activity</span>
+        @if(!empty($sectionPerms['notifications']['view']))
+          <a href="#section-notifications" class="vm-jump-chip">
+            <span>🔔 Notifications</span>
+            <span class="vm-jump-count">{{ $notifCounts['all'] ?? 0 }}</span>
             @if($unreadNotifCount > 0)
               <span class="vm-jump-exp">{{ $unreadNotifCount }} Unread</span>
             @endif
+          </a>
+        @endif
+        @if(!empty($sectionPerms['activity']['view']))
+          <a href="#section-activity-log" class="vm-jump-chip">
+            <span>🕒 Activity Log</span>
+            <span class="vm-jump-count">{{ $activitiesFeed->total() }}</span>
           </a>
         @endif
       </div>
@@ -2186,6 +2465,13 @@ body.cv-modal-open {
           $uCountLabel = $uIsExp
               ? (abs($uDays) === 1 ? 'Expired 1d ago' : 'Expired ' . abs($uDays) . 'd ago')
               : ($uDays === 0 ? 'Expires today' : ($uDays === 1 ? '1 day left' : "{$uDays} days left"));
+          $uCatSlug = $uDoc->category?->slug ?? '';
+          $uCanEdit = match ($uCatSlug) {
+              \App\Models\VaultDocument::VAULT_INSURANCE => !empty($sectionPerms['insurance']['edit']),
+              \App\Models\VaultDocument::VAULT_CERTIFICATES => !empty($sectionPerms['certificates']['edit']),
+              \App\Models\VaultDocument::VAULT_OTHER => !empty($sectionPerms['other']['edit']),
+              default => false,
+          };
         @endphp
         <div class="vm-urgent-row {{ $uIsExp ? 'is-expired' : 'is-expiring' }}">
           <div>
@@ -2201,6 +2487,14 @@ body.cv-modal-open {
             <button type="button" class="cv-btn cv-btn-secondary cv-btn-sm" onclick="cvOpenPreviewModal({{ $uDoc->id }})">View</button>
             @if($uDoc->file_path)
               <a href="{{ url($vaultBasePath . '/document/' . $uDoc->id . '/file?download=1') }}" class="cv-btn cv-btn-secondary cv-btn-sm">Download</a>
+            @endif
+            @if($uCanEdit)
+              @if($uDoc->is_insurance)
+                <button type="button" class="cv-btn cv-btn-outline-yellow cv-btn-sm" onclick="cvOpenRenewModal({{ $uDoc->id }})">Renew</button>
+              @else
+                <button type="button" class="cv-btn cv-btn-outline-yellow cv-btn-sm" onclick="cvOpenUpdateVersionModal({{ $uDoc->id }})">Update</button>
+              @endif
+              <button type="button" class="cv-btn cv-btn-stop cv-btn-sm" onclick="cvOpenStopModal({{ $uDoc->id }}, @js($uDoc->title), {{ $uDoc->is_insurance ? 'true' : 'false' }}, @js($uDoc->category?->name ?? 'Company Vault'))">Stop</button>
             @endif
           </div>
         </div>
@@ -2230,6 +2524,9 @@ body.cv-modal-open {
           @endif
         </div>
       </div>
+      @if(!empty($sectionPerms['insurance']['edit']) && $insCat)
+        <button type="button" class="cv-btn cv-btn-primary cv-btn-sm" onclick="cvOpenUploadModal({{ $insCat->id }})">+ Add Insurance Policy</button>
+      @endif
     </div>
 
     @include('admin.partials.vault_section_table', [
@@ -2240,6 +2537,7 @@ body.cv-modal-open {
       'sectionCategoryId' => $insCat?->id,
       'emptyLabel' => 'insurance policies',
       'isInsuranceSection' => true,
+      'canEditSection' => !empty($sectionPerms['insurance']['edit']),
     ])
   </section>
   @endif
@@ -2266,6 +2564,9 @@ body.cv-modal-open {
           @endif
         </div>
       </div>
+      @if(!empty($sectionPerms['certificates']['edit']) && $certCat)
+        <button type="button" class="cv-btn cv-btn-primary cv-btn-sm" onclick="cvOpenUploadModal({{ $certCat->id }})">+ Add Certificate / License</button>
+      @endif
     </div>
 
     @include('admin.partials.vault_section_table', [
@@ -2276,6 +2577,7 @@ body.cv-modal-open {
       'sectionCategoryId' => $certCat?->id,
       'emptyLabel' => 'certificates or licenses',
       'isInsuranceSection' => false,
+      'canEditSection' => !empty($sectionPerms['certificates']['edit']),
     ])
   </section>
   @endif
@@ -2302,6 +2604,9 @@ body.cv-modal-open {
           @endif
         </div>
       </div>
+      @if(!empty($sectionPerms['other']['edit']) && $otherCat)
+        <button type="button" class="cv-btn cv-btn-primary cv-btn-sm" onclick="cvOpenUploadModal({{ $otherCat->id }})">+ Add Other Document</button>
+      @endif
     </div>
 
     @include('admin.partials.vault_section_table', [
@@ -2312,296 +2617,346 @@ body.cv-modal-open {
       'sectionCategoryId' => $otherCat?->id,
       'emptyLabel' => 'other documents',
       'isInsuranceSection' => false,
+      'canEditSection' => !empty($sectionPerms['other']['edit']),
     ])
   </section>
   @endif
 
-  {{-- SECTION 4: MONITORING — RECENT VAULT NOTIFICATIONS & ACTIVITY LOG (VIEW-ONLY) --}}
+  {{-- SECTION 4: MONITORING — FULL NOTIFICATIONS & ACTIVITY LOG (MOVED FROM VAULT HUB) --}}
   @if(!empty($sectionPerms['notifications']['view']) || !empty($sectionPerms['activity']['view']))
-  <section id="section-monitoring" class="vm-monitoring-grid">
-    {{-- Recent Vault Notifications --}}
+  @php
+    $curNotifType = $notifFilters['type'] ?? '';
+    $curNotifRead = $notifFilters['read'] ?? '';
+    $curNotifSearch = $notifFilters['search'] ?? '';
+    $curActFrom = $actFilters['date_from'] ?? '';
+    $curActTo = $actFilters['date_to'] ?? '';
+    $curActUser = $actFilters['user_id'] ?? '';
+    $curActType = $actFilters['activity_type'] ?? '';
+    $curActCat = $actFilters['category_id'] ?? '';
+    $curActSearch = $actFilters['search'] ?? '';
+
+    $vmQueryBase = array_filter([
+        'search' => $curSearch !== '' ? $curSearch : null,
+        'status' => $curStatus !== '' ? $curStatus : null,
+    ], fn ($v) => $v !== null);
+
+    $vmNotifBase = array_merge($vmQueryBase, array_filter([
+        'act_from' => $curActFrom !== '' ? $curActFrom : null,
+        'act_to' => $curActTo !== '' ? $curActTo : null,
+        'act_user' => $curActUser !== '' ? $curActUser : null,
+        'act_type' => $curActType !== '' ? $curActType : null,
+        'act_cat' => $curActCat !== '' ? $curActCat : null,
+        'act_search' => $curActSearch !== '' ? $curActSearch : null,
+    ], fn ($v) => $v !== null));
+
+    $vmActBase = array_merge($vmQueryBase, array_filter([
+        'notif_type' => $curNotifType !== '' ? $curNotifType : null,
+        'notif_read' => $curNotifRead !== '' ? $curNotifRead : null,
+        'notif_search' => $curNotifSearch !== '' ? $curNotifSearch : null,
+    ], fn ($v) => $v !== null));
+
+    $buildVmAnchorUrl = function (array $params, string $anchor) use ($managementUrl): string {
+        $qs = http_build_query($params);
+        return url($managementUrl) . ($qs !== '' ? '?' . $qs : '') . $anchor;
+    };
+  @endphp
+  <section id="section-monitoring" class="vm-monitoring-stack">
+    {{-- 4A. Full Notifications & Expiry Milestones --}}
     @if(!empty($sectionPerms['notifications']['view']))
-    <div class="vm-mon-card">
+    <div id="section-notifications" class="vm-mon-card">
       <div class="vm-mon-head">
-        <h3 class="vm-mon-title">
-          <span>🔔 Recent Vault Alerts</span>
-          @if($unreadNotifCount > 0)
-            <span class="vm-sec-exp-badge">{{ $unreadNotifCount }} Unread</span>
-          @endif
-        </h3>
+        <div>
+          <h3 class="vm-mon-title">
+            <span>🔔 Notifications &amp; Expiry Milestones</span>
+            @if($unreadNotifCount > 0)
+              <span class="vm-sec-exp-badge">{{ $unreadNotifCount }} Unread</span>
+            @endif
+          </h3>
+          <div style="font-size:0.78rem; color:var(--cv-text-muted); margin-top:2px;">
+            30, 15, 7, 3-day &amp; expiry alerts, new uploads, version updates, and policy renewals &middot; Showing {{ $notificationsFeed->firstItem() ?? 0 }}–{{ $notificationsFeed->lastItem() ?? 0 }} of {{ $notificationsFeed->total() }} alerts
+          </div>
+        </div>
+        @if($unreadNotifCount > 0 && !empty($sectionPerms['notifications']['edit']))
+          <button type="button" class="cv-btn cv-btn-primary cv-btn-sm" onclick="vmMarkAllNotificationsRead(this)">
+            Mark All as Read ({{ $unreadNotifCount }})
+          </button>
+        @endif
       </div>
 
-      @forelse($recentNotifications as $notif)
+      <div class="vm-mon-controls">
+        <div class="vm-seg-tabs">
+          <a href="{{ $buildVmAnchorUrl($vmNotifBase, '#section-notifications') }}" class="vm-seg-tab {{ $curNotifType === '' ? 'active' : '' }}">All ({{ $notifCounts['all'] ?? 0 }})</a>
+          <a href="{{ $buildVmAnchorUrl(array_merge($vmNotifBase, ['notif_type' => 'EXPIRING_SOON']), '#section-notifications') }}" class="vm-seg-tab {{ $curNotifType === 'EXPIRING_SOON' ? 'active' : '' }}">Expiring Soon ({{ $notifCounts['expiring_soon'] ?? 0 }})</a>
+          <a href="{{ $buildVmAnchorUrl(array_merge($vmNotifBase, ['notif_type' => 'EXPIRED']), '#section-notifications') }}" class="vm-seg-tab {{ $curNotifType === 'EXPIRED' ? 'active' : '' }}">Expired ({{ $notifCounts['expired'] ?? 0 }})</a>
+          <a href="{{ $buildVmAnchorUrl(array_merge($vmNotifBase, ['notif_type' => 'NEW_UPLOAD']), '#section-notifications') }}" class="vm-seg-tab {{ $curNotifType === 'NEW_UPLOAD' ? 'active' : '' }}">New Uploads ({{ $notifCounts['new_upload'] ?? 0 }})</a>
+          <a href="{{ $buildVmAnchorUrl(array_merge($vmNotifBase, ['notif_type' => 'UPDATED']), '#section-notifications') }}" class="vm-seg-tab {{ $curNotifType === 'UPDATED' ? 'active' : '' }}">Updated ({{ $notifCounts['updated'] ?? 0 }})</a>
+          <a href="{{ $buildVmAnchorUrl(array_merge($vmNotifBase, ['notif_type' => 'RENEWED']), '#section-notifications') }}" class="vm-seg-tab {{ $curNotifType === 'RENEWED' ? 'active' : '' }}">Renewed ({{ $notifCounts['renewed'] ?? 0 }})</a>
+        </div>
+
+        <form method="GET" action="{{ url($managementUrl) }}#section-notifications" class="vm-mon-filter-bar">
+          @foreach($vmNotifBase as $pk => $pv)
+            <input type="hidden" name="{{ $pk }}" value="{{ $pv }}">
+          @endforeach
+          @if($curNotifType !== '')
+            <input type="hidden" name="notif_type" value="{{ $curNotifType }}">
+          @endif
+          <input type="text" name="notif_search" value="{{ $curNotifSearch }}" placeholder="Search notification title, document, category..." class="vm-mon-input" style="flex:1; min-width:200px;">
+          <select name="notif_read" class="vm-mon-select" aria-label="Filter notifications by read status">
+            <option value="">All Status</option>
+            <option value="unread" {{ $curNotifRead === 'unread' ? 'selected' : '' }}>Unread Only</option>
+            <option value="read" {{ $curNotifRead === 'read' ? 'selected' : '' }}>Read Only</option>
+          </select>
+          <button type="submit" class="cv-btn cv-btn-primary cv-btn-sm" style="height:36px;">Apply</button>
+          @if($curNotifType !== '' || $curNotifRead !== '' || $curNotifSearch !== '')
+            <a href="{{ $buildVmAnchorUrl($vmNotifBase, '#section-notifications') }}" class="cv-btn cv-btn-secondary cv-btn-sm" style="height:36px;">Clear</a>
+          @endif
+        </form>
+      </div>
+
+      @forelse($notificationsFeed as $notif)
         @php
           $isExpNotif = strtoupper((string) $notif->type) === 'EXPIRED';
           $isReadNotif = isset($readNotifIds[$notif->id]);
+          $priorityCls = match ($notif->priority) {
+              'CRITICAL' => 'cv-badge-expired',
+              'HIGH' => 'cv-badge-expiring',
+              'MEDIUM' => 'vm-badge-cat-cert',
+              default => 'cv-badge-permanent',
+          };
+          $typeLabel = match ($notif->type) {
+              'EXPIRING_SOON' => 'Expiring Soon',
+              'EXPIRED' => 'Expired',
+              'NEW_UPLOAD' => 'New Upload',
+              'UPDATED' => 'Updated',
+              'RENEWED' => 'Renewed',
+              default => $notif->type,
+          };
+          $daysRem = $notif->document
+              ? $notif->document->days_remaining_label
+              : ($notif->days_remaining_snapshot !== null ? ($notif->days_remaining_snapshot < 0 ? 'Expired' : $notif->days_remaining_snapshot . ' days remaining') : 'No Expiry');
         @endphp
         <div class="vm-mon-item {{ $isExpNotif ? 'is-expired-notif' : (!$isReadNotif ? 'is-unread' : '') }}">
           <div class="vm-mon-main">
-            <div class="vm-mon-heading">{{ $notif->title }}</div>
-            <div class="vm-mon-sub">
-              {{ $notif->document?->category?->name ?? 'Company Vault' }}
-              &bull; {{ $notif->created_at?->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}
+            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+              @if(!$isReadNotif)
+                <span style="width:8px; height:8px; border-radius:50%; background:#F4B400; display:inline-block;" title="Unread"></span>
+              @endif
+              <span class="vm-mon-heading">{{ $notif->title }}</span>
+              <span class="cv-badge {{ $priorityCls }}">{{ ucfirst(strtolower($notif->priority)) }}</span>
+              <span class="cv-badge cv-badge-permanent">{{ $typeLabel }}</span>
+              <span class="cv-badge {{ $isReadNotif ? 'cv-badge-permanent' : 'vm-badge-cat-ins' }}">{{ $isReadNotif ? 'Read' : 'Unread' }}</span>
+            </div>
+            @if(!empty($notif->message))
+              <div class="vm-mon-sub" style="margin-top:4px;">{{ $notif->message }}</div>
+            @endif
+            <div class="vm-mon-meta">
+              <span>Document: <strong>{{ $notif->document_name ?: ($notif->document?->title ?? 'Company Vault') }}</strong></span>
+              <span>Category: <strong>{{ $notif->category_name ?: ($notif->document?->category?->name ?? 'Company Vault') }}</strong></span>
+              <span>Expiry: <strong>{{ $notif->expiry_date_snapshot ? $notif->expiry_date_snapshot->format('d M Y') : 'No Expiry' }}</strong></span>
+              <span>Status: <strong>{{ $daysRem }}</strong></span>
+              <span>Created: {{ $notif->created_at?->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</span>
             </div>
           </div>
           <div class="vm-mon-actions">
-            @if($notif->vault_document_id)
+            @if($notif->vault_document_id && $notif->document)
               <button type="button" class="vm-inline-link" onclick="cvOpenPreviewModal({{ $notif->vault_document_id }})">View</button>
+            @endif
+            @if(!$isReadNotif && !empty($sectionPerms['notifications']['edit']))
+              <button type="button" class="cv-btn cv-btn-primary cv-btn-sm" onclick="vmMarkNotificationRead({{ $notif->id }}, this)">Mark Read</button>
             @endif
           </div>
         </div>
       @empty
-        <div style="padding:1.5rem; text-align:center; color:var(--cv-text-muted); font-size:0.84rem;">No vault notifications yet.</div>
+        <div style="padding:1.5rem; text-align:center; color:var(--cv-text-muted); font-size:0.84rem;">No vault notifications match your current filter.</div>
       @endforelse
+
+      @if($notificationsFeed->hasPages())
+        <div class="vm-table-footer">
+          <span>Showing {{ $notificationsFeed->firstItem() ?? 0 }}–{{ $notificationsFeed->lastItem() ?? 0 }} of {{ $notificationsFeed->total() }} alerts</span>
+          <div>{{ $notificationsFeed->fragment('section-notifications')->links() }}</div>
+        </div>
+      @endif
     </div>
     @endif
 
-    {{-- Recent Vault Activity Log --}}
+    {{-- 4B. Full Vault Activity Log --}}
     @if(!empty($sectionPerms['activity']['view']))
-    <div class="vm-mon-card">
+    <div id="section-activity-log" class="vm-mon-card">
       <div class="vm-mon-head">
-        <h3 class="vm-mon-title">
-          <span>🕒 Recent Vault Activity</span>
-        </h3>
-      </div>
-
-      @forelse($recentActivities as $act)
-        <div class="vm-mon-item">
-          <div class="vm-mon-main">
-            <div class="vm-mon-heading">
-              <span class="vm-mon-act-label">{{ $act->activity_label }}</span>
-              @if($act->document_name)
-                <span class="vm-mon-act-doc"> &mdash; {{ $act->document_name }}</span>
-              @endif
-            </div>
-            <div class="vm-mon-sub">
-              By <strong>{{ $act->user_name ?: ($act->user?->name ?? 'System') }}</strong>
-              @if($act->category_name)
-                &bull; {{ $act->category_name }}
-              @endif
-            </div>
-          </div>
-          <div class="vm-mon-time">
-            {{ $act->created_at?->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}
+        <div>
+          <h3 class="vm-mon-title">
+            <span>🕒 Vault Activity Log</span>
+            <span class="vm-jump-count">{{ $activitiesFeed->total() }}</span>
+          </h3>
+          <div style="font-size:0.78rem; color:var(--cv-text-muted); margin-top:2px;">
+            Complete audit history of logins, uploads, previews, downloads, version updates, and policy renewals &middot; Showing {{ $activitiesFeed->firstItem() ?? 0 }}–{{ $activitiesFeed->lastItem() ?? 0 }} of {{ $activitiesFeed->total() }} events
           </div>
         </div>
-      @empty
-        <div style="padding:1.5rem; text-align:center; color:var(--cv-text-muted); font-size:0.84rem;">No vault activity recorded yet.</div>
-      @endforelse
+      </div>
+
+      <div class="vm-mon-controls">
+        <form method="GET" action="{{ url($managementUrl) }}#section-activity-log" class="vm-act-filter-grid">
+          @foreach($vmActBase as $pk => $pv)
+            <input type="hidden" name="{{ $pk }}" value="{{ $pv }}">
+          @endforeach
+          <div class="vm-act-field">
+            <label for="vm-al-from">From Date</label>
+            <input type="date" id="vm-al-from" name="act_from" value="{{ $curActFrom }}" class="vm-mon-input">
+          </div>
+          <div class="vm-act-field">
+            <label for="vm-al-to">To Date</label>
+            <input type="date" id="vm-al-to" name="act_to" value="{{ $curActTo }}" class="vm-mon-input">
+          </div>
+          <div class="vm-act-field">
+            <label for="vm-al-user">User</label>
+            <select id="vm-al-user" name="act_user" class="vm-mon-select">
+              <option value="">All Users</option>
+              @foreach($activityUsers as $au)
+                <option value="{{ $au->id }}" {{ (string)$curActUser === (string)$au->id ? 'selected' : '' }}>{{ $au->name }}</option>
+              @endforeach
+            </select>
+          </div>
+          <div class="vm-act-field">
+            <label for="vm-al-type">Activity Type</label>
+            <select id="vm-al-type" name="act_type" class="vm-mon-select">
+              <option value="">All Activities</option>
+              @foreach($activityLabels as $actKey => $actLbl)
+                <option value="{{ $actKey }}" {{ $curActType === $actKey ? 'selected' : '' }}>{{ $actLbl }}</option>
+              @endforeach
+            </select>
+          </div>
+          <div class="vm-act-field">
+            <label for="vm-al-cat">Document Category</label>
+            <select id="vm-al-cat" name="act_cat" class="vm-mon-select">
+              <option value="">All Categories</option>
+              @foreach($allVaultCategories as $vCat)
+                <option value="{{ $vCat->id }}" {{ (string)$curActCat === (string)$vCat->id ? 'selected' : '' }}>{{ $vCat->name }}</option>
+              @endforeach
+            </select>
+          </div>
+          <div class="vm-act-field">
+            <label for="vm-al-search">Document / Keyword</label>
+            <input type="text" id="vm-al-search" name="act_search" value="{{ $curActSearch }}" placeholder="Search document..." class="vm-mon-input">
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="submit" class="cv-btn cv-btn-primary cv-btn-sm" style="height:36px;">Filter</button>
+            @if($curActFrom !== '' || $curActTo !== '' || $curActUser !== '' || $curActType !== '' || $curActCat !== '' || $curActSearch !== '')
+              <a href="{{ $buildVmAnchorUrl($vmActBase, '#section-activity-log') }}" class="cv-btn cv-btn-secondary cv-btn-sm" style="height:36px;">Reset</a>
+            @endif
+          </div>
+        </form>
+      </div>
+
+      <div class="vm-table-wrap">
+        <table class="vm-table">
+          <thead>
+            <tr>
+              <th>Date &amp; Time</th>
+              <th>User</th>
+              <th>Activity</th>
+              <th>Document Name</th>
+              <th>Document Category</th>
+              <th>Description</th>
+              <th>IP Address</th>
+            </tr>
+          </thead>
+          <tbody>
+            @forelse($activitiesFeed as $act)
+              @php
+                $actLabel = $activityLabels[$act->activity_type] ?? str_replace('_', ' ', $act->activity_type);
+                $actBadge = match ($act->activity_type) {
+                    'DOCUMENT_UPLOADED', 'POLICY_RENEWED', 'DOCUMENT_RESUMED' => 'cv-badge-active',
+                    'VERSION_CREATED', 'DOCUMENT_UPDATED' => 'vm-badge-cat-cert',
+                    'DOCUMENT_STOPPED' => 'cv-badge-stopped',
+                    'DOCUMENT_DOWNLOADED', 'DOCUMENT_PREVIEWED', 'DOCUMENT_VIEWED' => 'vm-badge-cat-ins',
+                    default => 'cv-badge-permanent',
+                };
+              @endphp
+              <tr class="vm-act-row">
+                <td data-label="Date & Time" style="white-space:nowrap; font-size:0.79rem; color:var(--cv-text-secondary);">
+                  {{ $act->created_at?->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}
+                </td>
+                <td data-label="User">
+                  <div>
+                    <div style="font-weight:700; color:var(--cv-text);">{{ $act->user_name ?: ($act->user?->name ?? 'System') }}</div>
+                    @if($act->user_role)
+                      <div style="font-size:0.7rem; color:var(--cv-text-muted);">{{ str_replace('_', ' ', $act->user_role) }}</div>
+                    @endif
+                  </div>
+                </td>
+                <td data-label="Activity"><span class="cv-badge {{ $actBadge }}">{{ $actLabel }}</span></td>
+                <td data-label="Document" style="font-weight:700; color:var(--cv-text);">
+                  {{ $act->document_name ?: '—' }}
+                  @if($act->version_number)
+                    <span class="cv-badge-ver" style="margin-left:4px;">v{{ $act->version_number }}</span>
+                  @endif
+                </td>
+                <td data-label="Category">{{ $act->category_name ?: '—' }}</td>
+                <td data-label="Description" style="color:var(--cv-text-secondary); min-width:200px;">{{ $act->description }}</td>
+                <td data-label="IP Address" style="font-size:0.78rem; color:var(--cv-text-muted); white-space:nowrap;">{{ $act->ip_address ?: '—' }}</td>
+              </tr>
+            @empty
+              <tr>
+                <td colspan="7" style="text-align:center; padding:2rem; color:var(--cv-text-muted);">No activity log records match your current filters.</td>
+              </tr>
+            @endforelse
+          </tbody>
+        </table>
+      </div>
+
+      @if($activitiesFeed->hasPages())
+        <div class="vm-table-footer">
+          <span>Showing {{ $activitiesFeed->firstItem() ?? 0 }}–{{ $activitiesFeed->lastItem() ?? 0 }} of {{ $activitiesFeed->total() }} events</span>
+          <div>{{ $activitiesFeed->fragment('section-activity-log')->links() }}</div>
+        </div>
+      @endif
     </div>
     @endif
   </section>
   @endif
 </div>
 
-{{-- READ-ONLY DOCUMENT PREVIEW MODAL ONLY (NO UPLOAD / EDIT / RENEW / STOP / DELETE FORMS) --}}
-<div id="cv-preview-modal" class="cv-modal-backdrop" onclick="if(event.target.id==='cv-preview-modal') cvCloseModal('cv-preview-modal')">
-  <div class="cv-modal cv-modal-lg" role="dialog" aria-modal="true" aria-labelledby="cv-preview-title">
-    <div class="cv-modal-head">
-      <div>
-        <div class="cv-modal-title-row">
-          <span class="cv-modal-title" id="cv-preview-title">Document Preview</span>
-          <span class="cv-badge-ver" id="cv-preview-version">v1</span>
-          <span class="cv-badge cv-badge-active" id="cv-preview-status">Active</span>
-        </div>
-        <div style="font-size:0.76rem; color:var(--cv-text-muted); margin-top:3px;" id="cv-preview-meta"></div>
-      </div>
-      <div style="display:flex; align-items:center; gap:8px;">
-        <a id="cv-preview-download" href="#" class="cv-btn cv-btn-primary cv-btn-sm">Download</a>
-        <button type="button" class="cv-modal-close" onclick="cvCloseModal('cv-preview-modal')" aria-label="Close">&times;</button>
-      </div>
-    </div>
-
-    <div class="cv-modal-body" style="padding:14px 18px; background:var(--cv-surface-subtle);">
-      <div id="cv-preview-files-bar" class="cv-preview-files-bar"></div>
-      <div id="cv-preview-stage" style="background:var(--cv-surface); border:1px solid var(--cv-border); border-radius:10px; min-height:420px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
-        <span style="color:var(--cv-text-muted); font-size:0.86rem;">Loading preview...</span>
-      </div>
-    </div>
-  </div>
-</div>
+@include('vault_hub.partials.modals')
 
 <script>
-function cvEscape(v) {
-  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;' }[c]));
-}
-
-function cvOpenModal(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.classList.add('open');
-  document.body.classList.add('cv-modal-open');
-  const body = el.querySelector('.cv-modal-body');
-  if (body) body.scrollTop = 0;
-}
-
-function cvCloseModal(id) {
-  const el = document.getElementById(id);
-  if (el) el.classList.remove('open');
-  if (!document.querySelector('.cv-modal-backdrop.open')) {
-    document.body.classList.remove('cv-modal-open');
-  }
-  if (id === 'cv-preview-modal') {
-    const stage = document.getElementById('cv-preview-stage');
-    if (stage) stage.innerHTML = '';
-    const bar = document.getElementById('cv-preview-files-bar');
-    if (bar) { bar.innerHTML = ''; bar.classList.remove('has-multiple'); }
-  }
-}
-
-function cvToggleDocRow(docId, btnEl) {
-  const row = document.getElementById('cv-expand-' + docId);
-  if (!row) return;
-  const nowOpen = row.classList.toggle('is-open');
-  if (btnEl) btnEl.classList.toggle('open', nowOpen);
-}
-
-function cvStatusBadgeClass(label) {
-  const s = String(label || '').toLowerCase();
-  if (s.includes('stopped')) return 'cv-badge cv-badge-stopped';
-  if (s.includes('expired')) return 'cv-badge vm-badge-expired-solid';
-  if (s.includes('expiring')) return 'cv-badge cv-badge-expiring';
-  if (s.includes('latest')) return 'cv-badge cv-badge-active';
-  if (s.includes('previous') || s.includes('archived')) return 'cv-badge cv-badge-permanent';
-  return 'cv-badge cv-badge-active';
-}
-
-let cvPreviewRequestSeq = 0;
-let cvPreviewState = { files: [], baseMeta: '', docTitle: '', verNum: 1 };
-
-function cvSelectPreviewFile(idx) {
-  const files = cvPreviewState.files || [];
-  const file = files[idx];
-  const stage = document.getElementById('cv-preview-stage');
-  const dlBtn = document.getElementById('cv-preview-download');
-  const metaEl = document.getElementById('cv-preview-meta');
-
-  document.querySelectorAll('#cv-preview-files-bar .cv-preview-file-tab').forEach((btn, i) => {
-    btn.classList.toggle('active', i === idx);
-  });
-
-  if (!file || !file.preview_url) {
-    if (dlBtn) dlBtn.style.display = 'none';
-    stage.innerHTML = `<div style="text-align:center; padding:3rem 1.5rem; color:var(--cv-text-muted);">
-      <div style="font-weight:700; color:var(--cv-text); margin-bottom:6px;">No file attached to version v${cvPreviewState.verNum}</div>
-      <div style="font-size:0.84rem;">This version does not have a PDF or image file attached.</div>
-    </div>`;
-    return;
-  }
-
-  if (dlBtn) {
-    dlBtn.href = file.download_url || file.preview_url;
-    dlBtn.style.display = 'inline-flex';
-  }
-  if (metaEl) {
-    const sizeText = file.size_kb ? ` (${file.size_kb} KB)` : '';
-    metaEl.textContent = `${cvPreviewState.baseMeta} · File ${idx + 1} of ${files.length}: ${file.original_name || 'Document'}${sizeText}`;
-  }
-
-  const isImg = Boolean(file.is_image) || (file.mime && file.mime.startsWith('image/'));
-  if (isImg) {
-    stage.innerHTML = `<img src="${cvEscape(file.preview_url)}" alt="${cvEscape(file.original_name || cvPreviewState.docTitle)}" style="max-width:100%; max-height:70vh; object-fit:contain; display:block;">`;
-  } else {
-    stage.innerHTML = `<iframe src="${cvEscape(file.preview_url)}" title="${cvEscape(file.original_name || cvPreviewState.docTitle)}" style="width:100%; height:68vh; border:none;"></iframe>`;
-  }
-}
-
-async function cvOpenPreviewModal(docId, versionId = null, fileId = null) {
-  const reqId = ++cvPreviewRequestSeq;
-  const stage = document.getElementById('cv-preview-stage');
-  const bar = document.getElementById('cv-preview-files-bar');
-  stage.innerHTML = '<span style="color:var(--cv-text-muted); padding:2rem;">Loading preview...</span>';
-  if (bar) { bar.innerHTML = ''; bar.classList.remove('has-multiple'); }
-  cvOpenModal('cv-preview-modal');
-
+async function vmMarkNotificationRead(id, btnEl) {
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Saving...'; }
   try {
-    const res = await fetch(`${window.vaultBaseUrl}/document/${docId}?log_view=1`, {
-      headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    const res = await fetch(`${window.vaultBaseUrl}/notifications/${id}/read`, {
+      method: 'POST',
+      headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
     });
     const data = await res.json().catch(() => ({}));
-    if (reqId !== cvPreviewRequestSeq) return;
-    if (!res.ok || !data.success) {
-      throw new Error(data.message || 'Document could not be loaded.');
-    }
-    const d = data.document;
-    let targetVersion = null;
-    if (versionId && Array.isArray(d.versions)) {
-      targetVersion = d.versions.find(v => Number(v.id) === Number(versionId)) || null;
-    }
-
-    const verNum = targetVersion ? targetVersion.version_number : d.current_version;
-    const issueStr = targetVersion ? targetVersion.issue_date : d.issue_date;
-    const expiryStr = targetVersion ? targetVersion.expiry_date : d.expiry_date;
-    const statusLabel = targetVersion ? targetVersion.version_status : d.computed_status_label;
-    const issuer = targetVersion ? (targetVersion.purchase_from || '—') : (d.purchase_from || '—');
-
-    let files = targetVersion
-      ? (Array.isArray(targetVersion.files) ? targetVersion.files : [])
-      : (Array.isArray(d.files) ? d.files : []);
-
-    if (!files.length) {
-      const fallbackPreview = targetVersion ? targetVersion.preview_url : d.file_preview_url;
-      const fallbackDownload = targetVersion ? targetVersion.download_url : d.file_download_url;
-      if (fallbackPreview) {
-        files = [{
-          id: null,
-          original_name: targetVersion ? targetVersion.file_original_name : d.file_original_name,
-          mime: targetVersion ? targetVersion.file_mime : d.file_mime,
-          size_kb: targetVersion ? targetVersion.file_size_kb : d.file_size_kb,
-          preview_url: fallbackPreview,
-          download_url: fallbackDownload,
-        }];
-      }
-    }
-
-    document.getElementById('cv-preview-title').textContent = d.title;
-    document.getElementById('cv-preview-version').textContent = `v${verNum}`;
-    const statusEl = document.getElementById('cv-preview-status');
-    statusEl.textContent = statusLabel;
-    statusEl.className = cvStatusBadgeClass(statusLabel);
-
-    const baseMeta = `${d.category_name} · Purchase From: ${issuer} · Issue: ${issueStr || '—'} · Expiry: ${expiryStr || '—'}`;
-    cvPreviewState = { files, baseMeta, docTitle: d.title, verNum };
-
-    if (!files.length) {
-      document.getElementById('cv-preview-meta').textContent = baseMeta;
-      cvSelectPreviewFile(0);
-      return;
-    }
-
-    let initialIdx = 0;
-    if (fileId !== null && fileId !== undefined) {
-      const foundIdx = files.findIndex(f => Number(f.id) === Number(fileId));
-      if (foundIdx >= 0) initialIdx = foundIdx;
-    }
-
-    if (bar && files.length > 1) {
-      bar.classList.add('has-multiple');
-      bar.innerHTML = `<span class="cv-preview-files-label">Attached Files (${files.length}):</span>` +
-        files.map((f, idx) => `
-          <button type="button" class="cv-preview-file-tab ${idx === initialIdx ? 'active' : ''}" onclick="cvSelectPreviewFile(${idx})" title="${cvEscape(f.original_name || ('File ' + (idx + 1)))}">
-            <span>${idx + 1}.</span>
-            <span class="cv-preview-file-tab-name">${cvEscape(f.original_name || ('File ' + (idx + 1)))}</span>
-          </button>
-        `).join('');
-    }
-
-    cvSelectPreviewFile(initialIdx);
+    if (!res.ok || !data.success) throw new Error(data.message || 'Could not mark notification as read.');
+    cvToast('Notification marked as read.');
+    setTimeout(() => { window.location.hash = 'section-notifications'; window.location.reload(); }, 250);
   } catch (err) {
-    stage.innerHTML = `<div style="padding:2rem; color:#DC2626; font-weight:600;">${cvEscape(err.message)}</div>`;
+    cvToast(err.message, 'error');
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Mark Read'; }
   }
 }
 
-document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape') {
-    cvCloseModal('cv-preview-modal');
+async function vmMarkAllNotificationsRead(btnEl) {
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Updating...'; }
+  try {
+    const res = await fetch(`${window.vaultBaseUrl}/notifications/read-all`, {
+      method: 'POST',
+      headers: { 'X-CSRF-TOKEN': window.csrfToken, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.message || 'Could not mark all notifications as read.');
+    cvToast(data.message || 'All notifications marked as read.');
+    setTimeout(() => { window.location.hash = 'section-notifications'; window.location.reload(); }, 250);
+  } catch (err) {
+    cvToast(err.message, 'error');
+    if (btnEl) { btnEl.disabled = false; }
   }
-});
+}
 
 (function() {
   function forceVmSearchUpper(el) {
     if (!el || el.readOnly || el.disabled) return;
-    if (!el.closest('.vm-page')) return;
+    if (!el.closest('.vm-page') && !el.closest('.cv-modal-backdrop')) return;
     const tag = (el.tagName || '').toUpperCase();
     const type = (el.type || 'text').toLowerCase();
     if (tag !== 'TEXTAREA' && (tag !== 'INPUT' || (type !== 'text' && type !== 'search'))) return;
@@ -2617,10 +2972,15 @@ document.addEventListener('keydown', function(e) {
       try { el.setSelectionRange(start, end); } catch (err) {}
     }
   }
+  window.cvForceUppercaseForm = function(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    root.querySelectorAll('input, textarea').forEach(forceVmSearchUpper);
+  };
+  window.cvApplyUppercaseValue = forceVmSearchUpper;
   document.addEventListener('input', function(e) { forceVmSearchUpper(e.target); });
   document.addEventListener('change', function(e) { forceVmSearchUpper(e.target); });
   document.addEventListener('submit', function(e) {
-    if (e.target && e.target.closest('.vm-page')) {
+    if (e.target && (e.target.closest('.vm-page') || e.target.closest('.cv-modal-backdrop'))) {
       e.target.querySelectorAll('input, textarea').forEach(forceVmSearchUpper);
     }
   });

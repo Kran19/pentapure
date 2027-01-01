@@ -607,7 +607,12 @@ foreach ($adminSlugs as $slug) {
     Route::put('/action/{id}',           [CashierController::class, 'updateTransaction']);
     Route::delete('/action/{id}',        [CashierController::class, 'destroyTransaction']);
     Route::get('/cashier/history',       [CashierController::class, 'history'])->name($slug.'.cashier.history');
+    Route::get('/cashier/history/pdf',   [CashierController::class, 'downloadPdf'])->name($slug.'.cashier.history.pdf');
     Route::get('/cashier/ledger',        [CashierController::class, 'ledger'])->name($slug.'.cashier.ledger');
+    Route::get('/cashier/categories',    'categories')->name($slug.'.cashier.categories');
+    Route::post('/cashier/categories',   'storeCategory');
+    Route::post('/cashier/categories/toggle', 'toggleCategoryStatus');
+    Route::delete('/cashier/categories/{id}', 'destroyCategory');
     Route::post('/cashier/ledger/clear', [CashierController::class, 'clearLedger'])->name($slug.'.cashier.ledger.clear');
     Route::post('/cashier/history/clear',[CashierController::class, 'clearLedger'])->name($slug.'.cashier.history.clear');
     Route::delete('/bill/{id}',          [CashierController::class, 'destroyBill'])->name($slug.'.bill.destroy');

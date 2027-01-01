@@ -5,6 +5,7 @@
   $sectionCategoryId = $sectionCategoryId ?? null;
   $emptyLabel = $emptyLabel ?? 'documents';
   $isInsuranceSection = !empty($isInsuranceSection);
+  $canEditSection = !empty($canEditSection);
 @endphp
 
 @if($documents->isEmpty())
@@ -29,7 +30,7 @@
           <th style="width:20%;">{{ $issuerColHeader }}</th>
           <th style="width:175px;">Issue &amp; Expiry</th>
           <th style="width:120px;">Status</th>
-          <th style="width:122px; min-width:122px; text-align:right;">Actions</th>
+          <th style="width:{{ $canEditSection ? '250px' : '122px' }}; min-width:{{ $canEditSection ? '220px' : '122px' }}; text-align:right;">Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -145,6 +146,29 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                   </a>
                 @endif
+                @if($canEditSection)
+                  @if($isStopped)
+                    <button type="button" class="cv-btn cv-btn-resume cv-btn-sm" onclick="cvResumeDocument({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, this)" title="Resume {{ $isIns ? 'Policy' : 'Document' }}">
+                      Resume
+                    </button>
+                  @else
+                    @if($isIns)
+                      <button type="button" class="cv-btn cv-btn-outline-yellow cv-btn-sm vm-renew-chip" onclick="cvOpenRenewModal({{ $doc->id }})" title="Renew Policy">
+                        Renew
+                      </button>
+                    @else
+                      <button type="button" class="cv-btn cv-btn-outline-yellow cv-btn-sm vm-renew-chip" onclick="cvOpenUpdateVersionModal({{ $doc->id }})" title="Update Version">
+                        Update
+                      </button>
+                    @endif
+                    <button type="button" class="vm-icon-btn" onclick="cvOpenEditModal({{ $doc->id }})" title="Edit Details" aria-label="Edit {{ $doc->title }}">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                    </button>
+                    <button type="button" class="vm-icon-btn vm-icon-stop" onclick="cvOpenStopModal({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, @js($doc->category?->name ?? 'Company Vault'))" title="Stop {{ $isIns ? 'Policy' : 'Document' }}" aria-label="Stop {{ $doc->title }}">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><rect x="9" y="9" width="6" height="6" rx="1"></rect></svg>
+                    </button>
+                  @endif
+                @endif
                 <button type="button" id="cv-chev-{{ $doc->id }}" class="vm-icon-btn chevron" onclick="cvToggleDocRow({{ $doc->id }}, this)" title="Expand Details &amp; Version History" aria-label="Expand {{ $doc->title }}">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </button>
@@ -152,7 +176,7 @@
             </td>
           </tr>
 
-          {{-- EXPANDABLE DETAILS & FULL VERSION HISTORY (VIEW-ONLY) --}}
+          {{-- EXPANDABLE DETAILS & FULL VERSION HISTORY --}}
           <tr id="cv-expand-{{ $doc->id }}" class="cv-expand-row">
             <td colspan="6" class="vm-expand-td">
               <div class="vm-nested-box {{ $isExpired ? 'vm-nested-expired' : '' }}">
@@ -171,6 +195,34 @@
                       <div class="vm-meta-val vm-meta-notes">{{ $doc->notes ?: '—' }}</div>
                     </div>
                   </div>
+                  @if($canEditSection)
+                    <div class="vm-nested-actions">
+                      <button type="button" class="cv-btn cv-btn-secondary cv-btn-sm" onclick="cvOpenAddMediaModal({{ $doc->id }})">
+                        + Add Media
+                      </button>
+                      <button type="button" class="cv-btn cv-btn-secondary cv-btn-sm" onclick="cvOpenEditModal({{ $doc->id }})">
+                        Edit
+                      </button>
+                      @if(!$isStopped)
+                        @if($isIns)
+                          <button type="button" class="cv-btn cv-btn-outline-yellow cv-btn-sm" onclick="cvOpenRenewModal({{ $doc->id }})">
+                            Renew Policy
+                          </button>
+                        @else
+                          <button type="button" class="cv-btn cv-btn-outline-yellow cv-btn-sm" onclick="cvOpenUpdateVersionModal({{ $doc->id }})">
+                            Update Version
+                          </button>
+                        @endif
+                        <button type="button" class="cv-btn cv-btn-stop cv-btn-sm" onclick="cvOpenStopModal({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, @js($doc->category?->name ?? 'Company Vault'))">
+                          Stop {{ $isIns ? 'Policy' : 'Document' }}
+                        </button>
+                      @else
+                        <button type="button" class="cv-btn cv-btn-resume cv-btn-sm" onclick="cvResumeDocument({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, this)">
+                          Resume {{ $isIns ? 'Policy' : 'Document' }}
+                        </button>
+                      @endif
+                    </div>
+                  @endif
                 </div>
 
                 @if($isStopped)

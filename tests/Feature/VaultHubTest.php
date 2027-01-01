@@ -98,30 +98,34 @@ class VaultHubTest extends TestCase
                 ->exists()
         );
 
-        // Verify ALL SIX main sidebar pages return HTTP 200 and show the global Upload Document button
-        $sixPages = [
+        // Verify ALL FOUR main document vault sidebar pages return HTTP 200, show Upload button, and exclude Monitoring
+        $fourPages = [
             '/vault_hub2/home',
             '/vault_hub2/certificates',
             '/vault_hub2/insurance',
             '/vault_hub2/other-documents',
-            '/vault_hub2/notifications',
-            '/vault_hub2/activity-log',
         ];
 
-        foreach ($sixPages as $uri) {
+        foreach ($fourPages as $uri) {
             $res = $this->get($uri);
             $res->assertStatus(200);
             $html = $res->getContent();
 
-            // Exactly 6 sidebar nav links
-            $this->assertSame(6, substr_count($html, 'class="cv-nav-link'), "Expected exactly 6 sidebar links on {$uri}");
+            // Exactly 4 sidebar nav links (Overview + 3 Document Vaults; Monitoring removed from Vault Hub)
+            $this->assertSame(4, substr_count($html, 'class="cv-nav-link'), "Expected exactly 4 sidebar links on {$uri}");
             $this->assertStringContainsString('cvOpenUploadModal', $html);
             $this->assertStringContainsString('Certificates &amp; Licenses', $html);
             $this->assertStringContainsString('Insurance', $html);
             $this->assertStringContainsString('Other Documents', $html);
-            $this->assertStringContainsString('Notifications', $html);
-            $this->assertStringContainsString('Activity Log', $html);
+            $this->assertStringNotContainsString('<div class="cv-nav-group-label">Monitoring</div>', $html);
+            $this->assertStringNotContainsString('/vault_hub2/notifications', $html);
+            $this->assertStringNotContainsString('/vault_hub2/activity-log', $html);
+            $this->assertStringNotContainsString('All Alerts', $html);
         }
+
+        // Direct requests to /vault_hub*/notifications and /activity-log are blocked (403) for VAULT_HUB users
+        $this->get('/vault_hub2/notifications')->assertStatus(403);
+        $this->get('/vault_hub2/activity-log')->assertStatus(403);
 
         // Logout logs USER_LOGOUT
         $this->post('/logout')->assertRedirect('/login');
@@ -334,15 +338,24 @@ class VaultHubTest extends TestCase
         $this->assertSame('EXPIRED', $expiredDoc->computed_status);
         $this->assertSame('EXPIRING_SOON', $soonDoc->computed_status);
 
-        // Mark single notification as read and mark all as read
+        // VAULT_HUB cannot access or mark notifications read; ADMIN handles monitoring in Admin Vault Management
+        $admin = $this->createUser('ADMIN', ['username' => 'admin_notif_marker']);
         $notif = VaultNotification::where('vault_document_id', $expiredDoc->id)->firstOrFail();
+
         $this->withSession($session)
             ->postJson("/vault_hub/notifications/{$notif->id}/read")
+            ->assertStatus(403);
+        $this->withSession($session)
+            ->postJson('/vault_hub/notifications/read-all')
+            ->assertStatus(403);
+
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson("/admin/vault-hub/notifications/{$notif->id}/read")
             ->assertStatus(200)
             ->assertJson(['success' => true, 'unread_count' => 1]);
 
-        $this->withSession($session)
-            ->postJson('/vault_hub/notifications/read-all')
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/vault-hub/notifications/read-all')
             ->assertStatus(200)
             ->assertJson(['success' => true, 'unread_count' => 0]);
 
@@ -870,12 +883,12 @@ class VaultHubTest extends TestCase
         $this->assertStringNotContainsString('document_category', $queriesSql, 'MySQL safety: vault_activity_logs uses category_name');
         $res->assertStatus(200)
             ->assertSee('Vault Management')
-            ->assertSee('View Only')
+            ->assertDontSee('View Only')
             ->assertSee('Insurance Policies')
             ->assertSee('Certificates &amp; Licenses', false)
             ->assertSee('Other Documents')
-            ->assertSee('Recent Vault Alerts')
-            ->assertSee('Recent Vault Activity')
+            ->assertSee('Notifications &amp; Expiry Milestones', false)
+            ->assertSee('Vault Activity Log')
             ->assertSee('Document Uploaded')
             ->assertSee('data-filterable="false"', false)
             ->assertSee('Factory Fire &amp; Burglary Policy', false)
@@ -887,20 +900,16 @@ class VaultHubTest extends TestCase
             ->assertSee('is-expired-title')
             ->assertSee('Expired 6d ago')
             ->assertSee('cvOpenPreviewModal(', false)
-            ->assertDontSee('+ Upload Document')
-            ->assertDontSee('+ Add Insurance Policy')
-            ->assertDontSee('+ Add Certificate / License')
-            ->assertDontSee('+ Add Other Document')
-            ->assertDontSee('Full Vault Portal')
-            ->assertDontSee('cvOpenUploadModal(', false)
-            ->assertDontSee('cvOpenUpdateVersionModal(', false)
-            ->assertDontSee('cvOpenRenewModal(', false)
-            ->assertDontSee('cvOpenStopModal(', false)
-            ->assertDontSee('cvResumeDocument(', false)
-            ->assertDontSee('Mark All Read')
-            ->assertDontSee('Stop Policy')
-            ->assertDontSee('Update Version')
-            ->assertDontSee('cv-upload-modal');
+            ->assertSee('+ Upload Document')
+            ->assertSee('+ Add Insurance Policy')
+            ->assertSee('+ Add Certificate / License')
+            ->assertSee('+ Add Other Document')
+            ->assertSee('cvOpenUploadModal(', false)
+            ->assertSee('cvOpenUpdateVersionModal(', false)
+            ->assertSee('cvOpenRenewModal(', false)
+            ->assertSee('cvOpenEditModal(', false)
+            ->assertSee('cvOpenStopModal(', false)
+            ->assertSee('id="cv-upload-modal"', false);
 
         // 4. Server-side ?status=expired isolates only the expired policy inside the document sections
         $expRes = $this->withSession(['auth_user' => $admin->toArray()])
@@ -929,6 +938,7 @@ class VaultHubTest extends TestCase
         $subRes = $this->withSession(['auth_user' => $subInsViewer->toArray()])
             ->get('/sub_admin/vault-management');
         $subRes->assertStatus(200)
+            ->assertSee('View Only')
             ->assertSee('Insurance Policies')
             ->assertSee('Factory Fire &amp; Burglary Policy', false)
             ->assertDontSee('id="section-certificates"', false)
@@ -937,8 +947,11 @@ class VaultHubTest extends TestCase
             ->assertDontSee('Company Incorporation Deed')
             ->assertDontSee('+ Upload Document')
             ->assertDontSee('+ Add Insurance Policy')
-            ->assertDontSee('onclick="cvOpenStopModal(', false)
-            ->assertDontSee('onclick="cvOpenRenewModal(', false);
+            ->assertDontSee('cvOpenUploadModal(', false)
+            ->assertDontSee('cvOpenStopModal(', false)
+            ->assertDontSee('cvOpenRenewModal(', false)
+            ->assertDontSee('cvOpenEditModal(', false)
+            ->assertDontSee('id="cv-upload-modal"', false);
 
         // 7. SUB_ADMIN without any vault permission is rejected with 403
         $this->withSession(['auth_user' => $subNoVault->toArray()])
@@ -1029,7 +1042,7 @@ class VaultHubTest extends TestCase
             ->assertSee('Add Media')
             ->assertSee('Add Another File / Media');
 
-        // 5. Admin /admin/vault-management shows all 3 files in strict View-Only mode (ZERO Add Media / upload buttons)
+        // 5. Admin /admin/vault-management shows all 3 files with + Add Media popup; View-Only SUB_ADMIN stays read-only
         $adminRes = $this->withSession(['auth_user' => $admin->toArray()])
             ->get('/admin/vault-management');
         $adminRes->assertStatus(200)
@@ -1037,8 +1050,16 @@ class VaultHubTest extends TestCase
             ->assertSee('policy_schedule.pdf')
             ->assertSee('rc_book_photo.jpg')
             ->assertSee('payment_receipt.png')
+            ->assertSee('cvOpenAddMediaModal(', false)
+            ->assertSee('id="cv-add-media-modal"', false);
+
+        $viewerRes = $this->withSession(['auth_user' => $viewerSub->toArray()])
+            ->get('/sub_admin/vault-management');
+        $viewerRes->assertStatus(200)
+            ->assertSee('3 files')
+            ->assertSee('policy_schedule.pdf')
             ->assertDontSee('cvOpenAddMediaModal(', false)
-            ->assertDontSee('cv-add-media-modal');
+            ->assertDontSee('id="cv-add-media-modal"', false);
 
         // 6. Attach a 4th media file (WEBP) to existing document v1 without replacing files 1-3
         $addRes = $this->withSession(['auth_user' => $vaultUser->toArray()])
@@ -1294,8 +1315,6 @@ class VaultHubTest extends TestCase
             '/vault_hub/certificates',
             '/vault_hub/insurance',
             '/vault_hub/other-documents',
-            '/vault_hub/notifications',
-            '/vault_hub/activity-log',
         ];
 
         foreach ($vaultPages as $uri) {
@@ -1764,8 +1783,6 @@ class VaultHubTest extends TestCase
             '/vault_hub/certificates',
             '/vault_hub/insurance',
             '/vault_hub/other-documents',
-            '/vault_hub/notifications',
-            '/vault_hub/activity-log',
         ] as $uri) {
             $html = $this->withSession($session)->get($uri)->assertStatus(200)->getContent();
             $this->assertMatchesRegularExpression('/\.cv-content\s*\{[^}]*max-width:\s*none;/s', $html, "Expected full-width .cv-content on {$uri}");
@@ -1825,5 +1842,246 @@ class VaultHubTest extends TestCase
         $this->assertMatchesRegularExpression('/\.cv-badge-expiring\s*\{[^}]*background:\s*var\(--cv-amber-pill\);\s*color:\s*#DC2626\s*!important;/s', $adminHtml);
         $this->assertMatchesRegularExpression('/\.vm-countdown-pill\.is-warn\s*\{[^}]*background:\s*var\(--cv-amber-pill\);\s*color:\s*#DC2626\s*!important;/s', $adminHtml);
         $this->assertMatchesRegularExpression('/\.vm-date-expiry\.is-warn\s*\{[^}]*color:\s*#DC2626\s*!important;/s', $adminHtml);
+    }
+
+    public function test_vault_hub_removes_monitoring_and_restricts_to_admin_while_admin_vault_management_includes_full_notifications_and_activity_log(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Vault Only Operator', 'username' => 'vault_no_mon']);
+        $admin = $this->createUser('ADMIN', ['name' => 'Root Vault Admin', 'username' => 'vault_mon_admin']);
+        $multiUser = $this->createUser('MULTI_USER', [
+            'username' => 'multi_mon_blocked',
+            'permissions' => ['view_vault_hub_home', 'view_vault_hub_notifications', 'view_vault_hub_activity_log'],
+        ]);
+
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $today = VaultDocument::todayIst();
+
+        $vaultSession = ['auth_user' => $vaultUser->toArray()];
+
+        // Upload an expired insurance policy + active certificate as VAULT_HUB user (generates upload logs & expiry notifications)
+        $this->withSession($vaultSession)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'BOILER INSURANCE 2026',
+            'purchase_from' => 'NEW INDIA ASSURANCE',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->copy()->subYear()->toDateString(),
+            'expiry_date' => $today->copy()->subDays(3)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('boiler-ins.pdf', 'bins'),
+        ])->assertStatus(201);
+
+        $this->withSession($vaultSession)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'ISO COMPLIANCE CERT',
+            'purchase_from' => 'TUV INDIA',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'is_lifetime' => '1',
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('iso-cert.pdf', 'iso1'),
+        ])->assertStatus(201);
+
+        // 1. /vault_hub/* sidebar & topbar have NO Monitoring section, NO bell icon, NO notifications/activity links
+        foreach (['/vault_hub/home', '/vault_hub/certificates', '/vault_hub/insurance', '/vault_hub/other-documents'] as $uri) {
+            $vhHtml = $this->withSession($vaultSession)->get($uri)->assertStatus(200)->getContent();
+            $this->assertSame(4, substr_count($vhHtml, 'class="cv-nav-link'), "Expected 4 sidebar links on {$uri}");
+            $this->assertStringNotContainsString('<div class="cv-nav-group-label">Monitoring</div>', $vhHtml);
+            $this->assertStringNotContainsString('/vault_hub/notifications', $vhHtml);
+            $this->assertStringNotContainsString('/vault_hub/activity-log', $vhHtml);
+            $this->assertStringNotContainsString('id="cv-header-notif-badge"', $vhHtml);
+            $this->assertStringNotContainsString('All Alerts', $vhHtml);
+        }
+
+        // 2. Direct /vault_hub/notifications* and /vault_hub/activity-log blocked for VAULT_HUB and non-ADMIN users, allowed for ADMIN
+        $this->withSession($vaultSession)->get('/vault_hub/notifications')->assertStatus(403);
+        $this->withSession($vaultSession)->get('/vault_hub/activity-log')->assertStatus(403);
+        $this->withSession($vaultSession)->postJson('/vault_hub/notifications/read-all')->assertStatus(403);
+        $this->withSession(['auth_user' => array_merge($multiUser->toArray(), ['login_slug' => 'multi_user'])])
+            ->get('/vault_hub/notifications')->assertStatus(403);
+        $this->withSession(['auth_user' => array_merge($multiUser->toArray(), ['login_slug' => 'multi_user'])])
+            ->get('/vault_hub/activity-log')->assertStatus(403);
+        $this->withSession(['auth_user' => $admin->toArray()])->get('/vault_hub/notifications')->assertStatus(200);
+        $this->withSession(['auth_user' => $admin->toArray()])->get('/vault_hub/activity-log')->assertStatus(200);
+
+        // 3. /admin/vault-management renders BOTH full Notifications & Expiry Milestones and full Activity Log
+        $adminSession = ['auth_user' => $admin->toArray()];
+        $vmHtml = $this->withSession($adminSession)->get('/admin/vault-management')->assertStatus(200)->getContent();
+
+        $this->assertStringContainsString('id="section-notifications"', $vmHtml);
+        $this->assertStringContainsString('id="section-activity-log"', $vmHtml);
+        $this->assertStringContainsString('Notifications &amp; Expiry Milestones', $vmHtml);
+        $this->assertStringContainsString('Vault Activity Log', $vmHtml);
+        $this->assertStringContainsString('Expiring Soon (', $vmHtml);
+        $this->assertStringContainsString('Expired (', $vmHtml);
+        $this->assertStringContainsString('New Uploads (', $vmHtml);
+        $this->assertStringContainsString('Mark All as Read', $vmHtml);
+        $this->assertStringContainsString('vmMarkNotificationRead(', $vmHtml);
+        $this->assertStringContainsString('name="notif_search"', $vmHtml);
+        $this->assertStringContainsString('name="notif_read"', $vmHtml);
+        $this->assertStringContainsString('name="act_from"', $vmHtml);
+        $this->assertStringContainsString('name="act_to"', $vmHtml);
+        $this->assertStringContainsString('name="act_user"', $vmHtml);
+        $this->assertStringContainsString('name="act_type"', $vmHtml);
+        $this->assertStringContainsString('name="act_cat"', $vmHtml);
+        $this->assertStringContainsString('name="act_search"', $vmHtml);
+        $this->assertStringContainsString('BOILER INSURANCE 2026', $vmHtml);
+        $this->assertStringContainsString('ISO COMPLIANCE CERT', $vmHtml);
+        $this->assertStringContainsString('Vault Only Operator', $vmHtml);
+
+        // 4. Notifications & Activity Log filters inside /admin/vault-management isolate records accurately
+        $notifFiltered = $this->withSession($adminSession)
+            ->get('/admin/vault-management?notif_type=EXPIRED&notif_read=unread')
+            ->assertStatus(200)
+            ->getContent();
+        $notifSectionPos = strpos($notifFiltered, 'id="section-notifications"');
+        $actSectionPos = strpos($notifFiltered, 'id="section-activity-log"');
+        $this->assertNotFalse($notifSectionPos);
+        $this->assertNotFalse($actSectionPos);
+        $notifSlice = substr($notifFiltered, $notifSectionPos, $actSectionPos - $notifSectionPos);
+        $this->assertStringContainsString('BOILER INSURANCE 2026', $notifSlice);
+        $this->assertStringNotContainsString('ISO COMPLIANCE CERT', $notifSlice);
+
+        $actFiltered = $this->withSession($adminSession)
+            ->get('/admin/vault-management?act_type=DOCUMENT_UPLOADED&act_cat=' . $certCat->id)
+            ->assertStatus(200)
+            ->getContent();
+        $actPos2 = strpos($actFiltered, 'id="section-activity-log"');
+        $this->assertNotFalse($actPos2);
+        $actSlice = substr($actFiltered, $actPos2);
+        $this->assertStringContainsString('ISO COMPLIANCE CERT', $actSlice);
+        $this->assertStringNotContainsString('BOILER INSURANCE 2026', $actSlice);
+
+        // 5. Admin marks notifications read via /admin/vault-hub/notifications/* and /admin/vault-management reflects 0 unread
+        $notifRow = VaultNotification::where('document_name', 'BOILER INSURANCE 2026')->where('is_resolved', false)->firstOrFail();
+        $this->withSession($adminSession)
+            ->postJson("/admin/vault-hub/notifications/{$notifRow->id}/read")
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $this->withSession($adminSession)
+            ->postJson('/admin/vault-hub/notifications/read-all')
+            ->assertStatus(200)
+            ->assertJson(['success' => true, 'unread_count' => 0]);
+
+        $afterReadHtml = $this->withSession($adminSession)->get('/admin/vault-management')->assertStatus(200)->getContent();
+        $this->assertStringNotContainsString('Mark All as Read', $afterReadHtml);
+    }
+
+    public function test_admin_sidebar_vault_dropdown_shows_all_pages_inside_admin_layout_and_admin_popups_work_end_to_end(): void
+    {
+        Storage::fake('local');
+        $admin = $this->createUser('ADMIN', ['name' => 'Admin Dropdown Verifier', 'username' => 'admin_vault_dd']);
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $today = VaultDocument::todayIst();
+        $adminSession = ['auth_user' => $admin->toArray()];
+
+        // 1. Admin sidebar turns Vault Management into an auto-open dropdown showing all 7 Vault pages inside Admin layout
+        $adminVaultUrls = [
+            '/admin/vault-management' => 'All-in-One Overview',
+            '/admin/vault-hub/home' => 'Dashboard',
+            '/admin/vault-hub/certificates' => 'Certificates &amp; Licenses',
+            '/admin/vault-hub/insurance' => 'Insurance',
+            '/admin/vault-hub/other-documents' => 'Other Documents',
+            '/admin/vault-hub/notifications' => 'Notifications',
+            '/admin/vault-hub/activity-log' => 'Activity Log',
+        ];
+
+        foreach ($adminVaultUrls as $url => $expectedLabel) {
+            $html = $this->withSession($adminSession)->get($url)->assertStatus(200)->getContent();
+            $this->assertStringContainsString('id="admin-sidebar"', $html, "Expected Admin sidebar on {$url}");
+            $this->assertStringContainsString('id="vault-mgmt-toggle"', $html, "Expected Vault Management accordion toggle on {$url}");
+            $this->assertStringContainsString('id="vault-mgmt-submenu"', $html, "Expected Vault Management dropdown submenu on {$url}");
+            $this->assertStringContainsString('All-in-One Overview', $html);
+            $this->assertStringContainsString('/admin/vault-hub/home', $html);
+            $this->assertStringContainsString('/admin/vault-hub/certificates', $html);
+            $this->assertStringContainsString('/admin/vault-hub/insurance', $html);
+            $this->assertStringContainsString('/admin/vault-hub/other-documents', $html);
+            $this->assertStringContainsString('/admin/vault-hub/notifications', $html);
+            $this->assertStringContainsString('/admin/vault-hub/activity-log', $html);
+            $this->assertStringNotContainsString('class="cv-sidebar"', $html, "Should not swap out Admin sidebar for standalone cv-sidebar on {$url}");
+        }
+
+        // 2. /admin/vault-management renders all popup modals and triggers for Admin (Upload, Edit, Renew, Update, Add Media, Stop, Preview)
+        $vmHtml = $this->withSession($adminSession)->get('/admin/vault-management')->assertStatus(200)->getContent();
+        foreach (['cv-upload-modal', 'cv-version-modal', 'cv-renew-modal', 'cv-stop-modal', 'cv-add-media-modal', 'cv-edit-modal', 'cv-preview-modal'] as $modalId) {
+            $this->assertStringContainsString("id=\"{$modalId}\"", $vmHtml);
+        }
+
+        // 3. Admin executes real Upload, Edit, Renew, Stop & Resume via Admin endpoints
+        $upRes = $this->withSession($adminSession)->postJson('/admin/vault-hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'ADMIN TRUCK POLICY',
+            'purchase_from' => 'ICICI LOMBARD',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->copy()->subMonths(11)->toDateString(),
+            'expiry_date' => $today->copy()->addDays(5)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('admin-truck-v1.pdf', 'admv1'),
+        ])->assertStatus(201)->assertJson(['success' => true]);
+        $docId = (int) $upRes->json('document.id');
+
+        $this->withSession($adminSession)->postJson("/admin/vault-hub/document/{$docId}/edit", [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'ADMIN TRUCK POLICY UPDATED',
+            'purchase_from' => 'ICICI LOMBARD',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->copy()->subMonths(11)->toDateString(),
+            'expiry_date' => $today->copy()->addDays(6)->toDateString(),
+            'payment_mode' => 'Bank',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $this->withSession($adminSession)->postJson("/admin/vault-hub/document/{$docId}/renew", [
+            'document_name' => 'ADMIN TRUCK POLICY UPDATED',
+            'purchase_from' => 'ICICI LOMBARD',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addYear()->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('admin-truck-v2.pdf', 'admv2'),
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $this->withSession($adminSession)->postJson("/admin/vault-hub/document/{$docId}/stop", [
+            'reason' => 'Vehicle sold',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $this->withSession($adminSession)->postJson("/admin/vault-hub/document/{$docId}/resume")
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+    }
+
+    public function test_admin_sidebar_places_notifications_and_activity_logs_at_bottom(): void
+    {
+        $admin = $this->createUser('ADMIN', ['name' => 'Admin Sidebar Order User', 'username' => 'admin_sidebar_order']);
+        $adminSession = ['auth_user' => $admin->toArray()];
+
+        foreach (['/admin/home', '/admin/vault-management'] as $url) {
+            $html = $this->withSession($adminSession)->get($url)->assertStatus(200)->getContent();
+
+            $sidebarStart = strpos($html, 'id="admin-sidebar"');
+            $logoutStart = strpos($html, 'id="admin-logout-form"');
+            $this->assertNotFalse($sidebarStart, "Sidebar missing on {$url}");
+            $this->assertNotFalse($logoutStart, "Logout form missing on {$url}");
+
+            $sidebarHtml = substr($html, $sidebarStart, $logoutStart - $sidebarStart);
+
+            $cashierPos = strpos($sidebarHtml, '/admin/cashier-overview');
+            $vaultPos = strpos($sidebarHtml, 'id="vault-mgmt-toggle"');
+            $attPos = strpos($sidebarHtml, 'id="att-toggle"');
+            $notifPos = strpos($sidebarHtml, 'href="' . url('/admin/notifications') . '"');
+            $logsPos = strpos($sidebarHtml, 'href="' . url('/admin/logs') . '"');
+
+            $this->assertNotFalse($cashierPos);
+            $this->assertNotFalse($vaultPos);
+            $this->assertNotFalse($attPos);
+            $this->assertNotFalse($notifPos);
+            $this->assertNotFalse($logsPos);
+
+            $this->assertGreaterThan($cashierPos, $vaultPos, "Vault Management should follow Cashier Overview on {$url}");
+            $this->assertGreaterThan($vaultPos, $attPos, "Attendance & HR should follow Vault Management on {$url}");
+            $this->assertGreaterThan($attPos, $notifPos, "Notifications should sit below Attendance & HR at sidebar bottom on {$url}");
+            $this->assertGreaterThan($notifPos, $logsPos, "Activity Logs should sit below Notifications at sidebar bottom on {$url}");
+        }
     }
 }

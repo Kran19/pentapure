@@ -231,20 +231,20 @@
         'Admin Panel' => [
             'icon' => '🏢',
             'short' => 'Admin',
-            'desc' => 'Dashboard, Users, Stock, PO, Overview & Logs',
+            'desc' => 'Dashboard, Users, Stock, PO, Overview, Notifications & Logs',
             'modules' => [
-                ['key' => 'admin_dashboard', 'name' => 'Admin Dashboard', 'url' => '/admin/dashboard'],
-                ['key' => 'admin_users', 'name' => 'Users & Hierarchy', 'url' => '/admin/users'],
-                ['key' => 'admin_products', 'name' => 'Products Master', 'url' => '/admin/products'],
-                ['key' => 'admin_stock', 'name' => 'Live Stock', 'url' => '/admin/stock'],
-                ['key' => 'admin_po', 'name' => 'Purchase Requests', 'url' => '/admin/po'],
-                ['key' => 'admin_logs', 'name' => 'Activity Logs', 'url' => '/admin/logs'],
-                ['key' => 'admin_grades', 'name' => 'Grades Master', 'url' => '/admin/grades'],
-                ['key' => 'admin_locations', 'name' => 'Storage Location', 'url' => '/admin/locations'],
-                ['key' => 'admin_dispatch_activity', 'name' => 'Dispatch Overview', 'url' => '/admin/dispatch-activity'],
-                ['key' => 'admin_cashier_overview', 'name' => 'Cashier Overview', 'url' => '/admin/cashier-overview'],
-                ['key' => 'admin_categories', 'name' => 'Expense Categories', 'url' => '/admin/categories'],
-                ['key' => 'admin_notifications', 'name' => 'Notifications', 'url' => '/admin/notifications'],
+                ['key' => 'admin_dashboard', 'name' => 'Admin Dashboard', 'url' => '/dashboard'],
+                ['key' => 'admin_users', 'name' => 'Users & Hierarchy', 'url' => '/users'],
+                ['key' => 'admin_stock', 'name' => 'Live Stock', 'url' => '/stock'],
+                ['key' => 'admin_products', 'name' => 'Products Master', 'url' => '/products'],
+                ['key' => 'admin_grades', 'name' => 'Grades Master', 'url' => '/grades'],
+                ['key' => 'admin_locations', 'name' => 'Storage Location', 'url' => '/locations'],
+                ['key' => 'admin_po', 'name' => 'Purchase Requests', 'url' => '/po'],
+                ['key' => 'admin_dispatch_activity', 'name' => 'Dispatch Overview', 'url' => '/dispatch-activity'],
+                ['key' => 'admin_cashier_overview', 'name' => 'Cashier Overview', 'url' => '/cashier-overview'],
+                ['key' => 'admin_categories', 'name' => 'Expense Categories', 'url' => '/categories'],
+                ['key' => 'admin_notifications', 'name' => 'Notifications', 'url' => '/notifications'],
+                ['key' => 'admin_logs', 'name' => 'Activity Logs', 'url' => '/logs'],
             ],
         ],
         'Stock Manager Panel' => [
@@ -252,14 +252,14 @@
             'short' => 'Stock Management',
             'desc' => 'Home, Stock Action, Live Stock, PO, History & Masters',
             'modules' => [
-                ['key' => 'stock_manager_home', 'name' => 'Stock Manager Home', 'url' => '/stock_manager/home'],
-                ['key' => 'stock_manager_action', 'name' => 'Stock Action', 'url' => '/stock_manager/action'],
-                ['key' => 'stock_manager_stock', 'name' => 'Live Stock View', 'url' => '/stock_manager/stock'],
-                ['key' => 'stock_manager_po', 'name' => 'Purchase Orders', 'url' => '/stock_manager/po'],
-                ['key' => 'stock_manager_history', 'name' => 'Stock Manager History', 'url' => '/stock_manager/history'],
-                ['key' => 'stock_manager_products', 'name' => 'Products Master', 'url' => '/stock_manager/products'],
-                ['key' => 'stock_manager_grades', 'name' => 'Grades Master', 'url' => '/stock_manager/grades'],
-                ['key' => 'stock_manager_locations', 'name' => 'Storage Location', 'url' => '/stock_manager/locations'],
+                ['key' => 'stock_manager_home', 'name' => 'Stock Manager Home', 'url' => '/home'],
+                ['key' => 'stock_manager_action', 'name' => 'Stock Action', 'url' => '/stock-manager/action'],
+                ['key' => 'stock_manager_stock', 'name' => 'Live Stock View', 'url' => '/stock-manager/stock'],
+                ['key' => 'stock_manager_po', 'name' => 'Purchase Orders', 'url' => '/stock-manager/po'],
+                ['key' => 'stock_manager_history', 'name' => 'Stock Manager History', 'url' => '/stock-manager/history'],
+                ['key' => 'stock_manager_products', 'name' => 'Products Master', 'url' => '/stock-manager/products'],
+                ['key' => 'stock_manager_grades', 'name' => 'Grades Master', 'url' => '/stock-manager/grades'],
+                ['key' => 'stock_manager_locations', 'name' => 'Storage Location', 'url' => '/stock-manager/locations'],
             ],
         ],
         'Sales Panel' => [
@@ -297,26 +297,27 @@
         'Attendance & HR Panel' => [
             'icon' => '👥',
             'short' => 'Attendance & HR',
-            'desc' => 'Dashboard, Departments, Workers, Daily Entry & Payroll',
+            'desc' => 'Dashboard, Daily Entry, Departments, Workers & Payroll',
             'modules' => [
                 ['key' => 'attendance_dashboard', 'name' => 'Attendance Dashboard', 'url' => '/attendance/dashboard'],
+                ['key' => 'attendance_daily', 'name' => 'Daily Attendance Entry', 'url' => '/attendance/daily'],
                 ['key' => 'attendance_departments', 'name' => 'Departments Master', 'url' => '/attendance/departments'],
                 ['key' => 'attendance_workers', 'name' => 'Workers Master', 'url' => '/attendance/workers'],
-                ['key' => 'attendance_daily', 'name' => 'Daily Attendance Entry', 'url' => '/attendance/daily'],
                 ['key' => 'attendance_reports', 'name' => 'Reports & Payroll', 'url' => '/attendance/reports'],
             ],
         ],
         'Company Vault Panel' => [
             'icon' => '🛡️',
             'short' => 'Company Vault',
-            'desc' => 'Vault Management, Certificates, Insurance, Docs & Logs',
+            'desc' => 'Vault Management, Dashboard, Certificates, Insurance, Docs, Notifications & Log',
             'modules' => [
-                ['key' => 'vault_hub_home', 'name' => 'Dashboard', 'url' => '/vault_hub/home'],
-                ['key' => 'vault_hub_certificates', 'name' => 'Certificates & Licenses', 'url' => '/vault_hub/certificates'],
-                ['key' => 'vault_hub_insurance', 'name' => 'Insurance', 'url' => '/vault_hub/insurance'],
-                ['key' => 'vault_hub_other_documents', 'name' => 'Other Documents', 'url' => '/vault_hub/other-documents'],
-                ['key' => 'vault_hub_notifications', 'name' => 'Notifications', 'url' => '/vault_hub/notifications'],
-                ['key' => 'vault_hub_activity_log', 'name' => 'Activity Log', 'url' => '/vault_hub/activity-log'],
+                ['key' => 'admin_company_vault', 'name' => 'Vault Management', 'url' => '/vault-management'],
+                ['key' => 'vault_hub_home', 'name' => 'Dashboard', 'url' => '/vault-hub/home'],
+                ['key' => 'vault_hub_certificates', 'name' => 'Certificates & Licenses', 'url' => '/vault-hub/certificates'],
+                ['key' => 'vault_hub_insurance', 'name' => 'Insurance', 'url' => '/vault-hub/insurance'],
+                ['key' => 'vault_hub_other_documents', 'name' => 'Other Documents', 'url' => '/vault-hub/other-documents'],
+                ['key' => 'vault_hub_notifications', 'name' => 'Notifications', 'url' => '/vault-hub/notifications'],
+                ['key' => 'vault_hub_activity_log', 'name' => 'Activity Log', 'url' => '/vault-hub/activity-log'],
             ],
         ],
     ];
@@ -394,7 +395,7 @@
           </div>
           <div class="perm-group-body" style="display:none; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:0.6rem; padding:0.8rem;">
             @foreach($modules as $m)
-              <div style="display:flex; justify-content:space-between; align-items:center; padding:0.55rem 0.8rem; border:1px solid #f1f5f9; border-radius:6px; background:#ffffff; gap:8px;">
+              <div class="perm-module-row" data-module="{{ $m['key'] }}" style="display:flex; justify-content:space-between; align-items:center; padding:0.55rem 0.8rem; border:1px solid #f1f5f9; border-radius:6px; background:#ffffff; gap:8px;">
                 <div style="min-width:0;">
                   <div style="font-weight:600; font-size:0.85rem; color:#1e293b;">{{ $m['name'] }}</div>
                   <div style="font-size:0.74rem; color:#94a3b8; font-family:monospace;">{{ $m['url'] }}</div>
@@ -742,8 +743,14 @@ function togglePermDrawer(groupSlug, event) {
 function setGroupMode(groupSlug, mode) {
   const card = document.getElementById(groupSlug);
   if (!card) return;
-  const viewCbs = card.querySelectorAll('.perm-view-cb');
-  const editCbs = card.querySelectorAll('.perm-edit-cb');
+  const viewCbs = Array.from(card.querySelectorAll('.perm-view-cb')).filter(cb => {
+    const row = cb.closest('.perm-module-row');
+    return !row || row.style.display !== 'none';
+  });
+  const editCbs = Array.from(card.querySelectorAll('.perm-edit-cb')).filter(cb => {
+    const row = cb.closest('.perm-module-row');
+    return !row || row.style.display !== 'none';
+  });
   const body = card.querySelector('.perm-group-body');
   const icon = card.querySelector('.drawer-toggle-icon');
 
@@ -767,8 +774,14 @@ function setGroupMode(groupSlug, mode) {
 function toggleGroupPerms(groupSlug, check) {
   const card = document.getElementById(groupSlug);
   if (!card) return;
-  const viewCbs = card.querySelectorAll('.perm-view-cb');
-  const editCbs = card.querySelectorAll('.perm-edit-cb');
+  const viewCbs = Array.from(card.querySelectorAll('.perm-view-cb')).filter(cb => {
+    const row = cb.closest('.perm-module-row');
+    return !row || row.style.display !== 'none';
+  });
+  const editCbs = Array.from(card.querySelectorAll('.perm-edit-cb')).filter(cb => {
+    const row = cb.closest('.perm-module-row');
+    return !row || row.style.display !== 'none';
+  });
   viewCbs.forEach(cb => cb.checked = check);
   editCbs.forEach(cb => cb.checked = check);
   if (check) {
@@ -830,7 +843,10 @@ function onDeptChecklistToggle(cb) {
     // Default newly selected department to View-Only across all its pages so it works immediately
     const existingChecked = permCard.querySelectorAll('.perm-view-cb:checked, .perm-edit-cb:checked').length;
     if (existingChecked === 0) {
-      permCard.querySelectorAll('.perm-view-cb').forEach(v => v.checked = true);
+      permCard.querySelectorAll('.perm-view-cb').forEach(v => {
+        const row = v.closest('.perm-module-row');
+        if (!row || row.style.display !== 'none') v.checked = true;
+      });
     }
   } else {
     permCard.style.display = 'none';
@@ -857,11 +873,15 @@ function syncGroupSelectAll(groupSlug) {
   const card = document.getElementById(groupSlug);
   if (!card) return;
   const groupSelectAll = card.querySelector('.group-select-all-cb');
-  const allCbs = card.querySelectorAll('.perm-view-cb, .perm-edit-cb');
+  const isVisibleCb = cb => {
+    const row = cb.closest('.perm-module-row');
+    return !row || row.style.display !== 'none';
+  };
+  const allCbs = Array.from(card.querySelectorAll('.perm-view-cb, .perm-edit-cb')).filter(isVisibleCb);
   if (allCbs.length === 0) return;
-  const viewChecked = card.querySelectorAll('.perm-view-cb:checked').length;
-  const editChecked = card.querySelectorAll('.perm-edit-cb:checked').length;
-  const checkedCbs = card.querySelectorAll('.perm-view-cb:checked, .perm-edit-cb:checked');
+  const viewChecked = Array.from(card.querySelectorAll('.perm-view-cb:checked')).filter(isVisibleCb).length;
+  const editChecked = Array.from(card.querySelectorAll('.perm-edit-cb:checked')).filter(isVisibleCb).length;
+  const checkedCbs = allCbs.filter(cb => cb.checked);
   if (groupSelectAll) groupSelectAll.checked = (allCbs.length === checkedCbs.length);
 
   const badge = card.querySelector('.drawer-status-badge');
@@ -881,7 +901,7 @@ function syncGroupSelectAll(groupSlug) {
 
   const pill = document.getElementById('dept-pill-' + groupSlug);
   if (pill) {
-    const totalPages = card.querySelectorAll('.perm-view-cb').length;
+    const totalPages = Array.from(card.querySelectorAll('.perm-view-cb')).filter(isVisibleCb).length;
     if (checkedCbs.length > 0) {
       pill.innerText = viewChecked + ' View · ' + editChecked + ' Edit';
     } else {
@@ -919,9 +939,13 @@ function toggleAllPerms(type, check) {
     const body = card.querySelector('.perm-group-body');
     const icon = card.querySelector('.drawer-toggle-icon');
 
+    const isVisibleRow = cb => {
+      const row = cb.closest('.perm-module-row');
+      return !row || row.style.display !== 'none';
+    };
     if (type === 'view') {
       card.querySelectorAll('.perm-view-cb').forEach(cb => {
-        cb.checked = check;
+        if (isVisibleRow(cb)) cb.checked = check;
       });
       if (check) {
         card.querySelectorAll('.perm-edit-cb').forEach(cb => {
@@ -934,11 +958,11 @@ function toggleAllPerms(type, check) {
       }
     } else if (type === 'edit') {
       card.querySelectorAll('.perm-edit-cb').forEach(cb => {
-        cb.checked = check;
+        if (isVisibleRow(cb)) cb.checked = check;
       });
       if (check) {
         card.querySelectorAll('.perm-view-cb').forEach(cb => {
-          cb.checked = true;
+          if (isVisibleRow(cb)) cb.checked = true;
         });
       }
       if (check && body) {
@@ -1061,6 +1085,17 @@ function toggleRoleFields(role) {
       }
     });
 
+    const vaultStandaloneHidden = ['admin_company_vault', 'vault_hub_notifications', 'vault_hub_activity_log'];
+    document.querySelectorAll('.perm-module-row').forEach(row => {
+      const mod = row.dataset.module || '';
+      if (role === 'VAULT_HUB' && vaultStandaloneHidden.includes(mod)) {
+        row.style.display = 'none';
+        row.querySelectorAll('.perm-view-cb, .perm-edit-cb').forEach(cb => cb.checked = false);
+      } else {
+        row.style.display = 'flex';
+      }
+    });
+
     if (role === 'STOCK_MANAGER' && !editingUserId) {
       document.querySelectorAll('.perm-view-cb, .perm-edit-cb').forEach(cb => {
         const modKey = cb.dataset.module;
@@ -1080,7 +1115,7 @@ function toggleRoleFields(role) {
     } else if (role === 'VAULT_HUB' && !editingUserId) {
       document.querySelectorAll('.perm-view-cb, .perm-edit-cb').forEach(cb => {
         const modKey = cb.dataset.module;
-        cb.checked = Boolean(modKey && modKey.startsWith('vault_hub_'));
+        cb.checked = Boolean(modKey && modKey.startsWith('vault_hub_') && !vaultStandaloneHidden.includes(modKey));
       });
       const vhCard = document.getElementById('perm-group-company-vault-panel');
       if (vhCard) {
@@ -1157,6 +1192,11 @@ function adminEditUser(user) {
   const hasGranular = normalizedPerms.some(p => typeof p === 'string' && (p.startsWith('view_') || p.startsWith('edit_')));
 
   document.querySelectorAll('.perm-view-cb').forEach(cb => {
+    const row = cb.closest('.perm-module-row');
+    if (row && row.style.display === 'none') {
+      cb.checked = false;
+      return;
+    }
     const modKey = (cb.dataset.module || '').toLowerCase().trim();
     const val = (cb.value || '').toLowerCase().trim();
     const hasModPerm = (isLegacyFullVaultHub && modKey.startsWith('vault_hub_'))
@@ -1169,6 +1209,11 @@ function adminEditUser(user) {
     cb.checked = hasModPerm;
   });
   document.querySelectorAll('.perm-edit-cb').forEach(cb => {
+    const row = cb.closest('.perm-module-row');
+    if (row && row.style.display === 'none') {
+      cb.checked = false;
+      return;
+    }
     const modKey = (cb.dataset.module || '').toLowerCase().trim();
     const val = (cb.value || '').toLowerCase().trim();
     const hasModEdit = (isLegacyFullVaultHub && modKey.startsWith('vault_hub_'))
@@ -1255,12 +1300,14 @@ function adminSaveUser() {
   if (selectedRole === 'SUB_ADMIN' || selectedRole === 'MULTI_USER' || selectedRole === 'STOCK_MANAGER' || selectedRole === 'VAULT_HUB') {
     document.querySelectorAll('.perm-view-cb:checked').forEach(cb => {
       const card = cb.closest('.perm-group-card');
-      if (card && card.style.display === 'none') return;
+      const row = cb.closest('.perm-module-row');
+      if ((card && card.style.display === 'none') || (row && row.style.display === 'none')) return;
       if (!perms.includes(cb.value)) perms.push(cb.value);
     });
     document.querySelectorAll('.perm-edit-cb:checked').forEach(cb => {
       const card = cb.closest('.perm-group-card');
-      if (card && card.style.display === 'none') return;
+      const row = cb.closest('.perm-module-row');
+      if ((card && card.style.display === 'none') || (row && row.style.display === 'none')) return;
       if (!perms.includes(cb.value)) perms.push(cb.value);
     });
   }

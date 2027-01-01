@@ -1,6 +1,15 @@
-@extends('layouts.vault')
+@php
+  $useAdminShell = in_array(strtoupper((string)(session('auth_user')['role'] ?? '')), ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'], true)
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'admin')
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'sub_admin')
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'multi_user');
+@endphp
+@extends($useAdminShell ? 'layouts.admin' : 'layouts.vault')
 
 @section('content')
+@if($useAdminShell)
+  @include('vault_hub.partials.admin_bridge_open')
+@endif
 @php
   $vaultRoute = $activeVaultPage;
   $curStatus = strtolower($filters['status'] ?? '');
@@ -65,7 +74,7 @@
     </div>
   </a>
 
-  <a href="{{ url($vaultBasePath . '/activity-log?activity_type=DOCUMENT_UPLOADED' . ($activeCategory ? '&category_id=' . $activeCategory->id : '')) }}" class="cv-kpi-card">
+  <a href="{{ url($vaultBasePath . '/' . ($activeCategory?->slug ?? 'home')) }}" class="cv-kpi-card">
     <div class="cv-kpi-top">
       <span class="cv-kpi-label">{{ $kpiLabels['month'] }}</span>
       <span class="cv-kpi-icon" style="background:#DCFCE7; color:#15803D;">
@@ -166,4 +175,7 @@
     'issuerMetaLabel' => 'Purchase From',
   ])
 </div>
+@if($useAdminShell)
+  @include('vault_hub.partials.admin_bridge_close')
+@endif
 @endsection

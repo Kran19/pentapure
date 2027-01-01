@@ -1,6 +1,15 @@
-@extends('layouts.vault')
+@php
+  $useAdminShell = in_array(strtoupper((string)(session('auth_user')['role'] ?? '')), ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'], true)
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'admin')
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'sub_admin')
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'multi_user');
+@endphp
+@extends($useAdminShell ? 'layouts.admin' : 'layouts.vault')
 
 @section('content')
+@if($useAdminShell)
+  @include('vault_hub.partials.admin_bridge_open')
+@endif
 @php
   $curType = $filters['type'] ?? '';
   $curRead = $filters['read'] ?? '';
@@ -160,4 +169,7 @@ async function cvMarkAllNotificationsRead(btnEl) {
   }
 }
 </script>
+@if($useAdminShell)
+  @include('vault_hub.partials.admin_bridge_close')
+@endif
 @endsection

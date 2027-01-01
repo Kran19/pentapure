@@ -454,8 +454,8 @@ const app = {
       btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="spin" style="vertical-align: middle; margin-right:5px;"><circle cx="12" cy="12" r="10" opacity="0.25"></circle><path d="M12 2a10 10 0 0 1 10 10" opacity="0.75"></path></svg> Sending...`;
     }
 
-    const rolePrefix = this.currentUser.role.toLowerCase();
-    fetch(`/${rolePrefix}/po`, {
+    const rolePrefix = this.getCurrentSlug(this.currentUser?.role?.toLowerCase() || 'stock_manager');
+    fetch(`${this.getBaseUrl()}/${rolePrefix}/po`, {
       method: 'POST',
       headers: { 
         'Content-Type': 'application/json',
@@ -3456,7 +3456,10 @@ const app = {
       if (!result.isConfirmed) return;
       const p = result.value;
       const currentSlug = this.getCurrentSlug('cashier');
-      let url = `${this.getBaseUrl()}/${currentSlug}/history/pdf?include_bills=${p.include_bills}&site=${encodeURIComponent(p.site)}`;
+      const isCashierSubpath = (currentSlug === 'admin' || currentSlug.startsWith('admin') || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('multi_user'));
+      let url = isCashierSubpath
+        ? `${this.getBaseUrl()}/${currentSlug}/cashier/history/pdf?include_bills=${p.include_bills}&site=${encodeURIComponent(p.site)}`
+        : `${this.getBaseUrl()}/${currentSlug}/history/pdf?include_bills=${p.include_bills}&site=${encodeURIComponent(p.site)}`;
       if (p.from) url += `&from=${encodeURIComponent(p.from)}`;
       if (p.to) url += `&to=${encodeURIComponent(p.to)}`;
       if (p.specific_date) url += `&specific_date=${encodeURIComponent(p.specific_date)}`;
@@ -3536,7 +3539,9 @@ const app = {
     if (!amount || amount <= 0) return this.toast('Invalid amount', 'error');
 
     const currentSlug = this.getCurrentSlug('cashier');
-    const updateUrl = `${this.getBaseUrl()}/${currentSlug}/action/${id}`;
+    const updateUrl = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('multi_user'))
+      ? `${this.getBaseUrl()}/${currentSlug}/cashier/action/${id}`
+      : `${this.getBaseUrl()}/${currentSlug}/action/${id}`;
 
     fetch(updateUrl, {
       method: 'PUT',
@@ -4028,7 +4033,9 @@ const app = {
     const note = document.getElementById('edit-tx-note').value;
 
     const currentSlug = this.getCurrentSlug('cashier');
-    const updateUrl = `${this.getBaseUrl()}/${currentSlug}/action/${id}`;
+    const updateUrl = (currentSlug === 'admin' || currentSlug.startsWith('sub_admin') || currentSlug.startsWith('multi_user'))
+      ? `${this.getBaseUrl()}/${currentSlug}/cashier/action/${id}`
+      : `${this.getBaseUrl()}/${currentSlug}/action/${id}`;
 
     fetch(updateUrl, {
         method: 'PUT',

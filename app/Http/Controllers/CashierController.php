@@ -411,10 +411,24 @@ class CashierController extends Controller
         }
         $visibleIds = array_map('intval', $visibleIds);
 
-        $role = $user['role'] ?? '';
-        $isAllowed = in_array($role, ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || 
-                     ($bill->transaction && (int)$bill->transaction->user_id === (int)$user['id']) || 
-                     ($bill->transaction && in_array((int)$bill->transaction->user_id, $visibleIds));
+        $role = strtoupper((string) ($user['role'] ?? ''));
+        $isAllowed = ($role === 'ADMIN')
+            || ($bill->transaction && (int)$bill->transaction->user_id === (int)$user['id'])
+            || ($bill->transaction && in_array((int)$bill->transaction->user_id, $visibleIds));
+
+        if (!$isAllowed && in_array($role, ['SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER'], true)) {
+            $uPerms = $userModel?->permissions ?? ($user['permissions'] ?? []);
+            if (is_string($uPerms)) {
+                $uPerms = json_decode($uPerms, true) ?: [];
+            }
+            $norm = array_map(fn ($p) => strtolower(trim((string) $p)), is_array($uPerms) ? $uPerms : []);
+            foreach (['can_manage', 'cashier_action', 'view_cashier_action', 'edit_cashier_action', 'cashier_history', 'view_cashier_history', 'edit_cashier_history', 'cashier_ledger', 'view_cashier_ledger', 'edit_cashier_ledger', 'admin_cashier_overview', 'view_admin_cashier_overview', 'edit_admin_cashier_overview'] as $k) {
+                if (in_array($k, $norm, true)) {
+                    $isAllowed = true;
+                    break;
+                }
+            }
+        }
 
         if (!$isAllowed) {
             abort(403, 'Unauthorized to view this bill.');

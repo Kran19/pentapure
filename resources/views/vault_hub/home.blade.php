@@ -1,6 +1,15 @@
-@extends('layouts.vault')
+@php
+  $useAdminShell = in_array(strtoupper((string)(session('auth_user')['role'] ?? '')), ['ADMIN', 'SUB_ADMIN', 'MULTI_USER'], true)
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'admin')
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'sub_admin')
+      || str_starts_with(strtolower((string)(request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1))), 'multi_user');
+@endphp
+@extends($useAdminShell ? 'layouts.admin' : 'layouts.vault')
 
 @section('content')
+@if($useAdminShell)
+  @include('vault_hub.partials.admin_bridge_open')
+@endif
 {{-- A. FOUR PDF-EXACT 2-ROW KPI CARDS WITH STATUS PILLS --}}
 <div class="cv-kpi-grid">
   <a href="{{ url($vaultBasePath . '/home') }}" class="cv-kpi-card">
@@ -50,7 +59,7 @@
     </div>
   </a>
 
-  <a href="{{ url($vaultBasePath . '/activity-log?activity_type=DOCUMENT_UPLOADED') }}" class="cv-kpi-card">
+  <a href="{{ url($vaultBasePath . '/home') }}" class="cv-kpi-card">
     <div class="cv-kpi-top">
       <span class="cv-kpi-label">Uploaded This Month</span>
       <span class="cv-kpi-icon" style="background:#DCFCE7; color:#15803D;">
@@ -71,9 +80,6 @@
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
       <span>Expiry Reminders - Urgent Action Required ({{ $expiryReminders->count() }})</span>
     </div>
-    <a href="{{ url($vaultBasePath . '/notifications?type=EXPIRING_SOON') }}" class="cv-reminder-link">
-      All Alerts &rarr;
-    </a>
   </div>
 
   @forelse($expiryReminders as $rem)
@@ -152,4 +158,7 @@
     'issuerMetaLabel' => 'Purchase From',
   ])
 </div>
+@if($useAdminShell)
+  @include('vault_hub.partials.admin_bridge_close')
+@endif
 @endsection

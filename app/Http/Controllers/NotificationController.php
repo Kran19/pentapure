@@ -70,11 +70,26 @@ class NotificationController extends Controller
             }
         }
 
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
+        }
+
         $nowStr = \Carbon\Carbon::now()->toDateTimeString();
-        
-        \Illuminate\Support\Facades\DB::table('notifications')
+
+        $updated = \Illuminate\Support\Facades\DB::table('notifications')
             ->where('id', (string)$id)
+            ->where(function ($q) use ($user) {
+                $q->where('notifiable_id', (string)$user->id)
+                  ->orWhere('notifiable_id', (int)$user->id);
+            })
             ->update(['read_at' => $nowStr]);
+
+        if ($updated === 0) {
+            $exists = \Illuminate\Support\Facades\DB::table('notifications')->where('id', (string)$id)->exists();
+            if ($exists) {
+                return response()->json(['success' => false, 'message' => 'Unauthorized'], 403);
+            }
+        }
 
         return response()->json(['success' => true]);
     }
@@ -90,17 +105,18 @@ class NotificationController extends Controller
             if ($sessionUser) $user = \App\Models\User::find($sessionUser['id']);
         }
 
-        $nowStr = \Carbon\Carbon::now()->toDateTimeString();
-        if ($user) {
-            \Illuminate\Support\Facades\DB::table('notifications')
-                ->where('notifiable_id', $user->id)
-                ->whereNull('read_at')
-                ->update(['read_at' => $nowStr]);
-        } else {
-            \Illuminate\Support\Facades\DB::table('notifications')
-                ->whereNull('read_at')
-                ->update(['read_at' => $nowStr]);
+        if (!$user) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized'], 401);
         }
+
+        $nowStr = \Carbon\Carbon::now()->toDateTimeString();
+        \Illuminate\Support\Facades\DB::table('notifications')
+            ->where(function ($q) use ($user) {
+                $q->where('notifiable_id', (string)$user->id)
+                  ->orWhere('notifiable_id', (int)$user->id);
+            })
+            ->whereNull('read_at')
+            ->update(['read_at' => $nowStr]);
 
         return response()->json(['success' => true]);
     }

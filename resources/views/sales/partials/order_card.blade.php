@@ -100,16 +100,20 @@
 
     @include('partials.sales_note_box', ['note' => $dOrder['notes'] ?? '', 'label' => 'Sales Note', 'compact' => true, 'marginTop' => '0.75rem'])
 
+    @php
+      $cardSlug = (string) (request()->segment(1) === 'public' ? request()->segment(2) : request()->segment(1));
+      $cardSalesBase = str_starts_with(strtolower($cardSlug), 'sales') ? $cardSlug : ($cardSlug . '/sales');
+    @endphp
     <div style="display:flex; gap:8px; margin-top:0.85rem; justify-content:flex-end; flex-wrap:wrap;">
       @if($canEdit)
-        <a class="btn btn-sm" href="{{ url(request()->segment(1) . '/action?edit=' . $dOrder['id']) }}" onclick="event.stopPropagation()" style="width:auto; padding:0.35rem 0.8rem; font-size:0.75rem; background:var(--warning, #FFA500); color:#000; font-weight:600; text-decoration:none; border-radius:6px;">
+        <a class="btn btn-sm" href="{{ url($cardSalesBase . '/action?edit=' . $dOrder['id']) }}" onclick="event.stopPropagation()" style="width:auto; padding:0.35rem 0.8rem; font-size:0.75rem; background:var(--warning, #FFA500); color:#000; font-weight:600; text-decoration:none; border-radius:6px;">
           ✏️ Edit Order
         </a>
       @endif
-      <a class="btn btn-sm btn-secondary" href="{{ url((request()->segment(1) === 'sales' ? 'sales' : request()->segment(1) . '/sales') . '/order/pdf/' . $dOrder['id']) }}" target="_blank" onclick="event.stopPropagation()" style="width:auto; padding:0.35rem 0.8rem; font-size:0.75rem; text-decoration:none; border-radius:6px;">
+      <a class="btn btn-sm btn-secondary" href="{{ url($cardSalesBase . '/order/pdf/' . $dOrder['id']) }}" target="_blank" onclick="event.stopPropagation()" style="width:auto; padding:0.35rem 0.8rem; font-size:0.75rem; text-decoration:none; border-radius:6px;">
         📄 Order PDF
       </a>
-      <a class="btn btn-sm btn-secondary" href="{{ url(request()->segment(1) . '/history?q=' . $dOrder['id']) }}" onclick="event.stopPropagation()" style="width:auto; padding:0.35rem 0.8rem; font-size:0.75rem; text-decoration:none; border-radius:6px;">
+      <a class="btn btn-sm btn-secondary" href="{{ url($cardSalesBase . '/history?q=' . $dOrder['id']) }}" onclick="event.stopPropagation()" style="width:auto; padding:0.35rem 0.8rem; font-size:0.75rem; text-decoration:none; border-radius:6px;">
         🔍 History Details
       </a>
     </div>

@@ -51,6 +51,80 @@ class VaultHubController extends Controller
         return '/' . $seg1 . '/vault-hub';
     }
 
+    protected function assertMonitoringAccess(Request $request): void
+    {
+        $role = strtoupper((string) ($this->authUser()['role'] ?? ''));
+        $seg1 = strtolower((string) ($request->segment(1) === 'public' ? $request->segment(2) : $request->segment(1)));
+
+        if ($role === 'VAULT_HUB' || (str_starts_with($seg1, 'vault_hub') && $role !== 'ADMIN')) {
+            abort(403, 'Unauthorized. Vault Monitoring is available in Admin Vault Management only.');
+        }
+    }
+
+    /**
+     * Enforce per-category Vault permission so a user with Insurance-only cannot inspect, upload into,
+     * edit, renew, stop, resume, delete, or stream Certificates / Other Documents by ID tampering.
+     */
+    protected function assertVaultCategoryAccess(?VaultCategory $category, bool $requireWrite = false): void
+    {
+        $user = $this->authUser();
+        $role = strtoupper((string) ($user['role'] ?? ''));
+        if ($role === 'ADMIN') {
+            return;
+        }
+
+        $rawPerms = $user['permissions'] ?? [];
+        if (is_string($rawPerms)) {
+            $rawPerms = json_decode($rawPerms, true) ?: [];
+        }
+        $perms = array_map(fn ($p) => strtolower(trim((string) $p)), is_array($rawPerms) ? $rawPerms : []);
+
+        if (in_array('can_manage', $perms, true)) {
+            return;
+        }
+
+        if ($role === 'VAULT_HUB' && empty($perms)) {
+            return;
+        }
+
+        $slug = strtolower((string) ($category?->slug ?? ''));
+        $keys = match ($slug) {
+            VaultDocument::VAULT_CERTIFICATES => ['vault_hub_certificates', 'vault_hub_documents', 'vault_hub_home', 'admin_company_vault'],
+            VaultDocument::VAULT_INSURANCE => ['vault_hub_insurance', 'vault_hub_documents', 'vault_hub_home', 'admin_company_vault'],
+            VaultDocument::VAULT_OTHER => ['vault_hub_other_documents', 'vault_hub_documents', 'vault_hub_home', 'admin_company_vault'],
+            default => ['vault_hub_documents', 'vault_hub_home', 'admin_company_vault'],
+        };
+
+        $hasGranular = false;
+        foreach ($perms as $p) {
+            if (str_starts_with($p, 'view_') || str_starts_with($p, 'edit_')) {
+                $hasGranular = true;
+                break;
+            }
+        }
+
+        foreach ($keys as $k) {
+            if (
+                in_array('edit_' . $k, $perms, true)
+                || in_array('edit_module_' . $k, $perms, true)
+                || (!$hasGranular && (in_array($k, $perms, true) || in_array('module_' . $k, $perms, true)))
+            ) {
+                return;
+            }
+            if (
+                !$requireWrite && (
+                    in_array('view_' . $k, $perms, true)
+                    || in_array('module_' . $k, $perms, true)
+                    || in_array($k, $perms, true)
+                )
+            ) {
+                return;
+            }
+        }
+
+        abort(403, 'Unauthorized. You do not have permission for this Company Vault category.');
+    }
+
     protected function resolveIdParam($param1 = null, $param2 = null): int
     {
         $routeId = request()->route('id');
@@ -263,23 +337,22 @@ class VaultHubController extends Controller
         };
 
         $fullVaultKeys = ['vault_hub_home', 'vault_hub_documents', 'admin_company_vault'];
-        // Admin 1-page Vault Management is strictly View-Only (monitoring, preview & download only — no edit/upload/renew/stop/delete)
         $sectionPerms = [
             'insurance'     => [
                 'view' => $hasViewKey(array_merge(['vault_hub_insurance'], $fullVaultKeys)),
-                'edit' => false,
+                'edit' => $hasEditKey(array_merge(['vault_hub_insurance'], $fullVaultKeys)),
             ],
             'certificates'  => [
                 'view' => $hasViewKey(array_merge(['vault_hub_certificates'], $fullVaultKeys)),
-                'edit' => false,
+                'edit' => $hasEditKey(array_merge(['vault_hub_certificates'], $fullVaultKeys)),
             ],
             'other'         => [
                 'view' => $hasViewKey(array_merge(['vault_hub_other_documents'], $fullVaultKeys)),
-                'edit' => false,
+                'edit' => $hasEditKey(array_merge(['vault_hub_other_documents'], $fullVaultKeys)),
             ],
             'notifications' => [
                 'view' => $hasViewKey(array_merge(['vault_hub_notifications', 'vault_hub_reminders'], $fullVaultKeys)),
-                'edit' => false,
+                'edit' => $hasEditKey(array_merge(['vault_hub_notifications', 'vault_hub_reminders'], $fullVaultKeys)),
             ],
             'activity'      => [
                 'view' => $hasViewKey(array_merge(['vault_hub_activity_log'], $fullVaultKeys)),
@@ -388,74 +461,190 @@ class VaultHubController extends Controller
 
         $authUserId = isset($user['id']) ? (int) $user['id'] : null;
 
-        $recentNotifications = $sectionPerms['notifications']['view']
-            ? VaultNotification::with(['document.category'])
-                ->where('is_resolved', false)
-                ->when($search !== '', function (Builder $q) use ($search) {
-                    $like = '%' . $search . '%';
-                    $q->where(function (Builder $sub) use ($like) {
-                        $sub->where('title', 'like', $like)
-                            ->orWhere('document_name', 'like', $like)
-                            ->orWhere('category_name', 'like', $like)
-                            ->orWhere('message', 'like', $like)
-                            ->orWhereHas('document', fn ($dq) => $dq->where('title', 'like', $like));
-                    });
-                })
+        // Full Notifications & Expiry Milestones query (paginated & filterable inside Admin Vault Management)
+        $notifType = strtoupper(trim((string) $request->query('notif_type', '')));
+        $notifRead = strtolower(trim((string) $request->query('notif_read', '')));
+        $notifSearch = trim((string) $request->query('notif_search', ''));
+        $effectiveNotifSearch = $notifSearch !== '' ? $notifSearch : $search;
+
+        $notifCounts = [
+            'all'           => 0,
+            'expiring_soon' => 0,
+            'expired'       => 0,
+            'new_upload'    => 0,
+            'updated'       => 0,
+            'renewed'       => 0,
+            'unread'        => 0,
+        ];
+
+        $notificationsFeed = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 15, 1, [
+            'path' => $request->url(),
+            'pageName' => 'notif_page',
+        ]);
+
+        if ($sectionPerms['notifications']['view']) {
+            $notifQuery = VaultNotification::with(['document.category', 'document.versions'])
+                ->where('is_resolved', false);
+
+            if (in_array($notifType, [
+                VaultNotification::TYPE_EXPIRING_SOON,
+                VaultNotification::TYPE_EXPIRED,
+                VaultNotification::TYPE_NEW_UPLOAD,
+                VaultNotification::TYPE_UPDATED,
+                VaultNotification::TYPE_RENEWED,
+            ], true)) {
+                $notifQuery->where('type', $notifType);
+            }
+
+            if ($authUserId) {
+                if ($notifRead === 'unread') {
+                    $notifQuery->whereDoesntHave('reads', fn ($q) => $q->where('user_id', $authUserId));
+                } elseif ($notifRead === 'read') {
+                    $notifQuery->whereHas('reads', fn ($q) => $q->where('user_id', $authUserId));
+                }
+            }
+
+            if ($effectiveNotifSearch !== '') {
+                $like = '%' . $effectiveNotifSearch . '%';
+                $notifQuery->where(function (Builder $sub) use ($like) {
+                    $sub->where('title', 'like', $like)
+                        ->orWhere('document_name', 'like', $like)
+                        ->orWhere('category_name', 'like', $like)
+                        ->orWhere('message', 'like', $like)
+                        ->orWhereHas('document', fn ($dq) => $dq->where('title', 'like', $like));
+                });
+            }
+
+            $notificationsFeed = $notifQuery
                 ->orderByRaw("CASE priority WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 ELSE 4 END ASC")
                 ->orderByDesc('created_at')
-                ->limit(15)
-                ->get()
-            : collect();
+                ->paginate(15, ['*'], 'notif_page')
+                ->withQueryString();
 
-        $readNotifIds = ($sectionPerms['notifications']['view'] && $authUserId && $recentNotifications->isNotEmpty())
+            $notifCounts = [
+                'all'           => VaultNotification::where('is_resolved', false)->count(),
+                'expiring_soon' => VaultNotification::where('is_resolved', false)->where('type', VaultNotification::TYPE_EXPIRING_SOON)->count(),
+                'expired'       => VaultNotification::where('is_resolved', false)->where('type', VaultNotification::TYPE_EXPIRED)->count(),
+                'new_upload'    => VaultNotification::where('is_resolved', false)->where('type', VaultNotification::TYPE_NEW_UPLOAD)->count(),
+                'updated'       => VaultNotification::where('is_resolved', false)->where('type', VaultNotification::TYPE_UPDATED)->count(),
+                'renewed'       => VaultNotification::where('is_resolved', false)->where('type', VaultNotification::TYPE_RENEWED)->count(),
+                'unread'        => $this->notificationService->unreadCountForUser($authUserId),
+            ];
+        }
+
+        $readNotifIds = ($sectionPerms['notifications']['view'] && $authUserId && $notificationsFeed->isNotEmpty())
             ? DB::table('vault_notification_reads')
                 ->where('user_id', $authUserId)
-                ->whereIn('vault_notification_id', $recentNotifications->pluck('id'))
+                ->whereIn('vault_notification_id', $notificationsFeed->pluck('id'))
                 ->pluck('vault_notification_id')
                 ->flip()
                 ->all()
             : [];
 
-        $recentActivities = $sectionPerms['activity']['view']
-            ? VaultActivityLog::with(['user', 'document.category'])
-                ->when($search !== '', function (Builder $q) use ($search) {
-                    $like = '%' . $search . '%';
-                    $q->where(function (Builder $sub) use ($like) {
-                        $sub->where('document_name', 'like', $like)
-                            ->orWhere('category_name', 'like', $like)
-                            ->orWhere('description', 'like', $like)
-                            ->orWhere('user_name', 'like', $like);
-                    });
-                })
-                ->orderByDesc('created_at')
-                ->limit(15)
-                ->get()
-            : collect();
+        // Full Activity Log query (filterable & paginated inside Admin Vault Management)
+        $actFrom = trim((string) $request->query('act_from', ''));
+        $actTo = trim((string) $request->query('act_to', ''));
+        $actUser = trim((string) $request->query('act_user', ''));
+        $actType = strtoupper(trim((string) $request->query('act_type', '')));
+        $actCat = trim((string) $request->query('act_cat', ''));
+        $actSearch = trim((string) $request->query('act_search', ''));
+        $effectiveActSearch = $actSearch !== '' ? $actSearch : $search;
 
-        $unreadNotifCount = $sectionPerms['notifications']['view']
-            ? $this->notificationService->unreadCountForUser($authUserId)
-            : 0;
+        $activitiesFeed = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, [
+            'path' => $request->url(),
+            'pageName' => 'act_page',
+        ]);
+        $activityUsers = collect();
+
+        if ($sectionPerms['activity']['view']) {
+            $actQuery = VaultActivityLog::with(['user', 'document.category']);
+
+            if ($actFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $actFrom)) {
+                $actQuery->whereDate('created_at', '>=', $actFrom);
+            }
+            if ($actTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $actTo)) {
+                $actQuery->whereDate('created_at', '<=', $actTo);
+            }
+            if ($actUser !== '' && ctype_digit($actUser)) {
+                $actQuery->where('user_id', (int) $actUser);
+            }
+            if ($actType !== '' && array_key_exists($actType, VaultActivityLog::labels())) {
+                $actQuery->where('activity_type', $actType);
+            }
+            if ($actCat !== '' && ctype_digit($actCat)) {
+                $actQuery->where('vault_category_id', (int) $actCat);
+            }
+            if ($effectiveActSearch !== '') {
+                $like = '%' . $effectiveActSearch . '%';
+                $actQuery->where(function (Builder $sub) use ($like) {
+                    $sub->where('document_name', 'like', $like)
+                        ->orWhere('category_name', 'like', $like)
+                        ->orWhere('description', 'like', $like)
+                        ->orWhere('user_name', 'like', $like)
+                        ->orWhere('ip_address', 'like', $like);
+                });
+            }
+
+            $activitiesFeed = $actQuery
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->paginate(20, ['*'], 'act_page')
+                ->withQueryString();
+
+            $activityUsers = User::whereIn('role', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'VAULT_HUB'])
+                ->orderBy('name')
+                ->get(['id', 'name', 'role']);
+        }
+
+        $unreadNotifCount = (int) ($notifCounts['unread'] ?? 0);
+        $canUploadAny = $sectionPerms['insurance']['edit'] || $sectionPerms['certificates']['edit'] || $sectionPerms['other']['edit'];
+        $editableCategories = $this->canonicalCategories()->filter(function ($c) use ($sectionPerms) {
+            return match ($c->slug) {
+                VaultDocument::VAULT_INSURANCE => !empty($sectionPerms['insurance']['edit']),
+                VaultDocument::VAULT_CERTIFICATES => !empty($sectionPerms['certificates']['edit']),
+                VaultDocument::VAULT_OTHER => !empty($sectionPerms['other']['edit']),
+                default => false,
+            };
+        })->values();
 
         return view('admin.vault_management', [
             'vaultBasePath'        => $basePath,
             'managementUrl'        => $managementUrl,
             'categories'           => $categories,
+            'allVaultCategories'   => $this->canonicalCategories(),
+            'vaultCanonicalCategories' => $editableCategories->isNotEmpty() ? $editableCategories : $this->canonicalCategories(),
             'catBySlug'            => $catBySlug,
             'sectionPerms'         => $sectionPerms,
-            'canUploadAny'         => false,
-            'isReadOnly'           => true,
+            'canUploadAny'         => $canUploadAny,
+            'isReadOnly'           => !$canUploadAny,
             'kpis'                 => $kpis,
             'urgentDocuments'      => $urgentDocuments,
             'insuranceSection'     => $insuranceSection,
             'certificatesSection'  => $certificatesSection,
             'otherSection'         => $otherSection,
-            'recentNotifications'  => $recentNotifications,
+            'notificationsFeed'    => $notificationsFeed,
+            'notifCounts'          => $notifCounts,
             'readNotifIds'         => $readNotifIds,
-            'recentActivities'     => $recentActivities,
+            'activitiesFeed'       => $activitiesFeed,
+            'activityUsers'        => $activityUsers,
+            'activityLabels'       => VaultActivityLog::labels(),
             'unreadNotifCount'     => $unreadNotifCount,
             'filters'              => [
                 'search' => $search,
                 'status' => $statusFilter,
+            ],
+            'notifFilters'         => [
+                'type'   => $notifType,
+                'read'   => $notifRead,
+                'search' => $notifSearch,
+            ],
+            'actFilters'           => [
+                'date_from'     => $actFrom,
+                'date_to'       => $actTo,
+                'user_id'       => $actUser,
+                'activity_type' => $actType,
+                'category_id'   => $actCat,
+                'search'        => $actSearch,
             ],
         ]);
     }
@@ -681,6 +870,7 @@ class VaultHubController extends Controller
      */
     public function notifications(Request $request)
     {
+        $this->assertMonitoringAccess($request);
         $this->notificationService->syncExpiryMilestones();
 
         $basePath = $this->resolveBasePath($request);
@@ -765,6 +955,7 @@ class VaultHubController extends Controller
 
     public function markNotificationRead(Request $request, $param1 = null, $param2 = null)
     {
+        $this->assertMonitoringAccess($request);
         $id = $this->resolveIdParam($param1, $param2);
         $userId = isset($this->authUser()['id']) ? (int) $this->authUser()['id'] : 0;
 
@@ -797,6 +988,7 @@ class VaultHubController extends Controller
 
     public function markAllNotificationsRead(Request $request)
     {
+        $this->assertMonitoringAccess($request);
         $userId = isset($this->authUser()['id']) ? (int) $this->authUser()['id'] : 0;
         if ($userId <= 0) {
             return response()->json(['success' => false, 'message' => 'Authentication required.'], 401);
@@ -831,6 +1023,7 @@ class VaultHubController extends Controller
      */
     public function activityLog(Request $request)
     {
+        $this->assertMonitoringAccess($request);
         $basePath = $this->resolveBasePath($request);
 
         $dateFrom = trim((string) $request->query('date_from', ''));
@@ -935,6 +1128,9 @@ class VaultHubController extends Controller
             'additional_files.*' => ['file', 'max:15360'],
         ]);
 
+        $category = VaultCategory::findOrFail((int) $validated['vault_category_id']);
+        $this->assertVaultCategoryAccess($category, true);
+
         $storedFiles = $this->storeIncomingVaultFiles($request, ['additional_files']);
         if (empty($storedFiles)) {
             throw \Illuminate\Validation\ValidationException::withMessages([
@@ -943,7 +1139,6 @@ class VaultHubController extends Controller
         }
 
         $uploadedFileMeta = $storedFiles[0];
-        $category = VaultCategory::findOrFail((int) $validated['vault_category_id']);
         $actor = $this->authUser();
         $userId = isset($actor['id']) ? (int) $actor['id'] : null;
 
@@ -1054,6 +1249,7 @@ class VaultHubController extends Controller
     {
         $id = $this->resolveIdParam($param1, $param2);
         $document = VaultDocument::with('category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($document->category, true);
         $isLifetime = $request->boolean('is_lifetime');
 
         if (! $request->filled('title') && $request->filled('document_name')) {
@@ -1207,6 +1403,7 @@ class VaultHubController extends Controller
     {
         $id = $this->resolveIdParam($param1, $param2);
         $document = VaultDocument::with('category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($document->category, true);
 
         if (! $request->filled('title') && $request->filled('document_name')) {
             $request->merge(['title' => $request->input('document_name')]);
@@ -1403,6 +1600,7 @@ class VaultHubController extends Controller
     {
         $id = $this->resolveIdParam($param1, $param2);
         $document = VaultDocument::with('category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($document->category, true);
         $isLifetime = $request->boolean('is_lifetime');
 
         if (! $request->filled('title') && $request->filled('document_name')) {
@@ -1437,8 +1635,10 @@ class VaultHubController extends Controller
             'media_files.*' => ['file', 'max:15360'],
         ]);
 
-        $storedFiles = $this->storeIncomingVaultFiles($request, ['additional_files', 'media_files']);
         $category = VaultCategory::findOrFail((int) $validated['vault_category_id']);
+        $this->assertVaultCategoryAccess($category, true);
+
+        $storedFiles = $this->storeIncomingVaultFiles($request, ['additional_files', 'media_files']);
         $actor = $this->authUser();
         $userId = isset($actor['id']) ? (int) $actor['id'] : null;
 
@@ -1654,6 +1854,7 @@ class VaultHubController extends Controller
     {
         $id = $this->resolveIdParam($param1, $param2);
         $document = VaultDocument::with('category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($document->category, true);
 
         if (! VaultDocument::hasFilesTable()) {
             return response()->json([
@@ -1741,6 +1942,7 @@ class VaultHubController extends Controller
             $showRels[] = 'versions.files';
         }
         $doc = VaultDocument::with($showRels)->findOrFail($id);
+        $this->assertVaultCategoryAccess($doc->category, false);
 
         if ($request->boolean('log_view', false)) {
             $this->activityService->log(
@@ -1852,6 +2054,7 @@ class VaultHubController extends Controller
     {
         $id = $this->resolveIdParam($param1, $param2);
         $doc = VaultDocument::with('category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($doc->category, false);
         $isDownload = $request->boolean('download');
 
         $this->activityService->log(
@@ -1879,6 +2082,7 @@ class VaultHubController extends Controller
     {
         $versionId = $this->resolveIdParam($param1, $param2);
         $version = VaultDocumentVersion::with('document.category')->findOrFail($versionId);
+        $this->assertVaultCategoryAccess($version->document?->category, false);
         $isDownload = $request->boolean('download');
 
         $this->activityService->log(
@@ -1910,6 +2114,7 @@ class VaultHubController extends Controller
         if (! $file->document) {
             abort(404, 'Document not found.');
         }
+        $this->assertVaultCategoryAccess($file->document->category, false);
 
         $isDownload = $request->boolean('download');
         $verNum = $file->version?->version_number ?? $file->document->current_version ?? 1;
@@ -1939,6 +2144,7 @@ class VaultHubController extends Controller
     {
         $id = $this->resolveIdParam($param1, $param2);
         $document = VaultDocument::with('category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($document->category, true);
 
         $validated = $request->validate([
             'reason' => ['nullable', 'string', 'max:500'],
@@ -1997,6 +2203,7 @@ class VaultHubController extends Controller
     {
         $id = $this->resolveIdParam($param1, $param2);
         $document = VaultDocument::with('category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($document->category, true);
 
         $actor = $this->authUser();
         $userId = isset($actor['id']) ? (int) $actor['id'] : null;
@@ -2044,6 +2251,7 @@ class VaultHubController extends Controller
     {
         $id = $this->resolveIdParam($param1, $param2);
         $document = VaultDocument::with('category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($document->category, true);
         $actor = $this->authUser();
 
         $document->updated_by = isset($actor['id']) ? (int) $actor['id'] : null;
@@ -2080,11 +2288,13 @@ class VaultHubController extends Controller
 
     public function reminders(Request $request)
     {
+        $this->assertMonitoringAccess($request);
         return redirect($this->resolveBasePath($request) . '/notifications');
     }
 
     public function sendDueReminders(Request $request)
     {
+        $this->assertMonitoringAccess($request);
         $result = $this->reminderService->dispatchDueReminders(
             force: $request->boolean('force', true),
             triggeredBy: $this->authUser()['id'] ?? null,
@@ -2102,7 +2312,8 @@ class VaultHubController extends Controller
     public function streamRenewalFile(Request $request, $param1 = null, $param2 = null)
     {
         $id = $this->resolveIdParam($param1, $param2);
-        $renewal = VaultDocumentRenewal::findOrFail($id);
+        $renewal = VaultDocumentRenewal::with('document.category')->findOrFail($id);
+        $this->assertVaultCategoryAccess($renewal->document?->category, false);
 
         return $this->fileService->stream(
             $renewal->previous_file_path,

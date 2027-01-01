@@ -3094,20 +3094,28 @@ body.is-read-only [data-read-only-disable] {
   }
 
   /* Accordion toggle keeps its arrow / badge on the right */
-  body.admin-mode .admin-sidebar #att-toggle {
+  body.admin-mode .admin-sidebar #att-toggle,
+  body.admin-mode .admin-sidebar #vault-mgmt-toggle,
+  body.admin-mode .admin-sidebar #stock-mgmt-toggle {
     justify-content: space-between !important;
   }
 
-  body.admin-mode .admin-sidebar #att-toggle > div {
+  body.admin-mode .admin-sidebar #att-toggle > div,
+  body.admin-mode .admin-sidebar #vault-mgmt-toggle > div,
+  body.admin-mode .admin-sidebar #stock-mgmt-toggle > div {
     margin-left: auto;
   }
 
-  body.admin-mode .admin-sidebar #att-submenu {
+  body.admin-mode .admin-sidebar #att-submenu,
+  body.admin-mode .admin-sidebar #vault-mgmt-submenu,
+  body.admin-mode .admin-sidebar #stock-mgmt-submenu {
     margin: 2px 10px 6px 24px;
     padding-left: 0 !important;
   }
 
-  body.admin-mode .admin-sidebar #att-submenu .nav-item {
+  body.admin-mode .admin-sidebar #att-submenu .nav-item,
+  body.admin-mode .admin-sidebar #vault-mgmt-submenu .nav-item,
+  body.admin-mode .admin-sidebar #stock-mgmt-submenu .nav-item {
     width: calc(100% - 8px) !important;
     margin: 0 0 0 8px !important;
     min-height: 40px;

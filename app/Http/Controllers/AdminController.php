@@ -199,6 +199,11 @@ class AdminController extends Controller
         }
 
         $request->validate($rules);
+
+        $actorRole = strtoupper((string) (session('auth_user')['role'] ?? ''));
+        if ($actorRole !== 'ADMIN' && strtoupper((string) $request->role) === 'ADMIN') {
+            return response()->json(['success' => false, 'message' => 'Only Super Admin can create or promote an Admin user.'], 403);
+        }
         
         $rawPermsInput = $request->input('permissions');
         $permissions = is_string($rawPermsInput) ? json_decode($rawPermsInput, true) : ($rawPermsInput ?? []);
@@ -262,6 +267,9 @@ class AdminController extends Controller
 
         if ($request->user_id) {
             $user = User::findOrFail($request->user_id);
+            if ($actorRole !== 'ADMIN' && strtoupper((string) $user->role) === 'ADMIN') {
+                return response()->json(['success' => false, 'message' => 'Only Super Admin can modify an Admin account.'], 403);
+            }
             $oldBranch = trim((string)$user->branch);
             $newBranch = trim((string)$request->branch);
 
@@ -395,6 +403,10 @@ class AdminController extends Controller
             return response()->json(['success' => false, 'message' => 'Cannot block yourself!']);
         }
         $user = User::findOrFail($request->user_id);
+        $actorRole = strtoupper((string) (session('auth_user')['role'] ?? ''));
+        if ($actorRole !== 'ADMIN' && strtoupper((string) $user->role) === 'ADMIN') {
+            return response()->json(['success' => false, 'message' => 'Only Super Admin can block or unblock an Admin account.'], 403);
+        }
         $user->status = $user->status === 'BLOCKED' ? 'ACTIVE' : 'BLOCKED';
         $user->save();
         return response()->json(['success' => true, 'message' => "User {$user->status}!"]);
