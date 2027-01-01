@@ -759,7 +759,7 @@ class AdminController extends Controller
             'packagingProducts' => $packagingProducts,
         ])->setPaper('A4', 'portrait');
 
-        return $pdf->download('PentaPure_Products_List_' . now()->format('Ymd_His') . '.pdf');
+        return $pdf->download('PPF_PRODUCTS_LIST_' . now()->format('Ymd_His') . '.pdf');
     }
 
     private function canModifyProducts(): bool
@@ -1871,7 +1871,7 @@ class AdminController extends Controller
             ->setOption('isHtml5ParserEnabled', true)
             ->setOption('isFontSubsettingEnabled', true);
         
-        $filename = 'ppf live stock.pdf';
+        $filename = 'PPF LIVE STOCK.pdf';
 
         return $pdf->download($filename);
     }
@@ -3544,7 +3544,7 @@ class AdminController extends Controller
             $orders = $query->limit(200)->get();
             $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.dispatch_activity_pdf', compact('orders'))
                 ->setPaper('A4', 'landscape');
-            return $pdf->download('dispatch-activity-' . now()->format('Y-m-d') . '.pdf');
+            return $pdf->download('DISPATCH_ACTIVITY_' . now()->format('Y-m-d') . '.pdf');
         }
     }
 
@@ -3911,7 +3911,7 @@ class AdminController extends Controller
                 'note'         => $tx->note,
                 'description'  => $tx->description,
                 'reference'    => $tx->reference,
-                'site'         => $tx->site ?? 'Pentapure',
+                'site'         => $tx->site ?? 'PPF',
                 'cashier_name' => $tx->user ? strtoupper($tx->user->name) : 'UNKNOWN',
                 'type'         => $tx->type,
                 'amount'       => $amt,
@@ -3960,7 +3960,7 @@ class AdminController extends Controller
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.cashier_overview_pdf', $data);
         $pdf->setPaper('A4', 'portrait');
-        $filename = 'ppf cashier report.pdf';
+        $filename = 'PPF CASHIER REPORT.pdf';
         return $pdf->download($filename);
     }
 

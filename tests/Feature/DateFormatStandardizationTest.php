@@ -148,7 +148,7 @@ class DateFormatStandardizationTest extends TestCase
                 'note' => 'Sample receipt',
                 'description' => '',
                 'reference' => '',
-                'site' => 'PENTAPURE',
+                'site' => 'PPF',
                 'cashier_name' => 'CASHIER ONE',
                 'type' => 'IN',
                 'amount' => 500.0,

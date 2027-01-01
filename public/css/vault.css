@@ -649,7 +649,7 @@ textarea:focus-visible {
 }
 
 .cv-badge-active { background: var(--cv-green-bg); color: var(--cv-green); }
-.cv-badge-expiring { background: var(--cv-amber-bg); color: var(--cv-amber); }
+.cv-badge-expiring { background: var(--cv-amber-bg); color: var(--cv-red); }
 .cv-badge-expired { background: var(--cv-red-bg); color: var(--cv-red); }
 .cv-badge-stopped { background: var(--cv-slate-bg); color: var(--cv-slate); border: 1px solid #D1D5DB; }
 .cv-badge-permanent { background: #F1F1EE; color: #404040; border: 1px solid #E2DFD7; }
@@ -1030,7 +1030,7 @@ textarea:focus-visible {
 
 .cv-countdown-pill.is-warn {
   background: var(--cv-amber-bg);
-  color: #92400E;
+  color: var(--cv-red);
   border: 1px solid #FCD34D;
 }
 

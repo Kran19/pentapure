@@ -98,7 +98,7 @@
             <td class="header-contact-cell">
                 <div style="margin-bottom: 1px;">📞 +91 98765 43210</div>
                 <div style="margin-bottom: 1px;">✉️ info@pentapure.com</div>
-                <div>🌐 www.pentapure.com</div>
+                <div>🌐 www.ppf.com</div>
             </td>
         </tr>
     </table>

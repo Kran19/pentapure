@@ -4844,7 +4844,7 @@ window.downloadPdfAsync = async function(url, data = {}, btnElement = null) {
     }
 
     const disposition = response.headers.get('Content-Disposition');
-    let filename = 'PentaPure_Report.pdf';
+    let filename = 'PPF_REPORT.pdf';
     if (disposition && disposition.includes('filename=')) {
       const match = disposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
       if (match && match[1]) {

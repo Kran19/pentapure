@@ -1469,7 +1469,7 @@ class CashierController extends Controller
                 'note'        => strtoupper((string)($tx->note ?? '')),
                 'description' => strtoupper((string)($tx->description ?? '')),
                 'reference'   => strtoupper((string)($tx->reference ?? '')),
-                'site'        => strtoupper((string)($tx->site ?? 'PENTAPURE')),
+                'site'        => strtoupper((string)($tx->site ?? 'PPF')),
                 'cashier_name'=> strtoupper((string)($tx->user?->name ?? 'UNKNOWN')),
                 'type'        => $tx->type,
                 'amount'      => (float) $tx->amount,
@@ -1535,7 +1535,7 @@ class CashierController extends Controller
             $searchPrefix = '_SEARCH_' . substr($cleanQ, 0, 20);
         }
 
-        $filename = 'PENTAPURE_' . $branchName . $searchPrefix . '_' . $dateRangeStr . '.pdf';
+        $filename = strtoupper('PPF_' . $branchName . $searchPrefix . '_' . $dateRangeStr) . '.pdf';
 
         // 1. Generate the main statement HTML with embedded receipt thumbnails via DomPDF
         $mainPdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.cashier-statement', $data);
@@ -1863,7 +1863,7 @@ class CashierController extends Controller
         $fpdi->SetFont('Helvetica', 'B', 11);
         $fpdi->SetTextColor(255, 255, 255);
         $fpdi->SetXY(5, 5);
-        $fpdi->Cell(140, 6, strtoupper('PentaPure - Bill Attachment'));
+        $fpdi->Cell(140, 6, strtoupper('PPF - Bill Attachment'));
 
         $fpdi->SetFont('Helvetica', '', 8);
         $fpdi->SetXY(5, 13);

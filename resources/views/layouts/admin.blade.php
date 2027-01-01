@@ -305,15 +305,99 @@
 
               $subSeg2 = request()->segment(2) ?? '';
               $subSeg3 = request()->segment(3) ?? '';
+
+              $isSubStockMgmtActive = ($can('admin_stock') || $can('admin_products') || $can('admin_grades') || $can('admin_locations'))
+                  && in_array($seg, ['stock', 'products', 'grades', 'locations'], true)
+                  && !in_array($subSeg2, ['stock-manager', 'stock_manager'], true)
+                  && (
+                      ($seg=='stock' && $can('admin_stock'))
+                      || ($seg=='products' && $can('admin_products'))
+                      || ($seg=='grades' && $can('admin_grades'))
+                      || ($seg=='locations' && $can('admin_locations'))
+                  );
+
+              $isStockManagerPanelActive = $hasStockManagerPanel && (
+                  ($can('stock_manager_home') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && ($subSeg3=='home' || $subSeg3=='')) || ($seg=='home')))
+                  || ($can('stock_manager_action') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='action') || $seg=='action'))
+                  || ($can('stock_manager_stock') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && in_array($subSeg3, ['stock', 'product'], true)) || ($seg=='stock' && !$can('admin_stock'))))
+                  || ($can('stock_manager_po') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='po') || ($seg=='po' && !$can('admin_po'))))
+                  || ($can('stock_manager_history') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='history') || ($seg=='history' && !in_array($subSeg2, ['dispatch', 'cashier', 'sales', 'attendance']))))
+                  || ($can('stock_manager_products') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='products') || ($seg=='products' && !$can('admin_products'))))
+                  || ($can('stock_manager_grades') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='grades') || ($seg=='grades' && !$can('admin_grades'))))
+                  || ($can('stock_manager_locations') && ((in_array($subSeg2, ['stock-manager', 'stock_manager']) && $subSeg3=='locations') || ($seg=='locations' && !$can('admin_locations'))))
+              );
+
+              $isAdminPanelActive = $hasAdminPanel && (
+                  ($can('admin_dashboard') && $seg=='dashboard')
+                  || ($can('admin_users') && $seg=='users')
+                  || $isSubStockMgmtActive
+                  || ($can('admin_po') && ($seg=='po' && !in_array($subSeg2, ['stock-manager', 'stock_manager'])))
+                  || ($can('admin_logs') && in_array($seg, ['logs', 'cashier-logs'], true))
+                  || ($can('admin_dispatch_activity') && $seg=='dispatch-activity')
+                  || ($can('admin_cashier_overview') && $seg=='cashier-overview')
+                  || ($can('admin_categories') && $seg=='categories')
+                  || ($can('admin_notifications') && $seg=='notifications')
+              );
+
+              $isVaultPanelActive = $hasVaultHubPanel && ($seg=='vault-management' || $activeSeg2=='vault-hub');
+
+              $isCashierPanelActive = $hasCashierPanel && (
+                  $subSeg2=='cashier'
+                  || ($seg=='categories' && $can('cashier_categories'))
+              );
+
+              $isSalesPanelActive = $hasSalesPanel && ($subSeg2=='sales' || $activeSeg2=='sales');
+
+              $isDispatchPanelActive = $hasDispatchPanel && ($subSeg2=='dispatch' || $activeSeg2=='dispatch');
+
+              $isAttendancePanelActive = $hasAttendancePanel && ($activeSeg2=='attendance' || $subSeg2=='attendance');
+
+              $permittedPanelCount = (int)$hasStockManagerPanel
+                  + (int)$hasAdminPanel
+                  + (int)$hasVaultHubPanel
+                  + (int)$hasCashierPanel
+                  + (int)$hasSalesPanel
+                  + (int)$hasDispatchPanel
+                  + (int)$hasAttendancePanel;
+
+              $openStockManagerPanel = $isStockManagerPanelActive || $permittedPanelCount === 1;
+              $openAdminPanel        = $isAdminPanelActive || $permittedPanelCount === 1;
+              $openVaultPanel        = $isVaultPanelActive || $permittedPanelCount === 1;
+              $openCashierPanel      = $isCashierPanelActive || $permittedPanelCount === 1;
+              $openSalesPanel        = $isSalesPanelActive || $permittedPanelCount === 1;
+              $openDispatchPanel     = $isDispatchPanelActive || $permittedPanelCount === 1;
+              $openAttendancePanel   = $isAttendancePanelActive || $permittedPanelCount === 1;
+
+              $smPanelAlertCount = ($can('stock_manager_stock') ? (int)($sidebarLowStockCount ?? 0) : 0)
+                  + ($can('stock_manager_po') ? (int)($sidebarPendingPoCount ?? 0) : 0);
+              $adminPanelAlertCount = ($can('admin_stock') ? (int)($sidebarLowStockCount ?? 0) : 0)
+                  + ($can('admin_po') ? (int)($sidebarPendingPoCount ?? 0) : 0)
+                  + ($can('admin_dispatch_activity') ? (int)($sidebarPendingDispatchCount ?? 0) : 0)
+                  + ($can('admin_notifications') ? (int)($sidebarUnreadNotifCount ?? 0) : 0);
+              $vaultPanelAlertCount = (int)(($sidebarVaultAttentionCount ?? 0) > 0 ? $sidebarVaultAttentionCount : ($vaultUnreadNotifCount ?? 0));
+              $salesPanelAlertCount = $can('sales_action') ? (int)($sidebarPendingSalesCount ?? 0) : 0;
+              $dispatchPanelAlertCount = $can('dispatch_action') ? (int)($sidebarPendingDispatchCount ?? 0) : 0;
+              $attPanelAlertCount = $can('attendance_daily') ? (int)($sidebarPendingAttendanceCount ?? 0) : 0;
             @endphp
 
             {{-- 1. Stock Manager Panel Group --}}
             @if($hasStockManagerPanel)
-            <div class="sidebar-panel-group">
-              <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted); padding:0.6rem 0.8rem 0.2rem; display:flex; align-items:center; gap:6px;">
-                <span>📦 Stock Manager Panel</span>
-              </div>
+            <div class="sidebar-panel-group {{ $openStockManagerPanel ? 'is-open' : '' }}" data-panel="stock-manager">
+              <button type="button" onclick="toggleSidebarPanel(this)" aria-expanded="{{ $openStockManagerPanel ? 'true' : 'false' }}"
+                class="sidebar-panel-header {{ $openStockManagerPanel ? 'is-open' : '' }} {{ $isStockManagerPanelActive ? 'is-active-panel' : '' }}">
+                <span class="sidebar-panel-title-wrap">
+                  <span class="sidebar-panel-icon">📦</span>
+                  <span class="sidebar-panel-name">Stock Manager Panel</span>
+                </span>
+                <span class="sidebar-panel-header-right">
+                  @if($smPanelAlertCount > 0)
+                    <span class="sidebar-badge badge-danger">{{ $smPanelAlertCount }}</span>
+                  @endif
+                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
 
+              <div class="sidebar-panel-menu" style="display:{{ $openStockManagerPanel ? 'block' : 'none' }};">
               @if($can('stock_manager_home'))
               <a href="{{ url(request()->segment(1) . '/home') }}" class="nav-item {{ (in_array($subSeg2, ['stock-manager', 'stock_manager']) && ($subSeg3=='home' || $subSeg3=='')) || ($seg=='home') ? 'active' : '' }}">
                 Stock Manager Home
@@ -367,16 +451,28 @@
                 Storage Location
               </a>
               @endif
+              </div>
             </div>
             @endif
 
             {{-- 2. Admin Panel Group --}}
             @if($hasAdminPanel)
-            <div class="sidebar-panel-group">
-              <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted); padding:0.6rem 0.8rem 0.2rem; margin-top:0.4rem; display:flex; align-items:center; gap:6px; border-top:1px solid var(--glass-border);">
-                <span>🏢 Admin Panel</span>
-              </div>
+            <div class="sidebar-panel-group {{ $openAdminPanel ? 'is-open' : '' }}" data-panel="admin">
+              <button type="button" onclick="toggleSidebarPanel(this)" aria-expanded="{{ $openAdminPanel ? 'true' : 'false' }}"
+                class="sidebar-panel-header {{ $openAdminPanel ? 'is-open' : '' }} {{ $isAdminPanelActive ? 'is-active-panel' : '' }}">
+                <span class="sidebar-panel-title-wrap">
+                  <span class="sidebar-panel-icon">🏢</span>
+                  <span class="sidebar-panel-name">Admin Panel</span>
+                </span>
+                <span class="sidebar-panel-header-right">
+                  @if($adminPanelAlertCount > 0)
+                    <span class="sidebar-badge badge-danger">{{ $adminPanelAlertCount }}</span>
+                  @endif
+                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
 
+              <div class="sidebar-panel-menu" style="display:{{ $openAdminPanel ? 'block' : 'none' }};">
               @if($can('admin_dashboard'))
               <a href="{{ url(request()->segment(1) . '/dashboard') }}" class="nav-item {{ $seg=='dashboard' ? 'active' : '' }}">
                 Admin Dashboard
@@ -390,10 +486,6 @@
               @endif
 
               @if($can('admin_stock') || $can('admin_products') || $can('admin_grades') || $can('admin_locations'))
-              @php
-                $isSubStockMgmtActive = in_array($seg, ['stock', 'products', 'grades', 'locations'], true)
-                    && !in_array($subSeg2, ['stock-manager', 'stock_manager'], true);
-              @endphp
               <div>
                 <div class="nav-item" id="sub-stock-mgmt-toggle" onclick="toggleSubStockMgmtMenu()"
                   style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
@@ -481,16 +573,28 @@
                 @endif
               </a>
               @endif
+              </div>
             </div>
             @endif
 
             {{-- Company Vault Panel Group --}}
             @if($hasVaultHubPanel)
-            <div class="sidebar-panel-group">
-              <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted); padding:0.6rem 0.8rem 0.2rem; margin-top:0.4rem; display:flex; align-items:center; gap:6px; border-top:1px solid var(--glass-border);">
-                <span>Company Vault</span>
-              </div>
+            <div class="sidebar-panel-group {{ $openVaultPanel ? 'is-open' : '' }}" data-panel="company-vault">
+              <button type="button" onclick="toggleSidebarPanel(this)" aria-expanded="{{ $openVaultPanel ? 'true' : 'false' }}"
+                class="sidebar-panel-header {{ $openVaultPanel ? 'is-open' : '' }} {{ $isVaultPanelActive ? 'is-active-panel' : '' }}">
+                <span class="sidebar-panel-title-wrap">
+                  <span class="sidebar-panel-icon">🛡️</span>
+                  <span class="sidebar-panel-name">Company Vault</span>
+                </span>
+                <span class="sidebar-panel-header-right">
+                  @if($vaultPanelAlertCount > 0)
+                    <span class="sidebar-badge badge-danger">{{ $vaultPanelAlertCount }}</span>
+                  @endif
+                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
 
+              <div class="sidebar-panel-menu" style="display:{{ $openVaultPanel ? 'block' : 'none' }};">
               <a href="{{ url($activeSlug . '/vault-management') }}" class="nav-item {{ $seg=='vault-management' ? 'active' : '' }}">
                 <span>Vault Management</span>
                 @if(($sidebarVaultAttentionCount ?? 0) > 0)
@@ -538,16 +642,25 @@
                 Activity Log
               </a>
               @endif
+              </div>
             </div>
             @endif
 
             {{-- 2. Cashier Panel Group --}}
             @if($hasCashierPanel)
-            <div class="sidebar-panel-group">
-              <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted); padding:0.6rem 0.8rem 0.2rem; margin-top:0.4rem; display:flex; align-items:center; gap:6px; border-top:1px solid var(--glass-border);">
-                <span>💵 Cashier Panel</span>
-              </div>
+            <div class="sidebar-panel-group {{ $openCashierPanel ? 'is-open' : '' }}" data-panel="cashier">
+              <button type="button" onclick="toggleSidebarPanel(this)" aria-expanded="{{ $openCashierPanel ? 'true' : 'false' }}"
+                class="sidebar-panel-header {{ $openCashierPanel ? 'is-open' : '' }} {{ $isCashierPanelActive ? 'is-active-panel' : '' }}">
+                <span class="sidebar-panel-title-wrap">
+                  <span class="sidebar-panel-icon">💵</span>
+                  <span class="sidebar-panel-name">Cashier Panel</span>
+                </span>
+                <span class="sidebar-panel-header-right">
+                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
 
+              <div class="sidebar-panel-menu" style="display:{{ $openCashierPanel ? 'block' : 'none' }};">
               @if($can('cashier_action'))
               <a href="{{ url(request()->segment(1) . '/cashier/action') }}" class="nav-item {{ $subSeg2=='cashier' && $subSeg3=='action' ? 'active' : '' }}">
                 Cashier Action / Entry
@@ -571,16 +684,28 @@
                 Cashier Categories
               </a>
               @endif
+              </div>
             </div>
             @endif
 
             {{-- 3. Sales Panel Group --}}
             @if($hasSalesPanel)
-            <div class="sidebar-panel-group">
-              <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted); padding:0.6rem 0.8rem 0.2rem; margin-top:0.4rem; display:flex; align-items:center; gap:6px; border-top:1px solid var(--glass-border);">
-                <span>📈 Sales Panel</span>
-              </div>
+            <div class="sidebar-panel-group {{ $openSalesPanel ? 'is-open' : '' }}" data-panel="sales">
+              <button type="button" onclick="toggleSidebarPanel(this)" aria-expanded="{{ $openSalesPanel ? 'true' : 'false' }}"
+                class="sidebar-panel-header {{ $openSalesPanel ? 'is-open' : '' }} {{ $isSalesPanelActive ? 'is-active-panel' : '' }}">
+                <span class="sidebar-panel-title-wrap">
+                  <span class="sidebar-panel-icon">📈</span>
+                  <span class="sidebar-panel-name">Sales Panel</span>
+                </span>
+                <span class="sidebar-panel-header-right">
+                  @if($salesPanelAlertCount > 0)
+                    <span class="sidebar-badge badge-danger">{{ $salesPanelAlertCount }}</span>
+                  @endif
+                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
 
+              <div class="sidebar-panel-menu" style="display:{{ $openSalesPanel ? 'block' : 'none' }};">
               @if($can('sales_home'))
               <a href="{{ url(request()->segment(1) . '/sales/home') }}" class="nav-item {{ $subSeg2=='sales' && ($subSeg3=='home' || $subSeg3=='') ? 'active' : '' }}">
                 Sales Dashboard
@@ -601,16 +726,28 @@
                 Sales History
               </a>
               @endif
+              </div>
             </div>
             @endif
 
             {{-- 4. Dispatch Panel Group --}}
             @if($hasDispatchPanel)
-            <div class="sidebar-panel-group">
-              <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted); padding:0.6rem 0.8rem 0.2rem; margin-top:0.4rem; display:flex; align-items:center; gap:6px; border-top:1px solid var(--glass-border);">
-                <span>🚚 Dispatch Panel</span>
-              </div>
+            <div class="sidebar-panel-group {{ $openDispatchPanel ? 'is-open' : '' }}" data-panel="dispatch">
+              <button type="button" onclick="toggleSidebarPanel(this)" aria-expanded="{{ $openDispatchPanel ? 'true' : 'false' }}"
+                class="sidebar-panel-header {{ $openDispatchPanel ? 'is-open' : '' }} {{ $isDispatchPanelActive ? 'is-active-panel' : '' }}">
+                <span class="sidebar-panel-title-wrap">
+                  <span class="sidebar-panel-icon">🚚</span>
+                  <span class="sidebar-panel-name">Dispatch Panel</span>
+                </span>
+                <span class="sidebar-panel-header-right">
+                  @if($dispatchPanelAlertCount > 0)
+                    <span class="sidebar-badge badge-danger">{{ $dispatchPanelAlertCount }}</span>
+                  @endif
+                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
 
+              <div class="sidebar-panel-menu" style="display:{{ $openDispatchPanel ? 'block' : 'none' }};">
               @if($can('dispatch_home'))
               <a href="{{ url(request()->segment(1) . '/dispatch/home') }}" class="nav-item {{ $subSeg2=='dispatch' && ($subSeg3=='home' || $subSeg3=='') ? 'active' : '' }}">
                 Dispatch Dashboard
@@ -637,17 +774,29 @@
                 Order Report
               </a>
               @endif
+              </div>
             </div>
             @endif
 
 
             {{-- 6. Attendance & HR Panel Group --}}
             @if($hasAttendancePanel)
-            <div class="sidebar-panel-group">
-              <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted); padding:0.6rem 0.8rem 0.2rem; margin-top:0.4rem; display:flex; align-items:center; gap:6px; border-top:1px solid var(--glass-border);">
-                <span>👥 Attendance &amp; HR Panel</span>
-              </div>
+            <div class="sidebar-panel-group {{ $openAttendancePanel ? 'is-open' : '' }}" data-panel="attendance">
+              <button type="button" onclick="toggleSidebarPanel(this)" aria-expanded="{{ $openAttendancePanel ? 'true' : 'false' }}"
+                class="sidebar-panel-header {{ $openAttendancePanel ? 'is-open' : '' }} {{ $isAttendancePanelActive ? 'is-active-panel' : '' }}">
+                <span class="sidebar-panel-title-wrap">
+                  <span class="sidebar-panel-icon">👥</span>
+                  <span class="sidebar-panel-name">Attendance &amp; HR Panel</span>
+                </span>
+                <span class="sidebar-panel-header-right">
+                  @if($attPanelAlertCount > 0)
+                    <span class="sidebar-badge badge-danger">{{ $attPanelAlertCount }}</span>
+                  @endif
+                  <svg class="sidebar-panel-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </span>
+              </button>
 
+              <div class="sidebar-panel-menu" style="display:{{ $openAttendancePanel ? 'block' : 'none' }};">
               @if($can('attendance_dashboard'))
               <a href="{{ url($activeSlug . '/attendance/dashboard') }}" class="nav-item {{ $activeSeg2=='attendance' && ($activeSeg3=='dashboard' || $activeSeg3=='home' || $activeSeg3=='') ? 'active' : '' }}">
                 Attendance Dashboard
@@ -680,6 +829,7 @@
                 Reports &amp; Payroll
               </a>
               @endif
+              </div>
             </div>
             @endif
 
@@ -997,6 +1147,25 @@
       const isOpen = menu.style.display !== 'none';
       menu.style.display = isOpen ? 'none' : 'block';
       arrow.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+    }
+    function toggleSidebarPanel(buttonEl) {
+      if (!buttonEl) return;
+      const group = buttonEl.closest('.sidebar-panel-group');
+      if (!group) return;
+      const menu = group.querySelector('.sidebar-panel-menu');
+      if (!menu) return;
+      const isOpen = menu.style.display !== 'none' && getComputedStyle(menu).display !== 'none';
+      if (isOpen) {
+        menu.style.display = 'none';
+        buttonEl.classList.remove('is-open');
+        group.classList.remove('is-open');
+        buttonEl.setAttribute('aria-expanded', 'false');
+      } else {
+        menu.style.display = 'block';
+        buttonEl.classList.add('is-open');
+        group.classList.add('is-open');
+        buttonEl.setAttribute('aria-expanded', 'true');
+      }
     }
     function toggleVaultMenu() {
       const menu = document.getElementById('vault-submenu');

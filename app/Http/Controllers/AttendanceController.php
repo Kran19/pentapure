@@ -1202,8 +1202,8 @@ class AttendanceController extends Controller
             'companyName' => $companyName,
         ])->setPaper('A4', 'portrait');
         
-        $suffix = $status === 'SUBMITTED' ? 'Submitted' : 'Partial';
-        $filename = "Attendance_" . Carbon::parse($date)->format('d-m-Y') . "_{$suffix}.pdf";
+        $suffix = $status === 'SUBMITTED' ? 'SUBMITTED' : 'PARTIAL';
+        $filename = strtoupper("ATTENDANCE_" . Carbon::parse($date)->format('d-m-Y') . "_{$suffix}") . '.pdf';
         
         return $pdf->download($filename);
     }
@@ -1413,7 +1413,7 @@ class AttendanceController extends Controller
         $salaryType = strtoupper(str_replace(' ', '_', $data['worker']->salary_type ?? 'SALARY'));
         $dateStr = \Carbon\Carbon::parse($data['month'] . '-01')->format('d_m_y');
         
-        $filename = $name . '_' . $salaryType . '_' . $dateStr . '.pdf';
+        $filename = strtoupper($name . '_' . $salaryType . '_' . $dateStr) . '.pdf';
         
         return $pdf->download($filename);
     }

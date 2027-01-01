@@ -143,7 +143,7 @@ table, th, td, div, span, p, a, strong, small {
                 'note'         => $tx->note,
                 'description'  => $tx->description,
                 'reference'    => $tx->reference,
-                'site'         => $tx->site ?? 'Pentapure',
+                'site'         => $tx->site ?? 'PPF',
                 'cashier_name' => $tx->user ? strtoupper($tx->user->name) : 'UNKNOWN',
                 'type'         => $tx->type,
                 'amount'       => (float)$tx->amount,

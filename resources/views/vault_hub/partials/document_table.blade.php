@@ -93,7 +93,7 @@
             @elseif($doc->is_lifetime)
               <div style="font-size:0.74rem; color:var(--cv-text-muted); margin-top:1px;">No Expiry (Permanent)</div>
             @else
-              <div style="font-size:0.74rem; font-weight:{{ $isUrgentDate ? '700' : '500' }}; color:{{ $statusKey === 'EXPIRED' ? '#DC2626' : ($statusKey === 'EXPIRING_SOON' ? '#B45309' : '#737373') }}; margin-top:1px;">
+              <div style="font-size:0.74rem; font-weight:{{ $isUrgentDate ? '700' : '500' }}; color:{{ in_array($statusKey, ['EXPIRED', 'EXPIRING_SOON'], true) ? '#DC2626' : '#737373' }}; margin-top:1px;">
                 {{ $doc->expiry_date?->format('d M Y') ?? '—' }}
               </div>
               @if($countdownText)

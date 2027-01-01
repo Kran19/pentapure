@@ -494,5 +494,106 @@ class AdminDispatchActivityTest extends TestCase
         $pdfRes->assertStatus(200);
         $pdfRes->assertHeader('Content-Type', 'application/pdf');
     }
+
+    public function test_admin_dispatch_activity_shows_red_lr_pending_badge_with_white_text_when_lr_not_uploaded(): void
+    {
+        $admin = $this->createAdmin();
+        $session = ['auth_user' => ['id' => $admin->id, 'name' => $admin->name, 'role' => 'ADMIN']];
+
+        $company = Company::create(['name' => 'Shristi Food Industry']);
+        $transporter = Transporter::create(['name' => 'Fast Track Cargo']);
+        $product = Product::create(['name' => 'Tomato Powder', 'type' => 'FINISHED', 'unit' => 'kg']);
+
+        // 1. Dispatched order WITHOUT LR file and WITHOUT LR mode -> must show red LR PENDING badge
+        $dispatchedNoLr = Order::create([
+            'created_by' => $admin->id,
+            'company_id' => $company->id,
+            'transporter_id' => $transporter->id,
+            'total' => 5000,
+            'status' => 'CLOSED',
+            'dispatch_status' => 'DONE',
+        ]);
+        OrderItem::create([
+            'order_id' => $dispatchedNoLr->id,
+            'product_id' => $product->id,
+            'grade' => 'A',
+            'quantity' => 50,
+            'dispatched_qty' => 50,
+            'price' => 100,
+        ]);
+        DispatchLog::create([
+            'order_id' => $dispatchedNoLr->id,
+            'user_id' => $admin->id,
+            'transporter_id' => $transporter->id,
+            'lr_image_path' => null,
+            'lr_type' => null,
+            'notes' => 'Dispatched awaiting LR copy',
+        ]);
+
+        // 2. Dispatched order WITH LR delivery mode -> must show OUR EECO and NOT LR PENDING
+        $dispatchedWithMode = Order::create([
+            'created_by' => $admin->id,
+            'company_id' => $company->id,
+            'transporter_id' => $transporter->id,
+            'total' => 3000,
+            'status' => 'CLOSED',
+            'dispatch_status' => 'DONE',
+        ]);
+        OrderItem::create([
+            'order_id' => $dispatchedWithMode->id,
+            'product_id' => $product->id,
+            'grade' => 'A',
+            'quantity' => 30,
+            'dispatched_qty' => 30,
+            'price' => 100,
+        ]);
+        DispatchLog::create([
+            'order_id' => $dispatchedWithMode->id,
+            'user_id' => $admin->id,
+            'transporter_id' => $transporter->id,
+            'lr_image_path' => null,
+            'lr_type' => 'OUR_EECO',
+        ]);
+
+        // 3. Undispatched OPEN/PENDING order -> must NOT show LR PENDING yet
+        $undispatched = Order::create([
+            'created_by' => $admin->id,
+            'company_id' => $company->id,
+            'transporter_id' => $transporter->id,
+            'total' => 2000,
+            'status' => 'APPROVED',
+            'dispatch_status' => 'PENDING',
+        ]);
+        OrderItem::create([
+            'order_id' => $undispatched->id,
+            'product_id' => $product->id,
+            'grade' => 'A',
+            'quantity' => 20,
+            'dispatched_qty' => 0,
+            'price' => 100,
+        ]);
+
+        $res = $this->withSession($session)->get('/admin/dispatch-activity?status=ALL&range=all');
+        $res->assertStatus(200);
+        $html = $res->getContent();
+
+        $extractCard = function (int $orderId) use ($html): string {
+            $start = strpos($html, "data-order-id=\"{$orderId}\"");
+            $this->assertNotFalse($start, "Card for order #{$orderId} not found");
+            $next = strpos($html, 'data-order-id="', $start + 20);
+            return $next !== false ? substr($html, $start, $next - $start) : substr($html, $start);
+        };
+
+        $cardNoLr = $extractCard($dispatchedNoLr->id);
+        $this->assertStringContainsString('LR PENDING', $cardNoLr);
+        $this->assertStringContainsString('background:#dc2626 !important; color:#ffffff !important;', $cardNoLr);
+
+        $cardWithMode = $extractCard($dispatchedWithMode->id);
+        $this->assertStringContainsString('OUR EECO', $cardWithMode);
+        $this->assertStringNotContainsString('LR PENDING', $cardWithMode);
+
+        $cardUndispatched = $extractCard($undispatched->id);
+        $this->assertStringNotContainsString('LR PENDING', $cardUndispatched);
+    }
 }
 

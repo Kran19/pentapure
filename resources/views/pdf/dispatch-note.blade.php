@@ -105,7 +105,7 @@
             <td class="header-contact-cell">
                 <div style="margin-bottom: 1px;">Phone: +91 98765 43210</div>
                 <div style="margin-bottom: 1px;">Email: info@pentapure.com</div>
-                <div>Web: www.pentapure.com</div>
+                <div>Web: www.ppf.com</div>
             </td>
         </tr>
     </table>

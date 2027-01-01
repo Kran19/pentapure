@@ -869,7 +869,10 @@ html.dark-mode .vm-date-expiry.is-exp {
 }
 .vm-date-expiry.is-warn {
   font-weight: 800;
-  color: var(--cv-amber) !important;
+  color: #DC2626 !important;
+}
+html.dark-mode .vm-date-expiry.is-warn {
+  color: #FCA5A5 !important;
 }
 .vm-countdown-wrap {
   margin-top: 4px;
@@ -894,8 +897,11 @@ html.dark-mode .vm-countdown-pill.is-exp {
 }
 .vm-countdown-pill.is-warn {
   background: var(--cv-amber-pill);
-  color: var(--cv-amber) !important;
+  color: #DC2626 !important;
   border: 1px solid var(--cv-amber-border);
+}
+html.dark-mode .vm-countdown-pill.is-warn {
+  color: #FECACA !important;
 }
 
 .vm-td-actions {
@@ -1360,8 +1366,11 @@ html.dark-mode .vm-mon-item.is-expired-notif .vm-mon-heading {
 }
 .cv-badge-expiring {
   background: var(--cv-amber-pill);
-  color: var(--cv-amber) !important;
+  color: #DC2626 !important;
   border: 1px solid var(--cv-amber-border);
+}
+html.dark-mode .cv-badge-expiring {
+  color: #FECACA !important;
 }
 .cv-badge-active {
   background: var(--cv-green-bg);
@@ -2184,7 +2193,7 @@ body.cv-modal-open {
             <div class="vm-urgent-cat">{{ $uDoc->category?->name ?? 'Company Vault' }}</div>
           </div>
           <div class="vm-urgent-issuer">{{ $uDoc->issuer_display }}</div>
-          <div class="vm-urgent-expiry">Expiry: {{ $uDoc->expiry_date?->format('d M Y') ?? '—' }}</div>
+          <div class="vm-urgent-expiry" style="color:#DC2626; font-weight:700;">Expiry: {{ $uDoc->expiry_date?->format('d M Y') ?? '—' }}</div>
           <div>
             <span class="cv-badge {{ $uIsExp ? 'vm-badge-expired-solid' : 'cv-badge-expiring' }}">{{ $uCountLabel }}</span>
           </div>

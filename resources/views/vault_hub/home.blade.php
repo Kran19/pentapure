@@ -90,7 +90,7 @@
       </div>
       <div class="cv-rem-vendor">{{ $rem->issuer_display }}</div>
       <div class="cv-rem-expiry">
-        Expires: <strong style="color:var(--cv-text);">{{ $rem->expiry_date?->format('d M Y') }}</strong>
+        Expires: <strong style="color:#DC2626;">{{ $rem->expiry_date?->format('d M Y') }}</strong>
       </div>
       <div>
         <span class="cv-badge {{ $isExp ? 'cv-badge-expired' : 'cv-badge-expiring' }}">{{ $shortCountdown }}</span>

@@ -310,7 +310,7 @@ class VaultDocument extends Model
         return match ($this->computed_status) {
             'STOPPED' => ['bg' => '#F3F4F6', 'text' => '#4B5563', 'border' => '#D1D5DB', 'solid' => '#6B7280'],
             'EXPIRED' => ['bg' => '#FEE2E2', 'text' => '#B91C1C', 'border' => '#FCA5A5', 'solid' => '#DC2626'],
-            'EXPIRING_SOON' => ['bg' => '#FEF3C7', 'text' => '#B45309', 'border' => '#FCD34D', 'solid' => '#D97706'],
+            'EXPIRING_SOON' => ['bg' => '#FEF3C7', 'text' => '#DC2626', 'border' => '#FCD34D', 'solid' => '#D97706'],
             'PERMANENT' => ['bg' => '#DCFCE7', 'text' => '#15803D', 'border' => '#86EFAC', 'solid' => '#16A34A'],
             default => ['bg' => '#DCFCE7', 'text' => '#15803D', 'border' => '#86EFAC', 'solid' => '#16A34A'],
         };

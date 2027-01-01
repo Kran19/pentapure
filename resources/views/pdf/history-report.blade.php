@@ -78,7 +78,7 @@
         <div class="contact">
             <div>info@pentapure.com</div>
             <div>+91 98765 43210</div>
-            <div>www.pentapure.com</div>
+            <div>www.ppf.com</div>
         </div>
     </div>
 

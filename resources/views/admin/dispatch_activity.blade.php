@@ -531,6 +531,13 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
           $orderLrModeLabels = collect($orderLrModes)->pluck('lrTypeLabel')->filter()->unique()->values()->all();
           $orderMissingLogs = $orderLrInfo['missingLogs'] ?? [];
           $orderLrCount = count($orderLrCopies);
+          $isOrderDispatchedForLr = !$isCancelled && (
+              $isOrderDone
+              || in_array($rawSt, ['PARTIAL', 'PARTIAL DISPATCH', 'PARTIAL PENDING', 'PARTIAL_PENDING', 'PARTIAL_DISPATCH', 'PARTIALLY DISPATCHED'], true)
+              || $totalDispatchedQty > 0
+              || $sortedLogs->isNotEmpty()
+          );
+          $isLrPending = ($orderLrCount === 0 && empty($orderMissingLogs) && empty($orderLrModeLabels) && $isOrderDispatchedForLr);
         @endphp
 
         <div class="card dispatch-history-card {{ $isCancelled ? 'dispatch-card-cancelled' : '' }}" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1.5px solid #000000; background:{{ $isCancelled ? '#fffafb' : 'var(--bg-card, #ffffff)' }}; {{ $isCancelled ? 'border-left: 4px solid #dc2626;' : '' }} box-shadow:0 1px 3px rgba(0,0,0,0.04); transition:all 0.2s ease;" data-order-id="{{ $order->id }}">
@@ -556,6 +563,10 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                 @if(!empty($orderLrModeLabels))
                   <span class="badge" style="font-size:0.68rem; background:#fffbeb; color:#92400e !important; border:1px solid #f59e0b; padding:2px 8px; border-radius:4px; font-weight:800; letter-spacing:0.3px;">
                     🚚 {{ implode(', ', $orderLrModeLabels) }}
+                  </span>
+                @elseif($isLrPending)
+                  <span class="badge" style="font-size:0.68rem; background:#dc2626 !important; color:#ffffff !important; padding:2px 8px; border-radius:4px; font-weight:700; letter-spacing:0.3px;">
+                    LR PENDING
                   </span>
                 @endif
               </div>
@@ -728,6 +739,8 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
                   </a>
                 @elseif(!empty($orderMissingLogs))
                   <span style="color:#d97706; font-weight:600; font-size:0.78rem;">⚠️ LR File Missing ({{ collect($orderMissingLogs)->pluck('dispatchId')->implode(', ') }})</span>
+                @elseif($isLrPending)
+                  <span class="badge" style="font-size:0.68rem; background:#dc2626 !important; color:#ffffff !important; padding:2px 8px; border-radius:4px; font-weight:700; letter-spacing:0.3px;">LR PENDING</span>
                 @endif
               </div>
             @endif

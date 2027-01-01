@@ -67,9 +67,9 @@ class HistoryPdfController extends Controller
         
         if ($panel === 'SALES') {
             if ($from && $to && $from->format('Y-m-d') !== $to->format('Y-m-d')) {
-                $filename = 'PENTAPURE_SALES_HISTORY_' . $formattedFromDate . 'TO' . $formattedToDate . '.pdf';
+                $filename = strtoupper('PPF_SALES_HISTORY_' . $formattedFromDate . 'TO' . $formattedToDate) . '.pdf';
             } else {
-                $filename = 'PENTAPURE_SALES_HISTORY_' . $formattedFromDate . '.pdf';
+                $filename = strtoupper('PPF_SALES_HISTORY_' . $formattedFromDate) . '.pdf';
             }
         } elseif ($panel === 'DISPATCH') {
             $companyName = 'ALL-CUSTOMERS';
@@ -89,14 +89,14 @@ class HistoryPdfController extends Controller
                 ? ($formattedFromDate . 'TO' . $formattedToDate) 
                 : $formattedFromDate;
 
-            $filename = 'DISPATCH_' . $companyName . '_' . $statusStr . '_' . $dateStr . '.pdf';
-            $filename = preg_replace('/[^A-Za-z0-9_\-\.]/', '_', $filename);
+            $filename = strtoupper('DISPATCH_' . $companyName . '_' . $statusStr . '_' . $dateStr) . '.pdf';
+            $filename = preg_replace('/[^A-Z0-9_\-\.]/', '_', strtoupper(substr($filename, 0, -4))) . '.pdf';
         } else {
             $randomSerial = rand(1000, 9999);
             if ($from && $to && $from->format('Y-m-d') !== $to->format('Y-m-d')) {
-                $filename = 'PENTAPURE_' . strtoupper($panel) . '_' . $formattedFromDate . 'TO' . $formattedToDate . '_' . $randomSerial . '.pdf';
+                $filename = strtoupper('PPF_' . strtoupper($panel) . '_' . $formattedFromDate . 'TO' . $formattedToDate . '_' . $randomSerial) . '.pdf';
             } else {
-                $filename = 'PENTAPURE_' . strtoupper($panel) . '_' . $formattedFromDate . '_' . $randomSerial . '.pdf';
+                $filename = strtoupper('PPF_' . strtoupper($panel) . '_' . $formattedFromDate . '_' . $randomSerial) . '.pdf';
             }
         }
 
@@ -654,7 +654,7 @@ class HistoryPdfController extends Controller
 
         $companyNameClean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $order->company?->name ?? 'COMPANY'));
         $createdDateStr = $orderCreatedAt->format('d-m-Y');
-        $pdfFilename = 'DISPATCH_' . strtoupper($data['orderNo']) . '_' . $companyNameClean . '_' . $statusSlug . '_' . $createdDateStr . '.pdf';
+        $pdfFilename = strtoupper('DISPATCH_' . $data['orderNo'] . '_' . $companyNameClean . '_' . $statusSlug . '_' . $createdDateStr) . '.pdf';
 
         $pdf = Pdf::loadView('pdf.sales-order', $data)->setPaper('A4', 'portrait');
         return $pdf->download($pdfFilename);
@@ -803,7 +803,7 @@ class HistoryPdfController extends Controller
         $companyNameClean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $order->company?->name ?? 'COMPANY'));
         $dispatchDateStr = $logCreatedAt->format('d-m-Y');
         $rawSt = strtoupper(trim(str_replace('_', '-', (string)($order->dispatch_status ?? 'DISPATCHED'))));
-        $noteFilename = strtoupper($data['dispatchNo']) . '_' . strtoupper($data['orderNo']) . '_' . $companyNameClean . '_' . $rawSt . '_' . $dispatchDateStr . '.pdf';
+        $noteFilename = strtoupper($data['dispatchNo'] . '_' . $data['orderNo'] . '_' . $companyNameClean . '_' . $rawSt . '_' . $dispatchDateStr) . '.pdf';
 
         $pdf = Pdf::loadView('pdf.dispatch-note', $data)->setPaper('A4', 'portrait');
 

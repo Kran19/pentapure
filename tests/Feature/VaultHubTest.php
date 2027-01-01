@@ -1779,4 +1779,51 @@ class VaultHubTest extends TestCase
         $this->assertMatchesRegularExpression('/\.vm-page\s*\{[^}]*max-width:\s*none;/s', $adminHtml);
         $this->assertStringNotContainsString('max-width: 1480px;', $adminHtml);
     }
+
+    public function test_expiring_soon_badge_countdown_and_date_use_red_font_with_soft_yellow_background(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Expiring Red Font Verifier']);
+        $admin = $this->createUser('ADMIN', ['name' => 'Admin Expiring Font Verifier']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $today = VaultDocument::todayIst();
+
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'FACTORY LICENSE 7D',
+            'purchase_from' => 'LABOUR COMMISSIONER',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->copy()->subYear()->toDateString(),
+            'expiry_date' => $today->copy()->addDays(7)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('factory-7d.pdf', 'exp7d'),
+        ])->assertStatus(201);
+
+        $doc = VaultDocument::where('title', 'FACTORY LICENSE 7D')->firstOrFail();
+        $this->assertSame('EXPIRING_SOON', $doc->computed_status);
+        $this->assertSame('#FEF3C7', $doc->urgency_colors['bg']);
+        $this->assertSame('#DC2626', $doc->urgency_colors['text']);
+
+        $certHtml = $this->withSession($session)
+            ->get('/vault_hub/certificates')
+            ->assertStatus(200)
+            ->getContent();
+
+        $this->assertStringContainsString('7 days left', $certHtml);
+        $this->assertStringContainsString('color:#DC2626;', $certHtml);
+        $this->assertMatchesRegularExpression('/\.cv-badge-expiring\s*\{\s*background:\s*var\(--cv-amber-bg\);\s*color:\s*var\(--cv-red\);/s', $certHtml);
+        $this->assertMatchesRegularExpression('/\.cv-countdown-pill\.is-warn\s*\{[^}]*background:\s*var\(--cv-amber-bg\);\s*color:\s*var\(--cv-red\);/s', $certHtml);
+
+        $adminHtml = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/vault-management')
+            ->assertStatus(200)
+            ->getContent();
+
+        $this->assertStringContainsString('7 days left', $adminHtml);
+        $this->assertMatchesRegularExpression('/\.cv-badge-expiring\s*\{[^}]*background:\s*var\(--cv-amber-pill\);\s*color:\s*#DC2626\s*!important;/s', $adminHtml);
+        $this->assertMatchesRegularExpression('/\.vm-countdown-pill\.is-warn\s*\{[^}]*background:\s*var\(--cv-amber-pill\);\s*color:\s*#DC2626\s*!important;/s', $adminHtml);
+        $this->assertMatchesRegularExpression('/\.vm-date-expiry\.is-warn\s*\{[^}]*color:\s*#DC2626\s*!important;/s', $adminHtml);
+    }
 }

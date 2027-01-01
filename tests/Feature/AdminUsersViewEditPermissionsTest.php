@@ -802,4 +802,99 @@ class AdminUsersViewEditPermissionsTest extends TestCase
             ->assertJson(['success' => true]);
         $this->assertDatabaseHas('vault_documents', ['title' => 'Multi User GST Cert']);
     }
+
+    public function test_multi_user_sidebar_renders_panel_wise_dropdowns_with_highlighted_panel_boxes(): void
+    {
+        $multiUser = User::create([
+            'name' => 'Panel Dropdown Multi',
+            'username' => 'multi_panel_dropdown',
+            'phone' => '+91 9825088222',
+            'password' => Hash::make('password123'),
+            'role' => 'MULTI_USER',
+            'status' => 'ACTIVE',
+            'permissions' => [
+                'view_stock_manager_home',
+                'view_stock_manager_stock',
+                'view_admin_dashboard',
+                'view_admin_company_vault',
+                'view_cashier_ledger',
+                'view_sales_home',
+                'view_dispatch_history',
+                'view_attendance_dashboard',
+            ],
+        ]);
+
+        $session = ['auth_user' => array_merge($multiUser->toArray(), ['login_slug' => 'multi_user'])];
+
+        $assertActivePanelOnly = function (string $url, string $expectedActivePanel) use ($session): void {
+            $html = $this->withSession($session)->get($url)->assertStatus(200)->getContent();
+
+            $this->assertStringContainsString('function toggleSidebarPanel(buttonEl)', $html);
+
+            $dom = new \DOMDocument();
+            @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $html);
+            $xpath = new \DOMXPath($dom);
+
+            $panels = ['stock-manager', 'admin', 'company-vault', 'cashier', 'sales', 'dispatch', 'attendance'];
+            foreach ($panels as $panelKey) {
+                $group = $xpath->query("//div[contains(@class,'sidebar-panel-group') and @data-panel='{$panelKey}']")->item(0);
+                $this->assertNotNull($group, "Expected panel group '{$panelKey}' on {$url}");
+
+                $button = $xpath->query(".//button[contains(@class,'sidebar-panel-header')]", $group)->item(0);
+                $this->assertNotNull($button, "Expected boxed panel header button '{$panelKey}' on {$url}");
+
+                $menu = $xpath->query(".//div[contains(@class,'sidebar-panel-menu')]", $group)->item(0);
+                $this->assertNotNull($menu, "Expected dropdown menu container '{$panelKey}' on {$url}");
+
+                $btnClasses = (string) $button->attributes->getNamedItem('class')?->nodeValue;
+                $expanded = (string) $button->attributes->getNamedItem('aria-expanded')?->nodeValue;
+                $menuStyle = strtolower(str_replace(' ', '', (string) $menu->attributes->getNamedItem('style')?->nodeValue));
+
+                if ($panelKey === $expectedActivePanel) {
+                    $this->assertSame('true', $expanded, "Active panel '{$panelKey}' should be expanded on {$url}");
+                    $this->assertStringContainsString('is-active-panel', $btnClasses, "Active panel '{$panelKey}' header box should be highlighted on {$url}");
+                    $this->assertStringContainsString('is-open', $btnClasses);
+                    $this->assertStringContainsString('display:block', $menuStyle);
+                } else {
+                    $this->assertSame('false', $expanded, "Inactive panel '{$panelKey}' should start collapsed on {$url}");
+                    $this->assertStringNotContainsString('is-active-panel', $btnClasses);
+                    $this->assertStringContainsString('display:none', $menuStyle);
+                }
+            }
+        };
+
+        $assertActivePanelOnly('/multi_user/home', 'stock-manager');
+        $assertActivePanelOnly('/multi_user/dashboard', 'admin');
+        $assertActivePanelOnly('/multi_user/vault-management', 'company-vault');
+        $assertActivePanelOnly('/multi_user/cashier/ledger', 'cashier');
+        $assertActivePanelOnly('/multi_user/sales/home', 'sales');
+        $assertActivePanelOnly('/multi_user/dispatch/history', 'dispatch');
+        $assertActivePanelOnly('/multi_user/attendance/dashboard', 'attendance');
+
+        // Single-panel MULTI_USER auto-opens its sole permitted panel box
+        $singlePanelUser = User::create([
+            'name' => 'Single Panel Multi',
+            'username' => 'multi_single_panel',
+            'phone' => '+91 9825088333',
+            'password' => Hash::make('password123'),
+            'role' => 'MULTI_USER',
+            'status' => 'ACTIVE',
+            'permissions' => ['view_sales_home', 'view_sales_history'],
+        ]);
+        $singleHtml = $this->withSession(['auth_user' => array_merge($singlePanelUser->toArray(), ['login_slug' => 'multi_user'])])
+            ->get('/multi_user/sales/home')
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertStringContainsString('data-panel="sales"', $singleHtml);
+        $this->assertStringContainsString('aria-expanded="true"', $singleHtml);
+        $this->assertStringNotContainsString('data-panel="cashier"', $singleHtml);
+
+        // Boxed panel header CSS rules present for light, active, and dark modes
+        $css = file_get_contents(public_path('css/style.css'));
+        $this->assertIsString($css);
+        $this->assertStringContainsString('.admin-sidebar .sidebar-panel-header', $css);
+        $this->assertStringContainsString('.admin-sidebar .sidebar-panel-header.is-active-panel', $css);
+        $this->assertStringContainsString('html.dark-mode .admin-sidebar .sidebar-panel-header', $css);
+        $this->assertStringContainsString('.admin-sidebar .sidebar-panel-menu', $css);
+    }
 }
