@@ -1143,6 +1143,65 @@ namespace Tests\Feature;
             $editResp->assertSee(strtoupper($mango->name));
             $editResp->assertSee('"company_id":' . $mango->id, false);
         }
+
+        public function test_sales_history_pagination_per_page_numbered_links_and_filter_preservation(): void
+        {
+            $session = ['auth_user' => [
+                'id' => $this->salesUser->id,
+                'name' => $this->salesUser->name,
+                'role' => 'SALES',
+            ]];
+
+            // Create 22 orders so pagination spans multiple pages at both default 15 and 10 per page
+            for ($i = 1; $i <= 22; $i++) {
+                $order = Order::create([
+                    'created_by'      => $this->salesUser->id,
+                    'company_id'      => $this->company->id,
+                    'transporter_id'  => $this->transporter->id,
+                    'total'           => 1000 + $i,
+                    'status'          => 'OPEN',
+                    'dispatch_status' => 'PENDING',
+                    'notes'           => "Paginated sales note {$i}",
+                ]);
+                OrderItem::create([
+                    'order_id'       => $order->id,
+                    'product_id'     => $this->product->id,
+                    'grade'          => 'GRADE-A',
+                    'quantity'       => 10,
+                    'dispatched_qty' => 0,
+                    'price'          => 100,
+                ]);
+            }
+
+            // 1. Default Page 1 (15 per page) shows 15 cards, range summary, per-page dropdown, and page 2 link
+            $page1 = $this->withSession($session)->get('/sales/history');
+            $page1->assertStatus(200);
+            $page1->assertSee('sales_history_per_page_select');
+            $page1->assertSee('Showing <strong style="color:var(--text-main, #111827);">1</strong> to <strong style="color:var(--text-main, #111827);">15</strong> of <strong style="color:var(--text-main, #111827);">22</strong> orders', false);
+            $page1->assertSee('Next &rsaquo;', false);
+            $this->assertSame(15, substr_count($page1->getContent(), 'class="card sales-history-card"'));
+
+            // 2. Page 2 shows remaining 7 cards (16 to 22)
+            $page2 = $this->withSession($session)->get('/sales/history?page=2');
+            $page2->assertStatus(200);
+            $page2->assertSee('Showing <strong style="color:var(--text-main, #111827);">16</strong> to <strong style="color:var(--text-main, #111827);">22</strong> of <strong style="color:var(--text-main, #111827);">22</strong> orders', false);
+            $page2->assertSee('&lsaquo; Prev', false);
+            $this->assertSame(7, substr_count($page2->getContent(), 'class="card sales-history-card"'));
+
+            // 3. Per-page=10 + filter preservation (status=PENDING) shows 10 cards and 3 pages
+            $perPage10 = $this->withSession($session)->get('/sales/history?status=PENDING&per_page=10&page=1');
+            $perPage10->assertStatus(200);
+            $perPage10->assertSee('Showing <strong style="color:var(--text-main, #111827);">1</strong> to <strong style="color:var(--text-main, #111827);">10</strong> of <strong style="color:var(--text-main, #111827);">22</strong> orders', false);
+            $perPage10->assertSee('per_page=10', false);
+            $perPage10->assertSee('status=PENDING', false);
+            $this->assertSame(10, substr_count($perPage10->getContent(), 'class="card sales-history-card"'));
+
+            // 4. Out-of-bounds page clamps safely to last page (page 3 at per_page=10 -> 2 orders)
+            $clamped = $this->withSession($session)->get('/sales/history?per_page=10&page=999');
+            $clamped->assertStatus(200);
+            $clamped->assertSee('Showing <strong style="color:var(--text-main, #111827);">21</strong> to <strong style="color:var(--text-main, #111827);">22</strong> of <strong style="color:var(--text-main, #111827);">22</strong> orders', false);
+            $this->assertSame(2, substr_count($clamped->getContent(), 'class="card sales-history-card"'));
+        }
     }
 
 

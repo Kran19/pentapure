@@ -93,7 +93,76 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
 html.dark-mode .sales-filters-grid .select2-container--default .select2-selection--single .select2-selection__rendered {
   color: #f3f4f6 !important;
 }
+.sales-pagination-wrapper {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 1.5rem;
+  padding: 0.95rem 1.2rem;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-soft, #e5e7eb);
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+.sales-pagination-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-soft, #d1d5db);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-main, #374151);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.sales-pagination-btn:hover {
+  background: rgba(216, 138, 0, 0.12);
+  border-color: var(--primary, #D88A00);
+}
+.sales-pagination-btn.active {
+  padding: 5px 11px;
+  border-color: var(--primary, #D88A00);
+  background: var(--primary, #D88A00);
+  color: #000000;
+  font-weight: 800;
+}
+.sales-pagination-btn.disabled {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: var(--border-soft, #e5e7eb);
+  color: var(--text-muted, #9ca3af);
+  cursor: not-allowed;
+}
+html.dark-mode .sales-pagination-wrapper {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+html.dark-mode .sales-pagination-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #f3f4f6;
+}
+html.dark-mode .sales-pagination-btn.active {
+  background: var(--primary, #D88A00);
+  border-color: var(--primary, #D88A00);
+  color: #000000;
+}
 @media (max-width: 768px) {
+  .sales-pagination-wrapper {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    text-align: center;
+  }
+  .sales-pagination-info,
+  .sales-pagination-controls {
+    justify-content: center !important;
+  }
   .sales-filters-grid {
     grid-template-columns: 1fr !important;
     gap: 8px !important;
@@ -308,12 +377,17 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
     return sprintf('3_%010d', 9999999999 - (int)($item['id'] ?? 0));
   })->values();
 
-  $page = request('page', 1);
-  $perPage = 15;
+  $page = max(1, (int) request('page', 1));
+  $perPage = max(5, min(200, (int) request('per_page', 15)));
   $total = $timeline->count();
-  $totalPages = ceil($total / $perPage);
+  $totalPages = max(1, (int) ceil($total / $perPage));
+  if ($page > $totalPages && $totalPages > 0) {
+    $page = $totalPages;
+  }
   $paginated = $timeline->slice(($page - 1) * $perPage, $perPage);
   $paginatedArray = $paginated->values()->toArray();
+  $startRecord = $total > 0 ? (($page - 1) * $perPage + 1) : 0;
+  $endRecord = min($page * $perPage, $total);
 @endphp
 
 @php
@@ -364,6 +438,9 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
 <form id="sales-history-filter-form" method="GET" action="" style="margin-bottom:1.2rem; display:flex; flex-direction:column; gap:10px;">
   @if($dueFilter)
     <input type="hidden" name="due" value="{{ $dueFilter }}">
+  @endif
+  @if(request()->filled('per_page'))
+    <input type="hidden" name="per_page" value="{{ $perPage }}">
   @endif
 
   <!-- 3 Filter Boxes in 1 Line -->
@@ -813,14 +890,73 @@ html.dark-mode .sales-filters-grid .select2-container--default .select2-selectio
   </div>
 </div>
 
-@if($totalPages > 1)
-  <div style="display:flex; justify-content:center; gap:8px; margin-top:1.5rem;">
-    @if($page > 1)
-      <a class="btn btn-sm btn-secondary" href="{{ request()->fullUrlWithQuery(['page' => $page - 1]) }}" style="width:auto; text-decoration:none;">&laquo; Prev</a>
-    @endif
-    <span style="align-self:center; color:var(--text-muted);">Page {{ $page }} of {{ $totalPages }}</span>
-    @if($page < $totalPages)
-      <a class="btn btn-sm btn-secondary" href="{{ request()->fullUrlWithQuery(['page' => $page + 1]) }}" style="width:auto; text-decoration:none;">Next &raquo;</a>
+@if($total > 0)
+  <div class="sales-pagination-wrapper" role="navigation" aria-label="Sales History Pagination">
+    <div class="sales-pagination-info" style="display:flex; align-items:center; gap:10px; font-size:0.85rem; color:var(--text-muted, #4b5563); flex-wrap:wrap;">
+      <span>Showing <strong style="color:var(--text-main, #111827);">{{ $startRecord }}</strong> to <strong style="color:var(--text-main, #111827);">{{ $endRecord }}</strong> of <strong style="color:var(--text-main, #111827);">{{ $total }}</strong> {{ $total === 1 ? 'order' : 'orders' }}</span>
+      <span style="color:var(--border-soft, #d1d5db);">|</span>
+      <label for="sales_history_per_page_select" style="margin:0; font-weight:600; color:var(--text-muted, #6b7280);">Per page:</label>
+      <select id="sales_history_per_page_select" onchange="window.location.href=this.value" style="padding:4px 8px; border-radius:6px; border:1px solid var(--border-soft, #d1d5db); background:var(--input-bg, #f9fafb); font-size:0.82rem; font-weight:600; color:var(--text-main, #374151); cursor:pointer;">
+        @foreach([10, 15, 25, 50, 100] as $pp)
+          <option value="{{ request()->fullUrlWithQuery(['per_page' => $pp, 'page' => 1]) }}" {{ $perPage === $pp ? 'selected' : '' }}>{{ $pp }}</option>
+        @endforeach
+      </select>
+    </div>
+
+    @if($totalPages > 1)
+      <div class="sales-pagination-controls" style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+        {{-- First & Previous Page --}}
+        @if($page > 1)
+          <a href="{{ request()->fullUrlWithQuery(['page' => 1, 'per_page' => $perPage]) }}" class="sales-pagination-btn" title="First Page" style="padding:5px 9px;">&laquo;</a>
+          <a href="{{ request()->fullUrlWithQuery(['page' => $page - 1, 'per_page' => $perPage]) }}" class="sales-pagination-btn" rel="prev" title="Previous Page">&lsaquo; Prev</a>
+        @else
+          <span class="sales-pagination-btn disabled" style="padding:5px 9px;">&laquo;</span>
+          <span class="sales-pagination-btn disabled">&lsaquo; Prev</span>
+        @endif
+
+        {{-- Page Numbers --}}
+        @php
+          $startPage = max(1, $page - 2);
+          $endPage = min($totalPages, $page + 2);
+          if ($page <= 3) {
+            $endPage = min(5, $totalPages);
+          }
+          if ($page >= $totalPages - 2) {
+            $startPage = max(1, $totalPages - 4);
+          }
+        @endphp
+
+        @if($startPage > 1)
+          <a href="{{ request()->fullUrlWithQuery(['page' => 1, 'per_page' => $perPage]) }}" class="sales-pagination-btn">1</a>
+          @if($startPage > 2)
+            <span style="padding:5px 4px; color:var(--text-muted, #9ca3af); font-size:0.82rem;">...</span>
+          @endif
+        @endif
+
+        @for($p = $startPage; $p <= $endPage; $p++)
+          @if($p === $page)
+            <span class="sales-pagination-btn active" aria-current="page">{{ $p }}</span>
+          @else
+            <a href="{{ request()->fullUrlWithQuery(['page' => $p, 'per_page' => $perPage]) }}" class="sales-pagination-btn">{{ $p }}</a>
+          @endif
+        @endfor
+
+        @if($endPage < $totalPages)
+          @if($endPage < $totalPages - 1)
+            <span style="padding:5px 4px; color:var(--text-muted, #9ca3af); font-size:0.82rem;">...</span>
+          @endif
+          <a href="{{ request()->fullUrlWithQuery(['page' => $totalPages, 'per_page' => $perPage]) }}" class="sales-pagination-btn">{{ $totalPages }}</a>
+        @endif
+
+        {{-- Next & Last Page --}}
+        @if($page < $totalPages)
+          <a href="{{ request()->fullUrlWithQuery(['page' => $page + 1, 'per_page' => $perPage]) }}" class="sales-pagination-btn" rel="next" title="Next Page">Next &rsaquo;</a>
+          <a href="{{ request()->fullUrlWithQuery(['page' => $totalPages, 'per_page' => $perPage]) }}" class="sales-pagination-btn" title="Last Page" style="padding:5px 9px;">&raquo;</a>
+        @else
+          <span class="sales-pagination-btn disabled">Next &rsaquo;</span>
+          <span class="sales-pagination-btn disabled" style="padding:5px 9px;">&raquo;</span>
+        @endif
+      </div>
     @endif
   </div>
 @endif
