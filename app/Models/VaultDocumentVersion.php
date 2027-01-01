@@ -102,6 +102,33 @@ class VaultDocumentVersion extends Model
         return [];
     }
 
+    public function isHistoryExpired(): bool
+    {
+        if ($this->version_status === 'RENEWED') {
+            return true;
+        }
+        if ($this->is_lifetime || ! $this->expiry_date) {
+            return false;
+        }
+
+        $today = VaultDocument::todayIst();
+        $expiry = Carbon::parse($this->expiry_date->format('Y-m-d'), 'Asia/Kolkata')->startOfDay();
+
+        return $expiry->lt($today);
+    }
+
+    public function historyBadgeLabel(): string
+    {
+        if ($this->version_status === 'RENEWED') {
+            return 'Expired / Renewed';
+        }
+        if ($this->isHistoryExpired()) {
+            return 'Expired';
+        }
+
+        return 'Archived';
+    }
+
     public function getComputedStatusAttribute(): string
     {
         if (! $this->is_current) {

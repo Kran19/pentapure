@@ -132,6 +132,34 @@ class VaultDocument extends Model
         }
     }
 
+    public function currentVersionRecord(): ?VaultDocumentVersion
+    {
+        if (! $this->relationLoaded('versions')) {
+            return $this->versions()->with('files', 'uploader')->where('is_current', true)->first()
+                ?? $this->versions()->with('files', 'uploader')->first();
+        }
+
+        return $this->versions->firstWhere('is_current', true) ?? $this->versions->first();
+    }
+
+    /**
+     * Past/expired/superseded versions only (excludes current active version shown on main row).
+     *
+     * @return \Illuminate\Support\Collection<int, VaultDocumentVersion>
+     */
+    public function historyVersions(): \Illuminate\Support\Collection
+    {
+        $versions = $this->relationLoaded('versions')
+            ? $this->versions
+            : $this->versions()->with('files', 'uploader')->get();
+
+        $current = $versions->firstWhere('is_current', true) ?? $versions->first();
+
+        return $versions->filter(function (VaultDocumentVersion $v) use ($current) {
+            return ! $v->is_current && (! $current || (int) $v->id !== (int) $current->id);
+        })->values();
+    }
+
     /**
      * Count of media files attached to the current version (falls back safely to primary file_path).
      */

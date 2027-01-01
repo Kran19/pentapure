@@ -116,38 +116,14 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                 </a>
               @endif
-              @if(empty($isReadOnly))
-                @if(!$isStopped && !$doc->is_lifetime && in_array($statusKey, ['EXPIRING_SOON', 'EXPIRED'], true))
-                  <button type="button"
-                          class="cv-btn cv-btn-primary cv-btn-sm cv-row-renew-btn"
-                          onclick="cvOpenRenewModal({{ $doc->id }})"
-                          title="{{ $isIns ? 'Renew Policy' : 'Renew Document' }}"
-                          aria-label="Renew {{ $doc->title }}">
-                    Renew
-                  </button>
-                @endif
+              @if(empty($isReadOnly) && !$isStopped && !$doc->is_lifetime && in_array($statusKey, ['EXPIRING_SOON', 'EXPIRED'], true))
                 <button type="button"
-                        class="cv-action-icon edit-icon"
-                        onclick="cvOpenEditModal({{ $doc->id }})"
-                        title="Edit Document Details"
-                        aria-label="Edit {{ $doc->title }}">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                        class="cv-btn cv-btn-primary cv-btn-sm cv-row-renew-btn"
+                        onclick="cvOpenRenewModal({{ $doc->id }})"
+                        title="{{ $isIns ? 'Renew Policy' : 'Renew Document' }}"
+                        aria-label="Renew {{ $doc->title }}">
+                  Renew
                 </button>
-                @if($isStopped)
-                  <button type="button" class="cv-action-icon resume-icon"
-                          onclick="cvResumeDocument({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, this)"
-                          title="{{ $isIns ? 'Resume Policy' : 'Resume Document' }}"
-                          aria-label="{{ $isIns ? 'Resume Policy' : 'Resume Document' }} {{ $doc->title }}">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polygon points="10 8 16 12 10 16 10 8"></polygon></svg>
-                  </button>
-                @else
-                  <button type="button" class="cv-action-icon stop-icon"
-                          onclick="cvOpenStopModal({{ $doc->id }}, @js($doc->title), {{ $isIns ? 'true' : 'false' }}, @js($doc->category?->name ?? 'Company Vault'))"
-                          title="{{ $isIns ? 'Stop Policy' : 'Stop Document' }}"
-                          aria-label="{{ $isIns ? 'Stop Policy' : 'Stop Document' }} {{ $doc->title }}">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><rect x="9" y="9" width="6" height="6" rx="1"></rect></svg>
-                  </button>
-                @endif
               @endif
               <button type="button" id="cv-chev-{{ $doc->id }}" class="cv-action-icon chevron" onclick="cvToggleDocRow({{ $doc->id }}, this)" title="Expand Details & Version History" aria-label="Expand {{ $doc->title }}">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -230,22 +206,42 @@
                 </div>
               @endif
 
+              @php
+                $currentVerObj = $doc->currentVersionRecord();
+                $currentVerFiles = $currentVerObj ? $currentVerObj->resolvedFileEntries($vaultBasePath) : [];
+                $historyVersions = $doc->historyVersions();
+              @endphp
+
+              @if(count($currentVerFiles) > 1)
+                <div class="cv-versions-list" style="margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--cv-border-soft);">
+                  <div class="cv-versions-heading">Current Attachments (v{{ $ver }} &bull; {{ count($currentVerFiles) }} files)</div>
+                  <div class="cv-version-files-sublist">
+                    @foreach($currentVerFiles as $cfIdx => $cf)
+                      <div class="cv-version-file-item">
+                        <div class="cv-version-file-left">
+                          <span class="cv-media-idx">{{ $cfIdx + 1 }}</span>
+                          <span class="cv-media-type-tag {{ $cf['is_image'] ? 'is-img' : 'is-pdf' }}">{{ $cf['is_image'] ? 'IMG' : 'PDF' }}</span>
+                          <span class="cv-media-name" title="{{ $cf['original_name'] }}">{{ $cf['original_name'] }}</span>
+                          @if(!empty($cf['size_kb']))
+                            <span class="cv-media-size">({{ $cf['size_kb'] }} KB)</span>
+                          @endif
+                        </div>
+                        <div class="cv-version-links">
+                          <button type="button" class="cv-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $currentVerObj->id }}, {{ $cf['id'] !== null ? $cf['id'] : 'null' }})">View</button>
+                          <a href="{{ $cf['download_url'] }}" class="cv-inline-link">Download</a>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                </div>
+              @endif
+
               <div class="cv-versions-list">
-                <div class="cv-versions-heading">All Versions (History)</div>
-                @forelse($doc->versions as $v)
+                <div class="cv-versions-heading">Previous History (Expired / Archived) ({{ $historyVersions->count() }})</div>
+                @forelse($historyVersions as $v)
                   @php
-                    $vStatusText = $v->is_current
-                        ? ($v->version_number > 1 && $v->is_lifetime ? 'Updated' : $doc->computed_status_label)
-                        : ($v->version_status === 'RENEWED' ? 'Expired / Renewed' : 'Archived');
-                    $vBadgeCls = match (true) {
-                        $v->is_current && $statusKey === 'STOPPED' => 'cv-badge-stopped',
-                        $v->is_current && $statusKey === 'ACTIVE' => 'cv-badge-active',
-                        $v->is_current && $statusKey === 'EXPIRING_SOON' => 'cv-badge-expiring',
-                        $v->is_current && $statusKey === 'EXPIRED' => 'cv-badge-expired',
-                        $v->is_current && $v->is_lifetime && $v->version_number > 1 => 'cv-badge-cat-cert',
-                        $v->version_status === 'RENEWED' => 'cv-badge-expired',
-                        default => 'cv-badge-permanent',
-                    };
+                    $vStatusText = $v->historyBadgeLabel();
+                    $vBadgeCls = $v->isHistoryExpired() ? 'cv-badge-expired' : 'cv-badge-permanent';
                     $vDateSpan = $v->is_lifetime
                         ? 'Issued ' . ($v->issue_date?->format('d M Y') ?? '—')
                         : ($v->issue_date?->format('d M Y') ?? '—') . ' – ' . ($v->expiry_date?->format('d M Y') ?? '—');
@@ -305,8 +301,8 @@
                     </div>
                   @endif
                 @empty
-                  <div class="cv-version-line">
-                    <span>v{{ $ver }} &bull; {{ $doc->title }}</span>
+                  <div class="cv-version-line" style="color:var(--cv-text-muted); font-size:0.78rem;">
+                    <span>No previous expired or archived history yet.</span>
                   </div>
                 @endforelse
               </div>

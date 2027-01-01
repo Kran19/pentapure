@@ -1520,9 +1520,18 @@ class VaultHubTest extends TestCase
         $doc->refresh();
         $v2OriginalPath = $doc->file_path;
 
-        // Verify row Edit button renders on table
+        // Verify row index keeps only View/Download/Renew(<=15d)/Chevron while Edit/Stop stay inside expanded dropdown
         $insHtml = $this->withSession($session)->get('/vault_hub/insurance')->assertStatus(200)->getContent();
-        $this->assertStringContainsString("cvOpenEditModal({$doc->id})", $insHtml);
+        $rowEnd = strpos($insHtml, "id=\"cv-expand-{$doc->id}\"");
+        $rowStart = strrpos(substr($insHtml, 0, $rowEnd), '<tr class="cv-doc-row');
+        $indexRowHtml = substr($insHtml, $rowStart, $rowEnd - $rowStart);
+        $this->assertStringNotContainsString("cvOpenEditModal({$doc->id})", $indexRowHtml);
+        $this->assertStringNotContainsString("cvOpenStopModal({$doc->id}", $indexRowHtml);
+        $this->assertStringNotContainsString("cvResumeDocument({$doc->id}", $indexRowHtml);
+
+        $dropdownHtml = substr($insHtml, $rowEnd, strpos($insHtml, '</tr>', strpos($insHtml, 'Previous History (Expired / Archived)', $rowEnd)) - $rowEnd);
+        $this->assertStringContainsString("cvOpenEditModal({$doc->id})", $dropdownHtml);
+        $this->assertStringContainsString("cvOpenStopModal({$doc->id}", $dropdownHtml);
 
         // 3. Edit metadata in-place (no new files, updates category/name/dates/payment/remarks, bumps version stays 2, resolves urgent expiry)
         $editedTx = $today->copy()->subDays(3)->toDateString();
@@ -1624,5 +1633,59 @@ class VaultHubTest extends TestCase
                 'issue_date' => $editedIssue,
                 'is_lifetime' => '1',
             ])->assertStatus(403);
+    }
+
+    public function test_dropdown_history_shows_only_past_expired_or_archived_versions_not_current_active_version(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'History Dropdown Verifier']);
+        $admin = $this->createUser('ADMIN', ['name' => 'Admin History Verifier']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $today = VaultDocument::todayIst();
+
+        // Upload V1 and renew to V2
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'NIA EECO POLICY',
+            'purchase_from' => 'NIA FROM KEYURBHAI',
+            'transaction_date' => $today->copy()->subYear()->toDateString(),
+            'issue_date' => $today->copy()->subYear()->toDateString(),
+            'expiry_date' => $today->copy()->subDay()->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('N1759104_E_1.pdf', 'old1'),
+        ])->assertStatus(201);
+
+        $doc = VaultDocument::where('title', 'NIA EECO POLICY')->firstOrFail();
+
+        $this->withSession($session)->postJson("/vault_hub/document/{$doc->id}/renew", [
+            'document_name' => 'NIA EECO POLICY',
+            'purchase_from' => 'NIA FROM KEYURBHAI',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addYear()->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('NIA-ECCO-CURRENT-2027.pdf', 'new2'),
+        ])->assertStatus(200);
+
+        foreach ([
+            $this->withSession($session)->get('/vault_hub/insurance'),
+            $this->withSession(['auth_user' => $admin->toArray()])->get('/admin/vault-management'),
+        ] as $res) {
+            $html = $res->assertStatus(200)->getContent();
+            $this->assertStringContainsString('Previous History (Expired / Archived) (1)', $html);
+            $startPos = strpos($html, "id=\"cv-expand-{$doc->id}\"");
+            $this->assertNotFalse($startPos);
+            $historyHeading = strpos($html, 'Previous History (Expired / Archived) (1)', $startPos);
+            $this->assertNotFalse($historyHeading);
+            $rowEndPos = strpos($html, '</tr>', $historyHeading);
+            $this->assertNotFalse($rowEndPos);
+            $slice = substr($html, $historyHeading, $rowEndPos - $historyHeading);
+
+            // Must show past V1 in history and MUST NOT duplicate active V2 filename inside History
+            $this->assertStringContainsString('N1759104_E_1.pdf', $slice);
+            $this->assertStringContainsString('Expired / Renewed', $slice);
+            $this->assertStringNotContainsString('NIA-ECCO-CURRENT-2027.pdf', $slice);
+        }
     }
 }

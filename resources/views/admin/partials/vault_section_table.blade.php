@@ -185,21 +185,41 @@
                   </div>
                 @endif
 
+                @php
+                  $vmCurrentVerObj = $doc->currentVersionRecord();
+                  $vmCurrentVerFiles = $vmCurrentVerObj ? $vmCurrentVerObj->resolvedFileEntries($vaultBasePath) : [];
+                  $vmHistoryVersions = $doc->historyVersions();
+                @endphp
+
+                @if(count($vmCurrentVerFiles) > 1)
+                  <div class="vm-versions-list" style="margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--cv-border-soft);">
+                    <div class="vm-versions-heading">Current Attachments (v{{ $ver }} &bull; {{ count($vmCurrentVerFiles) }} files)</div>
+                    <div class="vm-version-files-sublist">
+                      @foreach($vmCurrentVerFiles as $cfIdx => $cf)
+                        <div class="vm-version-file-item">
+                          <div class="vm-version-file-left">
+                            <span class="vm-media-idx">{{ $cfIdx + 1 }}</span>
+                            <span class="vm-media-name" title="{{ $cf['original_name'] }}">{{ $cf['original_name'] }}</span>
+                            @if(!empty($cf['size_kb']))
+                              <span class="vm-ver-dates">({{ $cf['size_kb'] }} KB)</span>
+                            @endif
+                          </div>
+                          <div class="vm-version-links">
+                            <button type="button" class="vm-inline-link" onclick="cvOpenPreviewModal({{ $doc->id }}, {{ $vmCurrentVerObj->id }}, {{ $cf['id'] !== null ? $cf['id'] : 'null' }})">View</button>
+                            <a href="{{ $cf['download_url'] }}" class="vm-inline-link">Download</a>
+                          </div>
+                        </div>
+                      @endforeach
+                    </div>
+                  </div>
+                @endif
+
                 <div class="vm-versions-list">
-                  <div class="vm-versions-heading">All Versions (History)</div>
-                  @forelse($doc->versions as $v)
+                  <div class="vm-versions-heading">Previous History (Expired / Archived) ({{ $vmHistoryVersions->count() }})</div>
+                  @forelse($vmHistoryVersions as $v)
                     @php
-                      $vStatusText = $v->is_current
-                          ? ($v->version_number > 1 && $v->is_lifetime ? 'Updated' : $doc->computed_status_label)
-                          : ($v->version_status === 'RENEWED' ? 'Expired / Renewed' : 'Archived');
-                      $vBadgeCls = match (true) {
-                          $v->is_current && $statusKey === 'STOPPED' => 'cv-badge-stopped',
-                          $v->is_current && $statusKey === 'ACTIVE' => 'cv-badge-active',
-                          $v->is_current && $statusKey === 'EXPIRING_SOON' => 'cv-badge-expiring',
-                          $v->is_current && $statusKey === 'EXPIRED' => 'vm-badge-expired-solid',
-                          $v->version_status === 'RENEWED' => 'cv-badge-expired',
-                          default => 'cv-badge-permanent',
-                      };
+                      $vStatusText = $v->historyBadgeLabel();
+                      $vBadgeCls = $v->isHistoryExpired() ? 'cv-badge-expired' : 'cv-badge-permanent';
                       $vDateSpan = $v->is_lifetime
                           ? 'Issued ' . ($v->issue_date?->format('d M Y') ?? '—')
                           : ($v->issue_date?->format('d M Y') ?? '—') . ' – ' . ($v->expiry_date?->format('d M Y') ?? '—');
@@ -250,7 +270,7 @@
                     @endif
                   @empty
                     <div class="vm-version-line">
-                      <span>v{{ $ver }} &bull; {{ $doc->title }}</span>
+                      <span class="vm-ver-nofile">No previous expired or archived history yet.</span>
                     </div>
                   @endforelse
                 </div>
