@@ -889,7 +889,8 @@ function cvStatusBadgeClass(statusLabel) {
   if (s.includes('expired')) return 'cv-badge cv-badge-expired';
   if (s.includes('expiring')) return 'cv-badge cv-badge-expiring';
   if (s.includes('stopped')) return 'cv-badge cv-badge-stopped';
-  if (s.includes('permanent') || s.includes('previous') || s.includes('archived')) return 'cv-badge cv-badge-permanent';
+  if (s.includes('latest')) return 'cv-badge cv-badge-active';
+  if (s.includes('previous') || s.includes('archived')) return 'cv-badge cv-badge-permanent';
   return 'cv-badge cv-badge-active';
 }
 

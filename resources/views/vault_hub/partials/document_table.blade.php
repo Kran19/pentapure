@@ -27,7 +27,7 @@
               'STOPPED' => 'cv-badge-stopped',
               'EXPIRED' => 'cv-badge-expired',
               'EXPIRING_SOON' => 'cv-badge-expiring',
-              'PERMANENT' => 'cv-badge-permanent',
+              'PERMANENT' => 'cv-badge-active',
               default => 'cv-badge-active',
           };
           $isStopped = $doc->is_stopped;

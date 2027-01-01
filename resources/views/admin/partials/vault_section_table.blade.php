@@ -64,7 +64,7 @@
                 'EXPIRED' => 'vm-badge-expired-solid',
                 'EXPIRING_SOON' => 'cv-badge-expiring',
                 'STOPPED' => 'cv-badge-stopped',
-                'PERMANENT' => 'cv-badge-permanent',
+                'PERMANENT' => 'cv-badge-active',
                 default => 'cv-badge-active',
             };
           @endphp

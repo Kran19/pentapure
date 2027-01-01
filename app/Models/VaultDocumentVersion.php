@@ -138,7 +138,7 @@ class VaultDocumentVersion extends Model
             return 'Stopped';
         }
         if ($this->is_lifetime || ! $this->expiry_date) {
-            return 'Permanent';
+            return 'Latest';
         }
 
         $today = VaultDocument::todayIst();

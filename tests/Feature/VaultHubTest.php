@@ -1688,4 +1688,95 @@ class VaultHubTest extends TestCase
             $this->assertStringNotContainsString('NIA-ECCO-CURRENT-2027.pdf', $slice);
         }
     }
+
+    public function test_permanent_documents_display_green_latest_status_badge_across_all_vault_pages(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Permanent Label Verifier']);
+        $admin = $this->createUser('ADMIN', ['name' => 'Admin Permanent Verifier']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $otherCat = VaultCategory::where('slug', VaultDocument::VAULT_OTHER)->firstOrFail();
+        $today = VaultDocument::todayIst();
+
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'GST REGISTRATION CERTIFICATE',
+            'purchase_from' => 'GST DEPARTMENT',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'is_lifetime' => '1',
+            'payment_mode' => 'N/A (No Payment)',
+            'document_file' => $this->fakeValidPdf('gst-perm.pdf', 'certperm'),
+        ])->assertStatus(201);
+
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $otherCat->id,
+            'document_name' => 'PAN CARD',
+            'purchase_from' => 'INCOME TAX DEPT',
+            'transaction_date' => $today->toDateString(),
+            'issue_date' => $today->toDateString(),
+            'is_lifetime' => '1',
+            'payment_mode' => 'N/A (No Payment)',
+            'document_file' => $this->fakeValidPdf('pan-perm.pdf', 'otherperm'),
+        ])->assertStatus(201);
+
+        $certDoc = VaultDocument::where('title', 'GST REGISTRATION CERTIFICATE')->firstOrFail();
+        $this->assertSame('PERMANENT', $certDoc->computed_status);
+        $this->assertSame('Latest', $certDoc->computed_status_label);
+        $this->assertSame('Latest', $certDoc->currentVersionRecord()->computed_status);
+
+        $this->withSession($session)
+            ->getJson("/vault_hub/document/{$certDoc->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('document.computed_status', 'PERMANENT')
+            ->assertJsonPath('document.computed_status_label', 'Latest')
+            ->assertJsonPath('document.versions.0.version_status', 'Latest');
+
+        foreach ([
+            $this->withSession($session)->get('/vault_hub/certificates'),
+            $this->withSession($session)->get('/vault_hub/other-documents'),
+            $this->withSession($session)->get('/vault_hub/home'),
+            $this->withSession(['auth_user' => $admin->toArray()])->get('/admin/vault-management'),
+        ] as $res) {
+            $html = $res->assertStatus(200)->getContent();
+            $this->assertStringContainsString('<span class="cv-badge cv-badge-active">Latest</span>', $html);
+            $this->assertStringNotContainsString('>Permanent</span>', $html);
+            $this->assertStringContainsString('No Expiry (Permanent)', $html);
+        }
+
+        // Preserve Permanent Docs card and Permanent filter tab on Certificates & Licenses
+        $certHtml = $this->withSession($session)->get('/vault_hub/certificates?status=permanent')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('Permanent Docs', $certHtml);
+        $this->assertStringContainsString('GST REGISTRATION CERTIFICATE', $certHtml);
+        $this->assertStringContainsString('<span class="cv-badge cv-badge-active">Latest</span>', $certHtml);
+    }
+
+    public function test_all_vault_hub_pages_and_admin_vault_management_render_full_width(): void
+    {
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Full Width Verifier']);
+        $admin = $this->createUser('ADMIN', ['name' => 'Admin Full Width Verifier']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+
+        foreach ([
+            '/vault_hub/home',
+            '/vault_hub/certificates',
+            '/vault_hub/insurance',
+            '/vault_hub/other-documents',
+            '/vault_hub/notifications',
+            '/vault_hub/activity-log',
+        ] as $uri) {
+            $html = $this->withSession($session)->get($uri)->assertStatus(200)->getContent();
+            $this->assertMatchesRegularExpression('/\.cv-content\s*\{[^}]*max-width:\s*none;/s', $html, "Expected full-width .cv-content on {$uri}");
+            $this->assertStringNotContainsString('max-width: 1440px;', $html, "Did not expect 1440px cap on {$uri}");
+        }
+
+        $adminHtml = $this->withSession(['auth_user' => $admin->toArray()])
+            ->get('/admin/vault-management')
+            ->assertStatus(200)
+            ->getContent();
+        $this->assertMatchesRegularExpression('/\.vm-page\s*\{[^}]*max-width:\s*none;/s', $adminHtml);
+        $this->assertStringNotContainsString('max-width: 1480px;', $adminHtml);
+    }
 }

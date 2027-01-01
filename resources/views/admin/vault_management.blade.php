@@ -129,8 +129,10 @@ html.dark-mode .cv-modal-backdrop {
 
 .vm-page {
   padding: 1.2rem 1.35rem 2.75rem;
-  max-width: 1480px;
-  margin: 0 auto;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
   color: var(--cv-text);
 }
 .vm-page button:not(.vm-icon-btn),
@@ -2450,7 +2452,8 @@ function cvStatusBadgeClass(label) {
   if (s.includes('stopped')) return 'cv-badge cv-badge-stopped';
   if (s.includes('expired')) return 'cv-badge vm-badge-expired-solid';
   if (s.includes('expiring')) return 'cv-badge cv-badge-expiring';
-  if (s.includes('permanent')) return 'cv-badge cv-badge-permanent';
+  if (s.includes('latest')) return 'cv-badge cv-badge-active';
+  if (s.includes('previous') || s.includes('archived')) return 'cv-badge cv-badge-permanent';
   return 'cv-badge cv-badge-active';
 }
 

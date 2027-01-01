@@ -110,7 +110,7 @@
               @endif
             </td>
             <td data-label="Category">{{ $act->category_name ?: '—' }}</td>
-            <td data-label="Description" style="color:var(--cv-text-secondary); max-width:340px;">{{ $act->description }}</td>
+            <td data-label="Description" style="color:var(--cv-text-secondary); min-width:220px;">{{ $act->description }}</td>
             <td data-label="IP Address" style="font-size:0.78rem; color:var(--cv-text-muted); white-space:nowrap;">{{ $act->ip_address ?: '—' }}</td>
           </tr>
         @empty
