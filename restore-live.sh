@@ -82,18 +82,34 @@ chmod -R 775 storage bootstrap/cache
 
 # 5. Setup web root directories (both public_html and domains/pentapureadmin.in/public_html)
 mkdir -p "$HOME_DIR/domains/pentapureadmin.in"
+mkdir -p "$APP_DIR/storage/app/public/lr_images" "$APP_DIR/storage/app/lr_vault" "$APP_DIR/storage/app/public/bills" "$APP_DIR/storage/app/bills_vault"
+mkdir -p "$HOME_DIR/_fleet_vault/lr_images_backup" "$HOME_DIR/_fleet_vault/bills_backup" "$HOME_DIR/_fleet_vault/company_vault_backup" 2>/dev/null || true
 TARGET_DIRS=("$HOME_DIR/public_html" "$HOME_DIR/domains/pentapureadmin.in/public_html")
 
 for TARGET in "${TARGET_DIRS[@]}"; do
-    echo "Setting up web root in $TARGET..."
+    echo "Setting up web root in $TARGET (ZERO DATA LOSS)..."
     # Remove if it was a symlink
     if [ -L "$TARGET" ]; then
         rm -f "$TARGET"
     fi
     mkdir -p "$TARGET"
 
-    # Copy public assets
-    cp -r "$APP_DIR/public/"* "$TARGET/" 2>/dev/null || true
+    # Rescue any existing LR images and bills BEFORE syncing public assets or recreating storage symlink!
+    if [ -d "$TARGET/lr_images" ]; then
+        rsync -au "$TARGET/lr_images/" "$APP_DIR/storage/app/public/lr_images/" 2>/dev/null || true
+        rsync -au "$TARGET/lr_images/" "$APP_DIR/storage/app/lr_vault/" 2>/dev/null || true
+    fi
+    if [ -d "$TARGET/storage" ] && [ ! -L "$TARGET/storage" ]; then
+        echo "  Rescuing real directory $TARGET/storage into $APP_DIR/storage/app/public before linking..."
+        rsync -au "$TARGET/storage/" "$APP_DIR/storage/app/public/" 2>/dev/null || true
+        rsync -au "$TARGET/storage/bills/" "$APP_DIR/storage/app/bills_vault/" 2>/dev/null || true
+    fi
+    if [ -d "$TARGET/bills" ]; then
+        rsync -au "$TARGET/bills/" "$APP_DIR/storage/app/public/bills/" 2>/dev/null || true
+    fi
+
+    # Copy public assets without overwriting storage symlink
+    rsync -av --exclude='index.php' --exclude='.htaccess' --exclude='storage' "$APP_DIR/public/" "$TARGET/" 2>/dev/null || cp -r "$APP_DIR/public/"* "$TARGET/" 2>/dev/null || true
     cp "$APP_DIR/public/.htaccess" "$TARGET/.htaccess"
 
     # Create robust bridge index.php
@@ -122,8 +138,12 @@ $app = require_once $appPath . '/bootstrap/app.php';
 $app->handleRequest(Request::capture());
 EOF
 
-    # Setup storage link
-    rm -rf "$TARGET/storage"
+    # Setup storage link ONLY after rescuing any files above
+    if [ -L "$TARGET/storage" ]; then
+        rm -f "$TARGET/storage"
+    elif [ -d "$TARGET/storage" ]; then
+        mv "$TARGET/storage" "$HOME_DIR/_fleet_vault/storage_rescued_$(date +%Y%m%d_%H%M%S)" 2>/dev/null || true
+    fi
     ln -s "$APP_DIR/storage/app/public" "$TARGET/storage"
 
     # Permissions
@@ -131,13 +151,22 @@ EOF
     chmod 644 "$TARGET/index.php" "$TARGET/.htaccess"
 done
 
-# 5b. Self-heal LR images & cashier bills from MySQL backup tables and mirror LR images to web roots
-echo "Syncing LR & bill backups from database..."
+# 5b. Self-heal LR images & cashier bills from MySQL backup tables and mirror to vaults & web roots
+echo "Recovering & syncing LR & bill backups from database and vaults..."
+rsync -au "$HOME_DIR/_fleet_vault/lr_images_backup/" "$APP_DIR/storage/app/public/lr_images/" 2>/dev/null || true
+rsync -au "$HOME_DIR/_fleet_vault/bills_backup/bills/" "$APP_DIR/storage/app/public/bills/" 2>/dev/null || true
+php artisan media:recover-all || true
 php artisan lr:sync-backups || true
 php artisan bills:sync-backups || true
+rsync -au "$APP_DIR/storage/app/public/lr_images/" "$APP_DIR/storage/app/lr_vault/" 2>/dev/null || true
+rsync -au "$APP_DIR/storage/app/public/lr_images/" "$APP_DIR/public/lr_images/" 2>/dev/null || true
+rsync -au "$APP_DIR/storage/app/public/lr_images/" "$HOME_DIR/_fleet_vault/lr_images_backup/" 2>/dev/null || true
+rsync -au "$APP_DIR/storage/app/public/bills/" "$APP_DIR/storage/app/bills_vault/" 2>/dev/null || true
+rsync -au "$APP_DIR/storage/app/public/bills/" "$HOME_DIR/_fleet_vault/bills_backup/bills/" 2>/dev/null || true
 for TARGET in "${TARGET_DIRS[@]}"; do
     mkdir -p "$TARGET/lr_images"
-    cp -r "$APP_DIR/public/lr_images/"* "$TARGET/lr_images/" 2>/dev/null || true
+    rsync -au "$APP_DIR/storage/app/public/lr_images/" "$TARGET/lr_images/" 2>/dev/null || true
+    rsync -au "$APP_DIR/public/lr_images/" "$TARGET/lr_images/" 2>/dev/null || true
 done
 
 # 6. Clear caches

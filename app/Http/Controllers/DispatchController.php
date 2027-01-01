@@ -2037,7 +2037,9 @@ class DispatchController extends Controller
             $needsDbSync = !array_key_exists($lowerBase, self::$dbBackupFilenameSet)
                 || ($logId && empty(self::$dbBackupFilenameSet[$lowerBase]));
             $primaryCopy = storage_path('app/public/lr_images/' . $basename);
-            $needsDiskMirror = !file_exists($primaryCopy) || @filesize($primaryCopy) === 0;
+            $vaultCopy = storage_path('app/lr_vault/' . $basename);
+            $needsDiskMirror = (!@file_exists($primaryCopy) || @filesize($primaryCopy) === 0)
+                || (!@file_exists($vaultCopy) || @filesize($vaultCopy) === 0);
 
             if ($needsDbSync || $needsDiskMirror) {
                 $rawBytes = @file_get_contents($diskPath);
@@ -2242,6 +2244,19 @@ class DispatchController extends Controller
             foreach ($rawPaths as $idx => $rp) {
                 $resolved = self::resolveLocalFilePath($rp, (int) $ol->id);
                 $matchedBackup = !$resolved ? $logBackups->first() : null;
+                if (!$resolved && !$matchedBackup) {
+                    try {
+                        if (\Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+                            $lookupBase = basename(self::normalizeLrPathForLookup($rp));
+                            if ($lookupBase !== '' && $lookupBase !== '.' && $lookupBase !== '..') {
+                                $matchedBackup = \App\Models\DispatchLrBackup::select(['id', 'dispatch_log_id', 'file_name', 'file_path', 'mime_type'])
+                                    ->where('file_name', $lookupBase)
+                                    ->orWhereRaw('LOWER(file_name) = ?', [strtolower($lookupBase)])
+                                    ->first();
+                            }
+                        }
+                    } catch (\Throwable $ignored) {}
+                }
                 if ($resolved || $matchedBackup) {
                     $validCountForLog++;
                     $resolvedBase = $resolved
@@ -2337,11 +2352,15 @@ class DispatchController extends Controller
                 storage_path('app/lr_vault'),
             ],
             array_map(fn($r) => $r . '/lr_images', self::dynamicServerBaseRoots()),
+            array_map(fn($r) => $r . '/public/lr_images', self::dynamicServerBaseRoots()),
             array_map(fn($r) => $r . '/public_html/lr_images', self::dynamicServerBaseRoots()),
+            array_map(fn($r) => $r . '/storage/app/public/lr_images', self::dynamicServerBaseRoots()),
+            array_map(fn($r) => $r . '/storage/app/lr_vault', self::dynamicServerBaseRoots()),
             array_map(fn($r) => $r . '/_fleet_vault/lr_images_backup', self::dynamicServerBaseRoots()),
             array_map(fn($r) => $r . '/backups', self::dynamicServerBaseRoots()),
             array_map(fn($r) => $r . '/backup', self::dynamicServerBaseRoots()),
             array_map(fn($r) => $r . '/.snapshot', self::dynamicServerBaseRoots()),
+            array_map(fn($r) => $r . '/.trash', self::dynamicServerBaseRoots()),
             [
                 '/home/backup-works',
                 '/home/backup-works/pentapure/public/lr_images',
@@ -2349,37 +2368,63 @@ class DispatchController extends Controller
                 '/home/backup-works/public_html/lr_images',
                 '/home/backup-works/lr_images',
                 '/home/u192814865/domains/pentapureadmin.in/public_html/lr_images',
+                '/home/u192814865/domains/pentapureadmin.in/public_html/storage/lr_images',
             ]
         ))));
 
+        foreach (self::dynamicServerBaseRoots() as $root) {
+            foreach (@glob($root . '/domains/*/public_html/lr_images', GLOB_ONLYDIR) ?: [] as $dSub) {
+                $searchRoots[] = $dSub;
+            }
+            foreach (@glob($root . '/domains/*/public_html/storage/lr_images', GLOB_ONLYDIR) ?: [] as $dSub) {
+                $searchRoots[] = $dSub;
+            }
+        }
+        $searchRoots = array_values(array_unique(array_filter($searchRoots)));
+
         $deepBasenameMap = [];
+        $deepStemMap = [];
+        $queue = [];
         foreach ($searchRoots as $root) {
-            if (!$root || !is_dir($root)) {
+            $normRoot = rtrim(str_replace('\\', '/', $root), '/');
+            if ($normRoot !== '' && @is_dir($normRoot) && @is_readable($normRoot)) {
+                $queue[] = [$normRoot, 0];
+            }
+        }
+        $visited = [];
+        $skipDirs = ['.', '..', 'vendor', 'node_modules', '.git', 'framework', 'logs', 'sessions', 'cache', 'views', 'bills', 'bills_vault', 'company_vault'];
+        while (!empty($queue)) {
+            [$curDir, $depth] = array_shift($queue);
+            $realDir = @realpath($curDir) ?: $curDir;
+            if (isset($visited[$realDir])) {
                 continue;
             }
-            $dirsToScan = [$root];
-            $subDirs = @glob($root . '/*', GLOB_ONLYDIR) ?: [];
-            foreach ($subDirs as $sd) {
-                $dirsToScan[] = $sd;
-                foreach (@glob($sd . '/*', GLOB_ONLYDIR) ?: [] as $sub2) {
-                    $dirsToScan[] = $sub2;
-                }
+            $visited[$realDir] = true;
+
+            $entries = @scandir($curDir);
+            if (!is_array($entries)) {
+                continue;
             }
-            foreach (array_unique($dirsToScan) as $scanDir) {
-                $files = @scandir($scanDir);
-                if (!is_array($files)) {
+            foreach ($entries as $entry) {
+                if ($entry === '.' || $entry === '..') {
                     continue;
                 }
-                foreach ($files as $entry) {
-                    if ($entry === '.' || $entry === '..') {
-                        continue;
+                $full = $curDir . DIRECTORY_SEPARATOR . $entry;
+                if (@is_dir($full)) {
+                    if ($depth < 6 && !in_array(strtolower($entry), $skipDirs, true)) {
+                        $queue[] = [$full, $depth + 1];
                     }
-                    $full = $scanDir . DIRECTORY_SEPARATOR . $entry;
-                    if (is_file($full) && @filesize($full) >= 20) {
-                        $lower = strtolower($entry);
-                        if (!isset($deepBasenameMap[$lower])) {
-                            $deepBasenameMap[$lower] = realpath($full) ?: $full;
-                        }
+                    continue;
+                }
+                if (@is_file($full) && @filesize($full) >= 20) {
+                    $resolvedFull = @realpath($full) ?: $full;
+                    $lower = strtolower($entry);
+                    if (!isset($deepBasenameMap[$lower])) {
+                        $deepBasenameMap[$lower] = $resolvedFull;
+                    }
+                    $stem = strtolower((string) pathinfo($entry, PATHINFO_FILENAME));
+                    if (str_starts_with($stem, 'lr_') && !isset($deepStemMap[$stem])) {
+                        $deepStemMap[$stem] = $resolvedFull;
                     }
                 }
             }
@@ -2410,7 +2455,7 @@ class DispatchController extends Controller
 
         foreach ($logs as $log) {
             $paths = self::getLrImagePaths($log);
-            if (empty($paths) && \Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
+            if (empty($paths) && empty($log->lr_type) && \Illuminate\Support\Facades\Schema::hasTable('dispatch_lr_backups')) {
                 $dbBkp = \App\Models\DispatchLrBackup::where('dispatch_log_id', $log->id)->first();
                 if ($dbBkp) {
                     $rel = $dbBkp->file_path ?: ('lr_images/' . $dbBkp->file_name);
@@ -2426,8 +2471,10 @@ class DispatchController extends Controller
 
                 if (!$resolved) {
                     $basename = basename(self::normalizeLrPathForLookup($rp));
-                    $foundDeep = $deepBasenameMap[strtolower($basename)] ?? null;
-                    if ($foundDeep && is_file($foundDeep)) {
+                    $stem = strtolower((string) pathinfo($basename, PATHINFO_FILENAME));
+                    $foundDeep = $deepBasenameMap[strtolower($basename)]
+                        ?? (str_starts_with($stem, 'lr_') ? ($deepStemMap[$stem] ?? null) : null);
+                    if ($foundDeep && @is_file($foundDeep)) {
                         $rawBytes = @file_get_contents($foundDeep);
                         if ($rawBytes !== false && strlen($rawBytes) >= 20) {
                             if (self::writeBinaryToLrDirectories($basename, $rawBytes) > 0) {
@@ -2439,7 +2486,13 @@ class DispatchController extends Controller
                     }
                 }
 
-                if ($resolved && file_exists($resolved)) {
+                if ($resolved && @file_exists($resolved)) {
+                    $rawSync = @file_get_contents($resolved);
+                    if ($rawSync !== false && strlen($rawSync) >= 20) {
+                        $baseSync = basename(self::normalizeLrPathForLookup($rp)) ?: basename($resolved);
+                        self::writeBinaryToLrDirectories($baseSync, $rawSync);
+                        self::storeLrDbBackup($rp, $rawSync, (int) $log->id);
+                    }
                     if (!$hadDirect) {
                         $recovered++;
                     } else {

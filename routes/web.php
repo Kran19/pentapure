@@ -100,6 +100,11 @@ Route::middleware('auth.role:ADMIN,SUB_ADMIN,MULTI_USER,RAW,SEMI,FINISHED,SALES,
     Route::post('/cashier/auto-recover-bills', [\App\Http\Controllers\CashierController::class, 'autoRecoverBills']);
     Route::post('/admin/cashier/auto-recover-bills', [\App\Http\Controllers\CashierController::class, 'autoRecoverBills']);
     Route::post('/{user_slug}/cashier/auto-recover-bills', [\App\Http\Controllers\CashierController::class, 'autoRecoverBills']);
+    Route::post('/cashier/restore-bill-archive', [\App\Http\Controllers\CashierController::class, 'restoreBillArchive']);
+    Route::post('/admin/cashier/restore-bill-archive', [\App\Http\Controllers\CashierController::class, 'restoreBillArchive']);
+    Route::post('/{user_slug}/cashier/restore-bill-archive', [\App\Http\Controllers\CashierController::class, 'restoreBillArchive']);
+    Route::post('/restore-bill-archive', [\App\Http\Controllers\CashierController::class, 'restoreBillArchive']);
+    Route::post('/{user_slug}/restore-bill-archive', [\App\Http\Controllers\CashierController::class, 'restoreBillArchive']);
     Route::get('/api/notifications', [\App\Http\Controllers\NotificationController::class, 'index']);
     Route::post('/api/notifications/{id}/read', [\App\Http\Controllers\NotificationController::class, 'markAsRead']);
     Route::post('/api/notifications/read-all', [\App\Http\Controllers\NotificationController::class, 'markAllAsRead']);

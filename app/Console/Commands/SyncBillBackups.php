@@ -12,6 +12,8 @@ class SyncBillBackups extends Command
 
     public function handle(): int
     {
+        TransactionBill::resetBillResolutionCaches();
+
         $backedUp = 0;
         $healed = 0;
         $missing = 0;
@@ -22,16 +24,22 @@ class SyncBillBackups extends Command
                 continue;
             }
 
-            $hadDiskDirect = TransactionBill::findExistingDiskFileOnly($bill->file_path);
-            $resolved = TransactionBill::resolveDiskPath($bill->file_path, $bill->id);
+            $rel = TransactionBill::normalizeRelativePath($bill->file_path);
+            if ($rel === '') {
+                continue;
+            }
 
-            if ($resolved && file_exists($resolved)) {
+            $hadDiskDirect = TransactionBill::findExistingDiskFileOnly($rel, $bill->transaction_id);
+            $resolved = TransactionBill::resolveDiskPath($rel, $bill->id, $bill->transaction_id);
+
+            if ($resolved && @file_exists($resolved)) {
                 if (!$hadDiskDirect) {
                     $healed++;
                 }
                 $rawBytes = @file_get_contents($resolved);
                 if ($rawBytes !== false && strlen($rawBytes) >= 10) {
-                    if (TransactionBill::storeDbBackup($bill->file_path, $rawBytes, $bill->id, $bill->transaction_id, $bill->mime_type)) {
+                    TransactionBill::writeBinaryToBillDirectories($rel, $rawBytes);
+                    if (TransactionBill::storeDbBackup($rel, $rawBytes, $bill->id, $bill->transaction_id, $bill->mime_type)) {
                         $backedUp++;
                     }
                 }
@@ -40,7 +48,7 @@ class SyncBillBackups extends Command
             }
         }
 
-        $this->info("Bill Backup Sync Complete: {$backedUp} synced to DB/disk, {$healed} self-healed from DB, {$missing} historical files missing on disk.");
+        $this->info("Bill Backup Sync Complete: {$backedUp} synced to DB/disk/vault, {$healed} self-healed from DB, {$missing} historical files missing on disk.");
         return self::SUCCESS;
     }
 }

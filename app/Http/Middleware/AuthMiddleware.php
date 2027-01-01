@@ -113,7 +113,7 @@ class AuthMiddleware
                 'admin_dashboard' => ['admin_dashboard', 'stock_manager_home'],
                 'sales_history' => ['sales_history'],
                 'sales_order_mutate' => ['sales_action', 'sales_history'],
-                'cashier_bill_manage' => ['cashier_history', 'cashier_action', 'cashier_ledger'],
+                'cashier_bill_manage' => ['cashier_history', 'cashier_action', 'cashier_ledger', 'admin_cashier_overview'],
                 'cashier_tx_manage' => ['cashier_history', 'cashier_ledger', 'cashier_action'],
                 'dispatch_history' => ['dispatch_history', 'dispatch_report'],
                 'dispatch_report' => ['dispatch_report', 'dispatch_history'],
@@ -345,7 +345,7 @@ class AuthMiddleware
             if ($cashierSub === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) {
                 return 'cashier_tx_manage';
             }
-            if ($cashierSub === 'auto-recover-bills') {
+            if (in_array($cashierSub, ['auto-recover-bills', 'restore-bill-archive'], true)) {
                 return 'cashier_bill_manage';
             }
             if (in_array($cashierSub, ['action', 'home', 'bill'])) return 'cashier_action';
@@ -357,6 +357,9 @@ class AuthMiddleware
             if (in_array($cashierSub, ['locations'])) return 'admin_locations';
             if (in_array($cashierSub, ['stock'])) return 'admin_stock';
             return 'cashier_action';
+        }
+        if ($section === 'restore-bill-archive') {
+            return 'cashier_bill_manage';
         }
         if ($section === 'bill') {
             if ($request->isMethod('GET') || $action === 'view' || $subaction === 'view') {

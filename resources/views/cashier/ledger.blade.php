@@ -1313,19 +1313,18 @@
           } else if (data.stillMissing > 0) {
             Swal.fire({
               icon: 'info',
-              title: 'Files Need Restoring from Backup',
+              title: 'Restore Missing Bills from Backup',
               html: `
                 <div style="text-align:left; font-size:0.85rem; line-height:1.5;">
-                  <p>Database has <b>${data.total}</b> bill records, but <b>${data.stillMissing}</b> image file(s) are missing from the server folder (because the home directory was reset).</p>
+                  <p>Database has <b>${data.total}</b> bill records (<b>${data.alreadyOk || 0}</b> verified), and <b>${data.stillMissing}</b> image file(s) are not yet on server disk or in DB backup.</p>
                   <hr style="border:0; border-top:1px solid #e2e8f0; margin:10px 0;">
-                  <b>To restore from Hostinger Automated Backups:</b>
+                  <b>Zero-Data-Loss Restore from Hostinger File Backups:</b>
                   <ol style="margin:5px 0 10px 18px; padding:0;">
                     <li>Log in to <b>Hostinger hPanel</b> &rarr; <b>pentapureadmin.in</b></li>
-                    <li>Go to <b>Files</b> &rarr; <b>Backups</b> &rarr; <b>File Backups</b></li>
-                    <li>Select date <b>25 Nov 2026</b> or <b>26 Nov 2026</b></li>
-                    <li>Select <code>pentapure/storage/app/public/bills</code> and click <b>Restore files</b></li>
+                    <li>Go to <b>Files</b> &rarr; <b>Backups</b> &rarr; <b>File Backups</b> (do <b>NOT</b> restore Database Backup!)</li>
+                    <li>Select the latest date before the files disappeared and download/restore ONLY <code>pentapure/storage/app/public/bills</code></li>
+                    <li>After restoring (or uploading the backup ZIP in Admin Cashier Overview &rarr; <b>Restore Bill Backup</b>), click <b>Recover Bills</b> to sync permanently!</li>
                   </ol>
-                  <p style="margin-bottom:0; color:#64748b; font-size:0.8rem;">After restoring files in Hostinger, click 'Recover Bills' or reload this page and your images will show up instantly!</p>
                 </div>
               `,
               confirmButtonText: 'Got It',

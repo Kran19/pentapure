@@ -421,16 +421,17 @@ class CashierController extends Controller
         }
 
         // Search for file on disk across possible storage locations (auto-heals from MySQL backup if missing)
-        $path = TransactionBill::resolveDiskPath($bill->file_path, $bill->id);
-        if (!$path && !empty($bill->absolute_path) && file_exists($bill->absolute_path) && is_file($bill->absolute_path)) {
+        $path = TransactionBill::resolveDiskPath($bill->file_path, $bill->id, $bill->transaction_id);
+        if (!$path && !empty($bill->absolute_path) && @file_exists($bill->absolute_path) && @is_file($bill->absolute_path)) {
             $path = $bill->absolute_path;
         }
 
         if (!$path) {
-            $cleanPath = ltrim(preg_replace('/^(public[\/\\\\]|storage[\/\\\\])+/i', '', trim($bill->file_path ?? '')), '/\\');
+            $cleanPath = TransactionBill::normalizeRelativePath($bill->file_path);
             $possiblePaths = [
                 Storage::disk('public')->path($cleanPath),
                 storage_path('app/public/' . $cleanPath),
+                storage_path('app/bills_vault/' . $cleanPath),
                 storage_path('app/' . $cleanPath),
                 public_path('storage/' . $cleanPath),
                 public_path($cleanPath),
@@ -443,7 +444,7 @@ class CashierController extends Controller
             ];
 
             foreach ($possiblePaths as $p) {
-                if ($p && file_exists($p) && is_file($p)) {
+                if ($p && @file_exists($p) && @is_file($p) && @filesize($p) > 0) {
                     $path = realpath($p) ?: $p;
                     break;
                 }
@@ -451,6 +452,19 @@ class CashierController extends Controller
         }
 
         if (!$path) {
+            // Stream directly from MySQL transaction_bill_backups even when server disk is read-only / non-writable
+            $dbPayload = TransactionBill::findDbBackupPayload($bill->file_path, $bill->id, $bill->transaction_id);
+            if ($dbPayload && !empty($dbPayload['bytes'])) {
+                $disposition = request('download') ? 'attachment' : 'inline';
+                $dlName = $bill->original_name ?: $dbPayload['file_name'];
+                return response($dbPayload['bytes'], 200, [
+                    'Content-Type'           => $dbPayload['mime'],
+                    'Content-Disposition'    => $disposition . '; filename="' . addslashes($dlName) . '"',
+                    'X-Content-Type-Options' => 'nosniff',
+                    'Cache-Control'          => 'private, no-cache, must-revalidate',
+                ]);
+            }
+
             $isImage = $bill->isImage();
             if ($isImage && !request('download')) {
                 // Return an SVG placeholder so <img> tags don't get broken HTML parse errors
@@ -499,13 +513,14 @@ class CashierController extends Controller
         $fileName = $bill->original_name ?: basename($path);
 
         return response()->file($path, [
-            'Content-Type'        => $mime,
-            'Content-Disposition' => $disposition . '; filename="' . addslashes($fileName) . '"',
+            'Content-Type'           => $mime,
+            'Content-Disposition'    => $disposition . '; filename="' . addslashes($fileName) . '"',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
     /**
-     * Auto-recover old bill images across the server filesystem.
+     * Auto-recover old bill images from MySQL transaction_bill_backups, bill vaults, and deep server directories.
      */
     public function autoRecoverBills()
     {
@@ -513,135 +528,394 @@ class CashierController extends Controller
         if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'CASHIER'])) {
             return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
         }
+        if (!empty($user['is_view_only'])) {
+            return response()->json(['success' => false, 'message' => 'View-only users cannot recover or modify bill files.'], 403);
+        }
 
-        $bills = TransactionBill::all();
+        TransactionBill::resetBillResolutionCaches();
+
+        $bills = TransactionBill::orderBy('id')->get();
         $total = $bills->count();
 
         if ($total === 0) {
             return response()->json([
-                'success' => true,
-                'recovered' => 0,
-                'stillMissing' => 0,
-                'total' => 0,
-                'message' => 'No bill records exist in the database to recover.'
+                'success'           => true,
+                'recovered'         => 0,
+                'healedFromDb'      => 0,
+                'recoveredFromDisk' => 0,
+                'backedUpToDb'      => 0,
+                'alreadyOk'         => 0,
+                'stillMissing'      => 0,
+                'total'             => 0,
+                'recoveredList'     => [],
+                'missingList'       => [],
+                'message'           => 'No bill records exist in the database to recover.',
             ]);
         }
 
-        $searchDirs = [
-            '/home/backup-works',
-            '/home/backup-works/pentapure/storage/app/public/bills',
-            '/home/backup-works/pentapure/storage/app/public',
-            '/home/backup-works/public_html/storage/bills',
-            '/home/backup-works/public_html/storage',
-            '/home/backup-works/bills',
-            '/home/u192814865/pentapure/storage/app/public/bills',
-            '/home/u192814865/pentapure/storage/app/bills',
-            '/home/u192814865/public_html/storage/bills',
-            '/home/u192814865/public_html/bills',
-            '/home/u192814865/storage/bills',
-            '/home/u192814865/domains/pentapureadmin.in/public_html/storage/bills',
-            '/home/u192814865/domains/pentapureadmin.in/public_html/bills',
-            '/home/u192814865/.snapshot',
-            '/home/u192814865/.trash',
-            '/home/u192814865/backup',
-            '/home/u192814865/backups',
-            '/home/u192814865',
-            base_path('..'),
-            base_path('../..'),
-        ];
+        $extraSearchRoots = [];
+        foreach (TransactionBill::dynamicServerBaseRoots() as $root) {
+            $extraSearchRoots[] = $root . '/bills';
+            $extraSearchRoots[] = $root . '/storage/bills';
+            $extraSearchRoots[] = $root . '/storage/app/public/bills';
+            $extraSearchRoots[] = $root . '/storage/app/bills_vault';
+            $extraSearchRoots[] = $root . '/public_html/storage/bills';
+            $extraSearchRoots[] = $root . '/public_html/bills';
+            $extraSearchRoots[] = $root . '/pentapure/storage/app/public/bills';
+            $extraSearchRoots[] = $root . '/pentapure/storage/app/bills_vault';
+            $extraSearchRoots[] = $root . '/_fleet_vault/bills_backup';
+            $extraSearchRoots[] = $root . '/backups';
+            $extraSearchRoots[] = $root . '/backup';
+            $extraSearchRoots[] = $root . '/.snapshot';
+            $extraSearchRoots[] = $root . '/.trash';
+            foreach (@glob($root . '/domains/*/public_html/storage/bills', GLOB_ONLYDIR) ?: [] as $dSub) {
+                $extraSearchRoots[] = $dSub;
+            }
+            foreach (@glob($root . '/domains/*/public_html/bills', GLOB_ONLYDIR) ?: [] as $dSub) {
+                $extraSearchRoots[] = $dSub;
+            }
+        }
 
-        $discoveredBillDirs = [];
-        foreach ($searchDirs as $dir) {
-            if (is_dir($dir)) {
-                $discoveredBillDirs[] = $dir;
-                $subdirs = @glob($dir . '/*', GLOB_ONLYDIR) ?: [];
-                foreach ($subdirs as $s) {
-                    if (basename($s) === 'bills' || str_contains($s, 'storage')) {
-                        $discoveredBillDirs[] = $s;
+        // Build deep BFS lookup index across all server roots & backup directories (up to depth 6)
+        $deepRelMap = [];
+        $deepPairMap = [];
+        $deepBaseMap = [];
+        $queue = [];
+        foreach (array_values(array_unique(array_filter($extraSearchRoots))) as $rDir) {
+            $norm = rtrim(str_replace('\\', '/', $rDir), '/');
+            if ($norm !== '' && @is_dir($norm) && @is_readable($norm)) {
+                $queue[] = [$norm, 0];
+            }
+        }
+        $visited = [];
+        $skipDirs = ['.', '..', 'vendor', 'node_modules', '.git', 'framework', 'logs', 'sessions', 'cache', 'views', 'lr_images', 'lr_vault', 'company_vault'];
+        while (!empty($queue)) {
+            [$curDir, $depth] = array_shift($queue);
+            $realDir = @realpath($curDir) ?: $curDir;
+            if (isset($visited[$realDir])) {
+                continue;
+            }
+            $visited[$realDir] = true;
+
+            $entries = @scandir($curDir);
+            if (!is_array($entries)) {
+                continue;
+            }
+            foreach ($entries as $entry) {
+                if ($entry === '.' || $entry === '..') {
+                    continue;
+                }
+                $full = $curDir . DIRECTORY_SEPARATOR . $entry;
+                if (@is_dir($full)) {
+                    if ($depth < 6 && !in_array(strtolower($entry), $skipDirs, true)) {
+                        $queue[] = [$full, $depth + 1];
+                    }
+                    continue;
+                }
+                if (@is_file($full) && @filesize($full) >= 10) {
+                    $resolvedFull = @realpath($full) ?: $full;
+                    $normFull = str_replace('\\', '/', $resolvedFull);
+                    $lowerBase = strtolower($entry);
+                    if (!isset($deepBaseMap[$lowerBase])) {
+                        $deepBaseMap[$lowerBase] = $resolvedFull;
+                    }
+                    if (preg_match('#(?:^|/)(bills/[^/]+/[^/]+|bills/[^/]+)$#i', $normFull, $m)) {
+                        $relKey = strtolower($m[1]);
+                        if (!isset($deepRelMap[$relKey])) {
+                            $deepRelMap[$relKey] = $resolvedFull;
+                        }
+                    }
+                    $parentKey = strtolower(basename(dirname($resolvedFull)) . '/' . $entry);
+                    if (!isset($deepPairMap[$parentKey])) {
+                        $deepPairMap[$parentKey] = $resolvedFull;
                     }
                 }
             }
         }
-        $discoveredBillDirs = array_unique($discoveredBillDirs);
 
         $recovered = 0;
+        $healedFromDb = 0;
+        $recoveredFromDisk = 0;
+        $backedUpToDb = 0;
         $alreadyOk = 0;
         $stillMissing = 0;
         $recoveredList = [];
         $missingList = [];
 
         foreach ($bills as $bill) {
-            $expectedRel = ltrim(preg_replace('/^(public[\/\\\\]|storage[\/\\\\])+/i', '', trim($bill->file_path)), '/\\');
-            $targetDest = storage_path('app/public/' . $expectedRel);
-            $targetDir  = dirname($targetDest);
-            $basename   = basename($expectedRel);
+            $expectedRel = TransactionBill::normalizeRelativePath($bill->file_path);
+            if ($expectedRel === '') {
+                continue;
+            }
 
-            if (file_exists($targetDest) && is_file($targetDest) && filesize($targetDest) > 0) {
+            $basename = basename($expectedRel);
+            $primaryDest = null;
+            try {
+                $primaryDest = Storage::disk('public')->path($expectedRel);
+            } catch (\Throwable $ignored) {
+                $primaryDest = storage_path('app/public/' . $expectedRel);
+            }
+            $directDest = storage_path('app/public/' . $expectedRel);
+
+            $hadPrimaryOnDisk = ($primaryDest && @is_file($primaryDest) && @filesize($primaryDest) >= 10)
+                || (@is_file($directDest) && @filesize($directDest) >= 10);
+
+            if ($hadPrimaryOnDisk) {
+                $srcPath = ($primaryDest && @is_file($primaryDest) && @filesize($primaryDest) >= 10) ? $primaryDest : $directDest;
+                $rawBytes = @file_get_contents($srcPath);
+                if ($rawBytes !== false && strlen($rawBytes) >= 10) {
+                    TransactionBill::writeBinaryToBillDirectories($expectedRel, $rawBytes);
+                    if (TransactionBill::storeDbBackup($expectedRel, $rawBytes, $bill->id, $bill->transaction_id, $bill->mime_type)) {
+                        $backedUpToDb++;
+                    }
+                }
                 $alreadyOk++;
                 continue;
             }
 
-            $foundSource = null;
-            foreach ($discoveredBillDirs as $bDir) {
-                $checkPath1 = $bDir . '/' . $expectedRel;
-                $checkPath2 = $bDir . '/' . $basename;
-                $checkPath3 = $bDir . '/' . $bill->transaction_id . '/' . $basename;
-
-                if (file_exists($checkPath1) && is_file($checkPath1) && filesize($checkPath1) > 0) {
-                    $foundSource = $checkPath1;
-                    break;
-                }
-                if (file_exists($checkPath2) && is_file($checkPath2) && filesize($checkPath2) > 0) {
-                    $foundSource = $checkPath2;
-                    break;
-                }
-                if (file_exists($checkPath3) && is_file($checkPath3) && filesize($checkPath3) > 0) {
-                    $foundSource = $checkPath3;
-                    break;
-                }
+            // 1. Self-heal from MySQL transaction_bill_backups first
+            $healedPath = TransactionBill::selfHealFromDb($expectedRel, $bill->id, $bill->transaction_id);
+            if ($healedPath && @is_file($healedPath) && @filesize($healedPath) >= 10) {
+                $recovered++;
+                $healedFromDb++;
+                $recoveredList[] = $basename;
+                continue;
             }
 
-            if ($foundSource) {
-                if (!is_dir($targetDir)) {
-                    @mkdir($targetDir, 0775, true);
-                }
-                if (@copy($foundSource, $targetDest)) {
-                    @chmod($targetDest, 0664);
+            // 2. Locate in bills_vault / _fleet_vault / web roots / deep Hostinger backup directories
+            $foundSource = TransactionBill::findExistingDiskFileOnly($expectedRel, $bill->transaction_id);
+            if (!$foundSource) {
+                $foundSource = $deepRelMap[strtolower($expectedRel)]
+                    ?? $deepPairMap[strtolower($bill->transaction_id . '/' . $basename)]
+                    ?? $deepBaseMap[strtolower($basename)]
+                    ?? null;
+            }
+
+            if ($foundSource && @is_file($foundSource) && @filesize($foundSource) >= 10) {
+                $rawBytes = @file_get_contents($foundSource);
+                if ($rawBytes !== false && strlen($rawBytes) >= 10 && TransactionBill::writeBinaryToBillDirectories($expectedRel, $rawBytes) > 0) {
+                    if (TransactionBill::storeDbBackup($expectedRel, $rawBytes, $bill->id, $bill->transaction_id, $bill->mime_type)) {
+                        $backedUpToDb++;
+                    }
                     $recovered++;
+                    $recoveredFromDisk++;
                     $recoveredList[] = $basename;
+                    continue;
                 }
-            } else {
-                $stillMissing++;
-                $missingList[] = [
-                    'id' => $bill->id,
-                    'name' => $bill->original_name ?: $basename,
-                    'file' => $basename,
-                    'tx_id' => $bill->transaction_id,
-                ];
+            }
+
+            $stillMissing++;
+            $missingList[] = [
+                'id'    => $bill->id,
+                'name'  => $bill->original_name ?: $basename,
+                'file'  => $basename,
+                'path'  => $expectedRel,
+                'tx_id' => $bill->transaction_id,
+            ];
+        }
+
+        // Safely create storage symlinks ONLY when missing (never overwrite a real directory!)
+        foreach ([base_path('../public_html'), base_path('../domains/pentapureadmin.in/public_html')] as $webRoot) {
+            $linkPath = $webRoot . '/storage';
+            if (@is_dir($webRoot) && !@file_exists($linkPath) && !@is_link($linkPath)) {
+                @symlink(storage_path('app/public'), $linkPath);
             }
         }
 
-        // Ensure storage symlink
-        $publicHtmlStorage = base_path('../public_html/storage');
-        if (!file_exists($publicHtmlStorage) && is_dir(base_path('../public_html'))) {
-            @symlink(storage_path('app/public'), $publicHtmlStorage);
-        }
-
-        $msg = $recovered > 0 
-            ? "Successfully recovered {$recovered} bill image(s) from server disk!"
-            : ($stillMissing > 0 
-                ? "Server disk scan complete: {$stillMissing} files are missing because the folder was cleared. Please restore the bills folder from Hostinger hPanel Backups." 
-                : "All {$alreadyOk} bill image(s) are already present on disk.");
+        $msg = $recovered > 0
+            ? "Successfully recovered {$recovered} bill image(s) ({$healedFromDb} from MySQL backup, {$recoveredFromDisk} from server disk) and synced to permanent storage & database!"
+            : ($stillMissing > 0
+                ? "Scan complete: {$alreadyOk} bill(s) verified, {$stillMissing} file(s) are missing from server disk & DB backups. Upload your Hostinger bills backup ZIP using 'Restore Bill Backup' to restore them with zero data loss."
+                : "All {$alreadyOk} bill image(s) are present and permanently backed up in storage & database.");
 
         return response()->json([
-            'success' => true,
-            'recovered' => $recovered,
-            'alreadyOk' => $alreadyOk,
-            'stillMissing' => $stillMissing,
-            'total' => $total,
-            'recoveredList' => $recoveredList,
-            'missingList' => $missingList,
-            'message' => $msg
+            'success'           => true,
+            'recovered'         => $recovered,
+            'healedFromDb'      => $healedFromDb,
+            'recoveredFromDisk' => $recoveredFromDisk,
+            'backedUpToDb'      => $backedUpToDb,
+            'alreadyOk'         => $alreadyOk,
+            'stillMissing'      => $stillMissing,
+            'total'             => $total,
+            'recoveredList'     => $recoveredList,
+            'missingList'       => $missingList,
+            'message'           => $msg,
+        ]);
+    }
+
+    /**
+     * Bulk restore historical cashier bill images/PDFs from an uploaded Hostinger .zip backup or multiple files.
+     */
+    public function restoreBillArchive(Request $request)
+    {
+        $user = $this->authUser();
+        if (!in_array($user['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'CASHIER'])) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        }
+        if (!empty($user['is_view_only'])) {
+            return response()->json(['success' => false, 'message' => 'View-only users cannot restore bill files.'], 403);
+        }
+
+        $uploadedFiles = [];
+        if ($request->hasFile('files')) {
+            $rawFiles = $request->file('files');
+            $uploadedFiles = is_array($rawFiles) ? $rawFiles : [$rawFiles];
+        }
+        if ($request->hasFile('archive')) {
+            $uploadedFiles[] = $request->file('archive');
+        }
+
+        if (empty($uploadedFiles)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please select a .zip backup or bill image/PDF files to restore.',
+            ], 422);
+        }
+
+        // Index all DB bill records by normalized rel path, txId/basename, basename, and original_name
+        $billsByRel = [];
+        $billsByTxBase = [];
+        $billsByBase = [];
+        $missingBillsByOrigName = [];
+
+        foreach (TransactionBill::orderBy('id')->get() as $bill) {
+            $rel = TransactionBill::normalizeRelativePath($bill->file_path);
+            if ($rel === '') {
+                continue;
+            }
+            $base = basename($rel);
+            $billsByRel[strtolower($rel)][] = $bill;
+            if ($bill->transaction_id && $base !== '') {
+                $billsByTxBase[strtolower($bill->transaction_id . '/' . $base)][] = $bill;
+            }
+            if ($base !== '') {
+                $billsByBase[strtolower($base)][] = $bill;
+            }
+            if (!empty($bill->original_name) && !TransactionBill::findExistingDiskFileOnly($rel, $bill->transaction_id)) {
+                $missingBillsByOrigName[strtolower(basename(str_replace('\\', '/', $bill->original_name)))][] = $bill;
+            }
+        }
+
+        $restoredBillIds = [];
+        $matchedTxIds = [];
+        $allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'pdf'];
+
+        $processEntry = function (string $entryName, string $bytes) use (
+            &$restoredBillIds,
+            &$matchedTxIds,
+            $billsByRel,
+            $billsByTxBase,
+            $billsByBase,
+            $missingBillsByOrigName,
+            $allowedExts
+        ) {
+            $normEntry = ltrim(str_replace('\\', '/', $entryName), '/');
+            $base = basename($normEntry);
+            $ext = strtolower(pathinfo($base, PATHINFO_EXTENSION));
+            if ($base === '' || str_starts_with($base, '.') || !in_array($ext, $allowedExts, true)) {
+                return;
+            }
+
+            $detected = TransactionBill::detectBillMimeAndExtension($bytes);
+            if (!$detected) {
+                return;
+            }
+
+            $matchedBills = [];
+            if (preg_match('#(?:^|/)(bills/[^/]+/[^/]+|bills/[^/]+)$#i', $normEntry, $m)) {
+                $relKey = strtolower($m[1]);
+                if (!empty($billsByRel[$relKey])) {
+                    $matchedBills = $billsByRel[$relKey];
+                }
+            }
+            if (empty($matchedBills)) {
+                $parentName = basename(dirname($normEntry));
+                if (ctype_digit($parentName)) {
+                    $txBaseKey = strtolower($parentName . '/' . $base);
+                    if (!empty($billsByTxBase[$txBaseKey])) {
+                        $matchedBills = $billsByTxBase[$txBaseKey];
+                    }
+                }
+            }
+            if (empty($matchedBills) && !empty($billsByBase[strtolower($base)])) {
+                $matchedBills = $billsByBase[strtolower($base)];
+            }
+            if (empty($matchedBills) && !empty($missingBillsByOrigName[strtolower($base)])) {
+                $matchedBills = $missingBillsByOrigName[strtolower($base)];
+            }
+
+            if (empty($matchedBills)) {
+                return;
+            }
+
+            foreach ($matchedBills as $bill) {
+                $targetRel = TransactionBill::normalizeRelativePath($bill->file_path);
+                if ($targetRel === '') {
+                    continue;
+                }
+                if (TransactionBill::writeBinaryToBillDirectories($targetRel, $bytes) > 0) {
+                    TransactionBill::storeDbBackup($targetRel, $bytes, $bill->id, $bill->transaction_id, $detected['mime']);
+                    $restoredBillIds[$bill->id] = true;
+                    if ($bill->transaction_id) {
+                        $matchedTxIds[$bill->transaction_id] = '#' . $bill->transaction_id;
+                    }
+                }
+            }
+        };
+
+        foreach ($uploadedFiles as $uFile) {
+            if (!$uFile || !$uFile->isValid()) {
+                continue;
+            }
+            $origName = $uFile->getClientOriginalName();
+            $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+            if ($ext === 'zip' && class_exists('ZipArchive')) {
+                $zip = new \ZipArchive();
+                if ($zip->open($uFile->getRealPath()) === true) {
+                    for ($i = 0; $i < $zip->numFiles; $i++) {
+                        $stat = $zip->statIndex($i);
+                        if (!$stat || empty($stat['name']) || str_ends_with($stat['name'], '/')) {
+                            continue;
+                        }
+                        if (str_contains($stat['name'], '__MACOSX/')) {
+                            continue;
+                        }
+                        $content = $zip->getFromIndex($i);
+                        if ($content !== false && strlen($content) >= 10) {
+                            $processEntry($stat['name'], $content);
+                        }
+                    }
+                    $zip->close();
+                }
+            } else {
+                $bytes = @file_get_contents($uFile->getRealPath());
+                if ($bytes !== false && strlen($bytes) >= 10) {
+                    $processEntry($origName, $bytes);
+                }
+            }
+        }
+
+        TransactionBill::resetBillResolutionCaches();
+
+        $restoredCount = count($restoredBillIds);
+        $matchedTransactions = array_values($matchedTxIds);
+
+        if ($restoredCount === 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No matching bill image or PDF files were found in the uploaded selection.',
+            ], 422);
+        }
+
+        $txNote = !empty($matchedTransactions)
+            ? (' Matched Transactions: ' . implode(', ', array_slice($matchedTransactions, 0, 15)) . (count($matchedTransactions) > 15 ? '…' : '') . '.')
+            : '';
+
+        return response()->json([
+            'success'              => true,
+            'restored_count'       => $restoredCount,
+            'matched_transactions' => $matchedTransactions,
+            'message'              => "Restored {$restoredCount} bill file(s) permanently to storage, vault, and database!{$txNote}",
         ]);
     }
 
@@ -1631,13 +1905,19 @@ class CashierController extends Controller
             'sort_order'     => $sortOrder,
         ]);
 
-        // Automatically store a copy in MySQL transaction_bill_backups for zero-data-loss self-healing
-        $diskPath = storage_path('app/public/' . ltrim($path, '/\\'));
-        if (file_exists($diskPath)) {
-            $rawBytes = @file_get_contents($diskPath);
-            if ($rawBytes !== false && strlen($rawBytes) >= 10) {
-                TransactionBill::storeDbBackup($path, $rawBytes, $bill->id, $txId, $mime);
-            }
+        // Automatically mirror into deploy-safe bills_vault + MySQL transaction_bill_backups for zero-data-loss self-healing
+        $rawBytes = @file_get_contents($file->getRealPath());
+        if ($rawBytes === false || strlen($rawBytes) < 10) {
+            try {
+                $diskPath = Storage::disk('public')->path($path);
+                if (@is_file($diskPath)) {
+                    $rawBytes = @file_get_contents($diskPath);
+                }
+            } catch (\Throwable $ignored) {}
+        }
+        if ($rawBytes !== false && strlen($rawBytes) >= 10) {
+            TransactionBill::writeBinaryToBillDirectories($path, $rawBytes);
+            TransactionBill::storeDbBackup($path, $rawBytes, $bill->id, $txId, $mime);
         }
 
         return $bill;

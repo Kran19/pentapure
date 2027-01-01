@@ -4,11 +4,17 @@
 <div style="padding: 1.5rem;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
         <h2 style="margin:0;">💰 Cashier Overview</h2>
-        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
             <button class="btn btn-secondary" onclick="location.reload()" style="width:auto; padding:0.6rem 1rem;">🔄 Refresh</button>
-            <button type="button" class="btn btn-sm" onclick="recoverOldBillsPrompt()" style="width:auto; padding:0.6rem 1rem; background:#2563eb; color:#fff; border:none; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:0.4rem;" title="Scan server disk and recover old bill images">
-                🔄 Recover Bills
-            </button>
+            @if(empty($isReadOnly))
+                <input type="file" id="cashier-bulk-restore-bills-input" accept=".zip,.jpg,.jpeg,.png,.webp,.gif,.pdf,image/*,application/pdf" multiple style="display:none;" onchange="restoreCashierBillArchiveUpload(event)">
+                <button type="button" class="btn btn-sm" onclick="recoverOldBillsPrompt()" style="width:auto; padding:0.6rem 1rem; background:#2563eb; color:#fff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:0.4rem;" title="Scan MySQL backups, bill vaults, and server disk to recover missing bill images">
+                    🔄 Recover Bills
+                </button>
+                <button type="button" class="btn btn-sm" onclick="document.getElementById('cashier-bulk-restore-bills-input').click()" style="width:auto; padding:0.6rem 1rem; background:#0284c7; color:#fff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:0.4rem;" title="Upload Hostinger bills backup .zip or bill image/PDF files to restore missing bills permanently">
+                    📦 Restore Bill Backup
+                </button>
+            @endif
             <a href="{{ route(request()->segment(1) . '.cashier.logs') }}" class="btn" style="width:auto; padding:0.6rem 1rem; background-color:#eab308 !important; color:#000000 !important; font-weight:700; text-decoration:none; display:flex; align-items:center; gap:5px; border-radius:12px;" onmouseover="this.style.backgroundColor='#ca8a04'" onmouseout="this.style.backgroundColor='#eab308'">
                 📝 View Edit Logs
             </a>
@@ -213,6 +219,35 @@
         }
     @endphp
 
+    @php
+        $missingOverviewBillCount = 0;
+        foreach ($pageData['transactions'] as $txCheck) {
+            if ($txCheck->bills && $txCheck->bills->count() > 0) {
+                foreach ($txCheck->bills as $billCheck) {
+                    if (!$billCheck->hasAvailableFile()) {
+                        $missingOverviewBillCount++;
+                    }
+                }
+            }
+        }
+    @endphp
+
+    @if($missingOverviewBillCount > 0 && empty($isReadOnly))
+    <div class="card" style="padding:0.9rem 1.2rem; margin-bottom:1.25rem; background:#fffbeb; border:1px dashed #f59e0b; border-radius:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+        <div style="font-size:0.86rem; color:#92400e; font-weight:600;">
+            ⚠️ <strong>{{ $missingOverviewBillCount }}</strong> bill {{ $missingOverviewBillCount === 1 ? 'file is' : 'files are' }} missing from server storage. Click <strong>Recover Bills</strong> to restore from database/server backups, or upload a Hostinger backup ZIP via <strong>Restore Bill Backup</strong>.
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" onclick="recoverOldBillsPrompt()" style="width:auto; padding:0.4rem 0.85rem; font-size:0.78rem; background:#2563eb; color:#ffffff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer;">
+                🔄 Recover Bills
+            </button>
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('cashier-bulk-restore-bills-input').click()" style="width:auto; padding:0.4rem 0.85rem; font-size:0.78rem; background:#0284c7; color:#ffffff !important; border:none; border-radius:6px; font-weight:700; cursor:pointer;">
+                📦 Restore Bill Backup
+            </button>
+        </div>
+    </div>
+    @endif
+
     <!-- Details Table -->
     <div class="card" style="padding:1.2rem; margin-bottom:2rem;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
@@ -390,7 +425,7 @@ function exportCashierOverviewPdf(pdfUrl, btn) {
 function recoverOldBillsPrompt() {
   Swal.fire({
     title: 'Scan & Recover Bill Images?',
-    html: 'This will search server directories, backups, and storage locations for your uploaded bill images and restore them automatically.<br><br>Do you want to proceed?',
+    html: 'This will recover missing bill files from database backups, bill vaults, and server storage folders without losing any data.<br><br>Do you want to proceed?',
     icon: 'question',
     showCancelButton: true,
     confirmButtonText: 'Yes, Scan & Recover',
@@ -399,7 +434,7 @@ function recoverOldBillsPrompt() {
   }).then((result) => {
     if (result.isConfirmed) {
       Swal.fire({
-        title: 'Scanning Server Disk...',
+        title: 'Scanning Database & Server Storage...',
         text: 'Searching for bill image files...',
         allowOutsideClick: false,
         didOpen: () => {
@@ -431,7 +466,7 @@ function recoverOldBillsPrompt() {
           Swal.fire({
             icon: 'success',
             title: 'Recovery Successful!',
-            html: `<b>${data.recovered}</b> bill image(s) were restored to storage!<br><br>The page will now reload to display them.`,
+            html: `<b>${data.recovered}</b> bill file(s) were restored permanently to storage &amp; database!<br><br>The page will now reload to display them.`,
             confirmButtonText: 'Great!'
           }).then(() => {
             location.reload();
@@ -439,30 +474,36 @@ function recoverOldBillsPrompt() {
         } else if (data.stillMissing > 0) {
           Swal.fire({
             icon: 'info',
-            title: 'Files Need Restoring from Backup',
+            title: 'Restore Missing Bills from Backup ZIP',
             html: `
               <div style="text-align:left; font-size:0.85rem; line-height:1.5;">
-                <p>Database has <b>${data.total}</b> bill records, but <b>${data.stillMissing}</b> image file(s) are missing from the server folder (because the home directory was reset).</p>
+                <p>Database has <b>${data.total}</b> bill records (<b>${data.alreadyOk || 0}</b> verified), and <b>${data.stillMissing}</b> file(s) are not yet on server disk or in DB backup.</p>
                 <hr style="border:0; border-top:1px solid #e2e8f0; margin:10px 0;">
-                <b>To restore from Hostinger Automated Backups:</b>
+                <b>Zero-Data-Loss Restore Steps (Hostinger File Backups):</b>
                 <ol style="margin:5px 0 10px 18px; padding:0;">
                   <li>Log in to <b>Hostinger hPanel</b> &rarr; <b>pentapureadmin.in</b></li>
-                  <li>Go to <b>Files</b> &rarr; <b>Backups</b> &rarr; <b>File Backups</b></li>
-                  <li>Select date <b>25 Nov 2026</b> or <b>26 Nov 2026</b></li>
-                  <li>Select <code>pentapure/storage/app/public/bills</code> and click <b>Restore files</b></li>
+                  <li>Go to <b>Files</b> &rarr; <b>Backups</b> &rarr; <b>File Backups</b> (do <b>NOT</b> restore Database Backup!)</li>
+                  <li>Pick the latest date before the images disappeared and download/restore ONLY <code>pentapure/storage/app/public/bills</code></li>
+                  <li>Click <b>📦 Restore Bill Backup</b> above to upload that downloaded <code>.zip</code> (or click <b>🔄 Recover Bills</b> after restoring directly in Hostinger).</li>
                 </ol>
-                <p style="margin-bottom:0; color:#64748b; font-size:0.8rem;">After restoring files in Hostinger, click 'Recover Bills' or reload this page and your images will show up instantly!</p>
               </div>
             `,
-            confirmButtonText: 'Got It',
-            confirmButtonColor: '#2563eb',
-            width: '550px'
+            showCancelButton: true,
+            confirmButtonText: '📦 Upload Backup ZIP Now',
+            cancelButtonText: 'Close',
+            confirmButtonColor: '#0284c7',
+            width: '560px'
+          }).then((r2) => {
+            if (r2.isConfirmed) {
+              const inp = document.getElementById('cashier-bulk-restore-bills-input');
+              if (inp) inp.click();
+            }
           });
         } else {
           Swal.fire({
             icon: 'success',
             title: 'All Good!',
-            text: data.message || 'All bill images are present on disk.',
+            text: data.message || 'All bill images are present and backed up.',
             confirmButtonColor: '#2563eb'
           });
         }
@@ -476,6 +517,59 @@ function recoverOldBillsPrompt() {
       });
     }
   });
+}
+
+async function restoreCashierBillArchiveUpload(event) {
+  const files = event.target.files;
+  if (!files || files.length === 0) return;
+
+  const formData = new FormData();
+  for (let i = 0; i < files.length; i++) {
+    formData.append('files[]', files[i]);
+  }
+
+  Swal.fire({
+    title: 'Restoring Bill Backup...',
+    text: 'Matching and saving bill files permanently to storage & database...',
+    allowOutsideClick: false,
+    didOpen: () => {
+      Swal.showLoading();
+    }
+  });
+
+  try {
+    const resp = await fetch('{{ url((request()->segment(1) ?: "admin") . "/cashier/restore-bill-archive") }}', {
+      method: 'POST',
+      headers: {
+        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+        'Accept': 'application/json'
+      },
+      body: formData
+    });
+    const data = await resp.json();
+    if (resp.ok && data.success) {
+      Swal.fire({
+        icon: 'success',
+        title: 'Bill Files Restored!',
+        text: data.message || 'Bill files restored permanently!',
+        confirmButtonColor: '#16a34a'
+      }).then(() => location.reload());
+    } else {
+      Swal.fire({
+        icon: 'error',
+        title: 'Restore Failed',
+        text: (data && data.message) || 'No matching bill files were found in the uploaded backup.'
+      });
+    }
+  } catch (e) {
+    Swal.fire({
+      icon: 'error',
+      title: 'Upload Error',
+      text: 'Failed to restore bill backup: ' + e.message
+    });
+  } finally {
+    event.target.value = '';
+  }
 }
 </script>
 @endsection
