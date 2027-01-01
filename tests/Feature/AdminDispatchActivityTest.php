@@ -77,6 +77,8 @@ class AdminDispatchActivityTest extends TestCase
         $response->assertSee('(FG)');
         $response->assertSee('ORDER:');
         $response->assertSee('450 kg');
+        $response->assertSee('border: 1.5px solid #000000 !important;', false);
+        $response->assertSee('border:1.5px solid #000000;', false);
     }
 
     public function test_admin_dispatch_activity_status_filtering(): void

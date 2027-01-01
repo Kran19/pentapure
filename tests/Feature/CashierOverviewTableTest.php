@@ -70,6 +70,12 @@ class CashierOverviewTableTest extends TestCase
         $response->assertSee('ALL (IN & OUT)', false);
         $response->assertSee('IN (CASH IN)');
         $response->assertSee('OUT (CASH OUT)');
+
+        // Verify crisp black box outlines across Cashier Overview boxes
+        $response->assertSee('border: 1.5px solid #000000 !important;', false);
+        $response->assertSee('cashier-kpi-card', false);
+        $response->assertSee('cashier-breakdown-card', false);
+        $response->assertSee('cashier-ledger-card', false);
     }
 
     public function test_cashier_overview_status_filtering(): void

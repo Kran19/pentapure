@@ -285,6 +285,13 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
     padding: 0.55rem 1rem !important;
   }
 }
+.dispatch-history-card {
+  border: 1.5px solid #000000 !important;
+}
+.dispatch-history-card.dispatch-card-cancelled {
+  border: 1.5px solid #000000 !important;
+  border-left: 4px solid #dc2626 !important;
+}
 </style>
 
 <div style="padding:1.5rem;">
@@ -526,7 +533,7 @@ html.dark-mode .act-filters-grid .select2-container--default .select2-selection-
           $orderLrCount = count($orderLrCopies);
         @endphp
 
-        <div class="card dispatch-history-card" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1px solid {{ $isCancelled ? '#fca5a5' : 'var(--border-soft, #e5e7eb)' }}; background:{{ $isCancelled ? '#fffafb' : 'var(--bg-card, #ffffff)' }}; {{ $isCancelled ? 'border-left: 4px solid #dc2626;' : '' }} box-shadow:0 1px 3px rgba(0,0,0,0.04); transition:all 0.2s ease;" data-order-id="{{ $order->id }}">
+        <div class="card dispatch-history-card {{ $isCancelled ? 'dispatch-card-cancelled' : '' }}" style="margin-bottom:0; padding:0; overflow:hidden; border-radius:12px; border:1.5px solid #000000; background:{{ $isCancelled ? '#fffafb' : 'var(--bg-card, #ffffff)' }}; {{ $isCancelled ? 'border-left: 4px solid #dc2626;' : '' }} box-shadow:0 1px 3px rgba(0,0,0,0.04); transition:all 0.2s ease;" data-order-id="{{ $order->id }}">
           <!-- Clickable Header Row -->
           <div onclick="toggleReportAccordion('act-acc-{{ $order->id }}', this)" style="cursor:pointer; padding:1.1rem; display:flex; justify-content:space-between; align-items:center; user-select:none;">
             <div style="flex:1; padding-right:15px;">

@@ -1,7 +1,19 @@
 @extends('layouts.admin')
 
 @section('content')
-<div style="padding: 1.5rem;">
+<style>
+.cashier-overview-page .card {
+  border: 1.5px solid #000000 !important;
+}
+.cashier-overview-page .cashier-kpi-card {
+  border-top: 1.5px solid #000000 !important;
+  border-right: 1.5px solid #000000 !important;
+  border-bottom: 1.5px solid #000000 !important;
+  border-left-width: 4px !important;
+  border-left-style: solid !important;
+}
+</style>
+<div class="cashier-overview-page" style="padding: 1.5rem;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
         <h2 style="margin:0;">💰 Cashier Overview</h2>
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
@@ -33,7 +45,7 @@
     @endphp
 
     <!-- Filter Card: Date Range, Cashier & Status Filter -->
-    <div class="card" style="padding:1rem 1.2rem; margin-bottom:1.5rem; background:var(--bg-card); border:1px solid var(--border-soft); border-radius:10px;">
+    <div class="card cashier-filter-card" style="padding:1rem 1.2rem; margin-bottom:1.5rem; background:var(--bg-card); border:1.5px solid #000000; border-radius:10px;">
         <form method="GET" action="{{ url()->current() }}" id="cashierOverviewFilterForm" style="display:flex; flex-direction:column; gap:0.9rem;">
             <div style="display:flex; align-items:center; gap:1.2rem; flex-wrap:wrap;">
                 
@@ -118,7 +130,7 @@
     <!-- Summary Cards -->
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:1rem; margin-bottom:2rem;">
         @if($hasOpening)
-        <div class="card" style="padding:1.2rem; border-left: 4px solid {{ $openingBal >= 0 ? '#0284c7' : 'var(--danger)' }};">
+        <div class="card cashier-kpi-card" style="padding:1.2rem; border:1.5px solid #000000; border-left: 4px solid {{ $openingBal >= 0 ? '#0284c7' : 'var(--danger)' }};">
             <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Opening Balance</div>
             <div style="font-size:1.8rem; font-weight:bold; color:{{ $openingBal >= 0 ? '#0284c7' : 'var(--danger)' }}; margin-top:5px;">{{ $fmtInr($openingBal) }}</div>
             @if(!empty($startDate))
@@ -126,21 +138,21 @@
             @endif
         </div>
         @endif
-        <div class="card" style="padding:1.2rem; border-left: 4px solid #16a34a;">
+        <div class="card cashier-kpi-card" style="padding:1.2rem; border:1.5px solid #000000; border-left: 4px solid #16a34a;">
             <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Total Income</div>
             <div style="font-size:1.8rem; font-weight:bold; color:#16a34a; margin-top:5px;">{{ $fmtInr($summary['totalIn']) }}</div>
             @if($hasOpening)
                 <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Selected period cash in</div>
             @endif
         </div>
-        <div class="card" style="padding:1.2rem; border-left: 4px solid var(--danger);">
+        <div class="card cashier-kpi-card" style="padding:1.2rem; border:1.5px solid #000000; border-left: 4px solid var(--danger);">
             <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Total Expenses</div>
             <div style="font-size:1.8rem; font-weight:bold; color:var(--danger); margin-top:5px;">{{ $fmtInr($summary['totalOut']) }}</div>
             @if($hasOpening)
                 <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Selected period cash out</div>
             @endif
         </div>
-        <div class="card" style="padding:1.2rem; border-left: 4px solid {{ $periodNet >= 0 ? '#16a34a' : 'var(--danger)' }};">
+        <div class="card cashier-kpi-card" style="padding:1.2rem; border:1.5px solid #000000; border-left: 4px solid {{ $periodNet >= 0 ? '#16a34a' : 'var(--danger)' }};">
             <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">{{ $hasOpening ? 'Period Net Balance' : 'Net Balance' }}</div>
             <div style="font-size:1.8rem; font-weight:bold; color:{{ $periodNet >= 0 ? '#16a34a' : 'var(--danger)' }}; margin-top:5px;">{{ $fmtInr($periodNet) }}</div>
             @if($hasOpening)
@@ -148,7 +160,7 @@
             @endif
         </div>
         @if($hasOpening)
-        <div class="card" style="padding:1.2rem; border-left: 4px solid {{ $closingBal >= 0 ? '#16a34a' : 'var(--danger)' }};">
+        <div class="card cashier-kpi-card" style="padding:1.2rem; border:1.5px solid #000000; border-left: 4px solid {{ $closingBal >= 0 ? '#16a34a' : 'var(--danger)' }};">
             <div style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">Closing Balance</div>
             <div style="font-size:1.8rem; font-weight:bold; color:{{ $closingBal >= 0 ? '#16a34a' : 'var(--danger)' }}; margin-top:5px;">{{ $fmtInr($closingBal) }}</div>
             <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">Opening + Income &minus; Expenses</div>
@@ -166,7 +178,7 @@
                 $cNet  = (float) ($vals['net'] ?? ($vals['in'] - $vals['out']));
                 $cBal  = (float) ($vals['balance'] ?? ($cOpen + $cNet));
             @endphp
-            <div class="card" style="padding:1rem;">
+            <div class="card cashier-breakdown-card" style="padding:1rem; border:1.5px solid #000000;">
                 <div style="font-weight:600; color:var(--primary-light); margin-bottom:8px; border-bottom:1px solid var(--glass-border); padding-bottom:5px;">
                     <div>{{ strtoupper($vals['name']) }}</div>
                     @if(!empty($vals['username']))
@@ -249,7 +261,7 @@
     @endif
 
     <!-- Details Table -->
-    <div class="card" style="padding:1.2rem; margin-bottom:2rem;">
+    <div class="card cashier-ledger-card" style="padding:1.2rem; margin-bottom:2rem; border:1.5px solid #000000;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
             <div class="card-title" style="margin:0;">Transaction Ledger</div>
             @if(!empty($summary['hasDisplayFilter']))
