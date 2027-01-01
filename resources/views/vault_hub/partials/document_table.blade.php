@@ -42,9 +42,25 @@
           $currentFileCount = $doc->current_file_count;
           $txDateStr = $doc->transaction_date?->format('d M Y') ?? $doc->created_at?->timezone('Asia/Kolkata')->format('d M Y');
           $isImg = $doc->file_mime && str_starts_with($doc->file_mime, 'image/');
+          $isExpired = $statusKey === 'EXPIRED';
+          $isExpiringSoon = $statusKey === 'EXPIRING_SOON';
           $isUrgentDate = in_array($statusKey, ['EXPIRED', 'EXPIRING_SOON'], true);
+          $days = $doc->days_remaining;
+          $countdownText = null;
+          if (!$isStopped && !$doc->is_lifetime && $days !== null) {
+              if ($days < 0) {
+                  $countdownText = abs($days) === 1 ? 'Expired 1d ago' : 'Expired ' . abs($days) . 'd ago';
+              } elseif ($days === 0) {
+                  $countdownText = 'Expires today';
+              } elseif ($days <= \App\Models\VaultDocument::EXPIRING_SOON_DAYS) {
+                  $countdownText = $days === 1 ? '1 day left' : "{$days} days left";
+              }
+          }
+          $rowUrgencyClass = $isExpired
+              ? 'is-expired'
+              : ($isExpiringSoon ? 'is-expiring-soon' : ($isStopped ? 'is-stopped' : ''));
         @endphp
-        <tr class="cv-doc-row {{ $isStopped ? 'is-stopped' : '' }}">
+        <tr class="cv-doc-row {{ $rowUrgencyClass }}">
           @if($showCategoryCol)
             <td class="cv-col-cat">
               <span class="cv-badge {{ $catBadgeClass }}">{{ $doc->category?->name ?? 'Company Vault' }}</span>
@@ -80,6 +96,11 @@
               <div style="font-size:0.74rem; font-weight:{{ $isUrgentDate ? '700' : '500' }}; color:{{ $statusKey === 'EXPIRED' ? '#DC2626' : ($statusKey === 'EXPIRING_SOON' ? '#B45309' : '#737373') }}; margin-top:1px;">
                 {{ $doc->expiry_date?->format('d M Y') ?? '—' }}
               </div>
+              @if($countdownText)
+                <div class="cv-countdown-wrap">
+                  <span class="cv-countdown-pill {{ $isExpired ? 'is-exp' : 'is-warn' }}">{{ $countdownText }}</span>
+                </div>
+              @endif
             @endif
           </td>
           <td class="cv-col-status">

@@ -842,6 +842,22 @@ textarea:focus-visible {
   background: #FFFDF7;
 }
 
+.cv-reminder-row.is-expiring {
+  background: #FFFDF2;
+  box-shadow: inset 4px 0 0 #F59E0B;
+}
+.cv-reminder-row.is-expiring:hover {
+  background: #FEF3C7;
+}
+
+.cv-reminder-row.is-expired {
+  background: #FEF7F7;
+  box-shadow: inset 4px 0 0 #DC2626;
+}
+.cv-reminder-row.is-expired:hover {
+  background: #FEE2E2;
+}
+
 .cv-rem-title {
   font-weight: 700;
   color: var(--cv-text);
@@ -955,6 +971,55 @@ textarea:focus-visible {
 
 .cv-table tr.cv-doc-row.is-stopped td {
   background: #FCFCFB;
+}
+
+.cv-table tr.cv-doc-row.is-expiring-soon td {
+  background: #FFFBEB;
+  border-bottom-color: #FDE68A;
+}
+.cv-table tr.cv-doc-row.is-expiring-soon td:first-child {
+  box-shadow: inset 4px 0 0 #F59E0B;
+}
+.cv-table tr.cv-doc-row.is-expiring-soon:hover td {
+  background: #FEF3C7;
+}
+
+.cv-table tr.cv-doc-row.is-expired td {
+  background: #FEF2F2;
+  border-bottom-color: #FECACA;
+}
+.cv-table tr.cv-doc-row.is-expired td:first-child {
+  box-shadow: inset 4px 0 0 #DC2626;
+}
+.cv-table tr.cv-doc-row.is-expired:hover td {
+  background: #FEE2E2;
+}
+
+.cv-countdown-wrap {
+  margin-top: 3px;
+}
+
+.cv-countdown-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.cv-countdown-pill.is-warn {
+  background: var(--cv-amber-bg);
+  color: #92400E;
+  border: 1px solid #FCD34D;
+}
+
+.cv-countdown-pill.is-exp {
+  background: var(--cv-red-bg);
+  color: var(--cv-red-dark);
+  border: 1px solid #FCA5A5;
 }
 
 .cv-doc-title-cell {
@@ -2033,6 +2098,16 @@ body.cv-modal-open {
   }
   .cv-doc-table tr.cv-doc-row:last-of-type {
     border-bottom: none;
+  }
+  .cv-doc-table tr.cv-doc-row.is-expiring-soon {
+    background: #FFFBEB;
+    box-shadow: inset 4px 0 0 #F59E0B;
+    border-bottom-color: #FDE68A;
+  }
+  .cv-doc-table tr.cv-doc-row.is-expired {
+    background: #FEF2F2;
+    box-shadow: inset 4px 0 0 #DC2626;
+    border-bottom-color: #FECACA;
   }
   .cv-doc-table tr.cv-doc-row td {
     display: block;

@@ -1138,4 +1138,149 @@ class VaultHubTest extends TestCase
                 ->exists()
         );
     }
+
+    public function test_transaction_date_is_unlocked_for_before_and_after_dates_and_15_day_expiring_rows_highlighted(): void
+    {
+        Storage::fake('local');
+        $vaultUser = $this->createUser('VAULT_HUB', ['name' => 'Vault Manager Dates']);
+        $session = ['auth_user' => $vaultUser->toArray()];
+
+        $certCat = VaultCategory::where('slug', VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+        $insCat = VaultCategory::where('slug', VaultDocument::VAULT_INSURANCE)->firstOrFail();
+        $otherCat = VaultCategory::where('slug', VaultDocument::VAULT_OTHER)->firstOrFail();
+
+        $today = VaultDocument::todayIst();
+        $pastTx = $today->copy()->subDays(20)->toDateString();
+        $futureTx = $today->copy()->addDays(25)->toDateString();
+        $renewPastTx = $today->copy()->subDays(5)->toDateString();
+        $renewFutureTx = $today->copy()->addDays(12)->toDateString();
+
+        // 1. Verify Transaction Date fields across Upload, Update Version, and Renew Policy modals are unlocked (no Auto lock, no readonly, no min/max)
+        $homeHtml = $this->withSession($session)->get('/vault_hub/home')->assertStatus(200)->getContent();
+        $this->assertStringNotContainsString('Transaction Date (Auto)', $homeHtml);
+        $this->assertSame(3, substr_count($homeHtml, 'Transaction Date *</label>'));
+        foreach (['up-tx-date', 'ver-tx-date', 'ren-tx-date'] as $inputId) {
+            $this->assertMatchesRegularExpression(
+                '/<input[^>]*id="' . preg_quote($inputId, '/') . '"[^>]*required>/',
+                $homeHtml
+            );
+            $this->assertDoesNotMatchRegularExpression(
+                '/<input[^>]*id="' . preg_quote($inputId, '/') . '"[^>]*(readonly|disabled|\bmin=|\bmax=)/',
+                $homeHtml
+            );
+        }
+
+        // 2. Upload Certificate with BEFORE (past) transaction_date, then Update Version with AFTER (future) transaction_date
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'Factory Fire Safety NOC',
+            'purchase_from' => 'Municipal Fire Dept',
+            'transaction_date' => $pastTx,
+            'issue_date' => $today->copy()->subMonths(11)->toDateString(),
+            'expiry_date' => $today->copy()->addDays(10)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('fire-noc-v1.pdf', 'noc1'),
+        ])->assertStatus(201)->assertJson(['success' => true]);
+
+        $certDoc = VaultDocument::where('title', 'Factory Fire Safety NOC')->firstOrFail();
+        $this->assertSame($pastTx, $certDoc->transaction_date?->toDateString());
+        $certV1 = VaultDocumentVersion::where('vault_document_id', $certDoc->id)->where('version_number', 1)->firstOrFail();
+        $this->assertSame($pastTx, $certV1->transaction_date?->toDateString());
+
+        $this->withSession($session)->postJson("/vault_hub/document/{$certDoc->id}/version", [
+            'document_name' => 'Factory Fire Safety NOC',
+            'purchase_from' => 'Municipal Fire Dept',
+            'transaction_date' => $futureTx,
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(10)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('fire-noc-v2.pdf', 'noc2'),
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $certDoc->refresh();
+        $certV1->refresh();
+        $certV2 = VaultDocumentVersion::where('vault_document_id', $certDoc->id)->where('version_number', 2)->firstOrFail();
+        $this->assertSame($futureTx, $certDoc->transaction_date?->toDateString());
+        $this->assertSame($futureTx, $certV2->transaction_date?->toDateString());
+        $this->assertSame($pastTx, $certV1->transaction_date?->toDateString());
+
+        // 3. Upload Insurance with AFTER (future) transaction_date, renew once with BEFORE date & renew once with AFTER date
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $insCat->id,
+            'document_name' => 'Warehouse Policy Renewal Test',
+            'purchase_from' => 'ICICI Lombard',
+            'transaction_date' => $futureTx,
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(90)->toDateString(),
+            'payment_mode' => 'G Pay',
+            'document_file' => $this->fakeValidPdf('wh-v1.pdf', 'wh1'),
+        ])->assertStatus(201);
+
+        $insDoc = VaultDocument::where('title', 'Warehouse Policy Renewal Test')->firstOrFail();
+        $this->assertSame($futureTx, $insDoc->transaction_date?->toDateString());
+
+        $this->withSession($session)->postJson("/vault_hub/document/{$insDoc->id}/renew", [
+            'document_name' => 'Warehouse Policy Renewal Test',
+            'purchase_from' => 'ICICI Lombard',
+            'transaction_date' => $renewPastTx,
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(120)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('wh-v2.pdf', 'wh2'),
+        ])->assertStatus(200);
+
+        $insDoc->refresh();
+        $this->assertSame($renewPastTx, $insDoc->transaction_date?->toDateString());
+
+        $this->withSession($session)->postJson("/vault_hub/document/{$insDoc->id}/renew", [
+            'document_name' => 'Warehouse Policy Renewal Test',
+            'purchase_from' => 'ICICI Lombard',
+            'transaction_date' => $renewFutureTx,
+            'issue_date' => $today->toDateString(),
+            'expiry_date' => $today->copy()->addDays(180)->toDateString(),
+            'payment_mode' => 'Bank',
+            'document_file' => $this->fakeValidPdf('wh-v3.pdf', 'wh3'),
+        ])->assertStatus(200);
+
+        $insDoc->refresh();
+        $insV3 = VaultDocumentVersion::where('vault_document_id', $insDoc->id)->where('version_number', 3)->firstOrFail();
+        $this->assertSame($renewFutureTx, $insDoc->transaction_date?->toDateString());
+        $this->assertSame($renewFutureTx, $insV3->transaction_date?->toDateString());
+
+        // 4. Verify <= 15 days expiring highlight & countdown pill render on dashboard and category views
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $otherCat->id,
+            'document_name' => 'Trade Agreement Expires Today',
+            'purchase_from' => 'Partner Co',
+            'transaction_date' => $pastTx,
+            'issue_date' => $today->copy()->subDays(30)->toDateString(),
+            'expiry_date' => $today->toDateString(),
+            'payment_mode' => 'Cash',
+            'document_file' => $this->fakeValidPdf('today-exp.pdf', 'te1'),
+        ])->assertStatus(201);
+
+        $this->withSession($session)->postJson('/vault_hub/upload', [
+            'vault_category_id' => $otherCat->id,
+            'document_name' => 'Expired Vendor Contract',
+            'purchase_from' => 'Vendor Co',
+            'transaction_date' => $pastTx,
+            'issue_date' => $today->copy()->subDays(30)->toDateString(),
+            'expiry_date' => $today->copy()->subDays(2)->toDateString(),
+            'payment_mode' => 'Cash',
+            'document_file' => $this->fakeValidPdf('expired-doc.pdf', 'ed1'),
+        ])->assertStatus(201);
+
+        $dashAfter = $this->withSession($session)->get('/vault_hub/home')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('cv-doc-row is-expiring-soon', $dashAfter);
+        $this->assertStringContainsString('10 days left', $dashAfter);
+        $this->assertStringContainsString('Expires today', $dashAfter);
+        $this->assertStringContainsString('cv-doc-row is-expired', $dashAfter);
+        $this->assertStringContainsString('Expired 2d ago', $dashAfter);
+        $this->assertStringContainsString('cv-reminder-row is-expiring', $dashAfter);
+        $this->assertStringContainsString('cv-reminder-row is-expired', $dashAfter);
+
+        $certHtml = $this->withSession($session)->get('/vault_hub/certificates')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('cv-doc-row is-expiring-soon', $certHtml);
+        $this->assertStringContainsString('10 days left', $certHtml);
+    }
 }

@@ -84,7 +84,7 @@
           ? (abs($days) === 1 ? 'Expired 1d ago' : 'Expired ' . abs($days) . 'd ago')
           : ($days === 0 ? 'Expires today' : ($days === 1 ? '1 day left' : "{$days} days left"));
     @endphp
-    <div class="cv-reminder-row">
+    <div class="cv-reminder-row {{ $isExp ? 'is-expired' : 'is-expiring' }}">
       <div class="cv-rem-title" onclick="cvOpenPreviewModal({{ $rem->id }})">
         {{ $rem->title }}
       </div>

@@ -35,11 +35,8 @@
 
         <div class="cv-form-grid" style="margin-bottom:12px;">
           <div class="cv-field">
-            <label for="up-tx-date">Transaction Date (Auto)</label>
-            <div class="cv-lock-input-wrap">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-              <input type="date" id="up-tx-date" name="transaction_date" value="{{ $todayIso }}" readonly>
-            </div>
+            <label for="up-tx-date">Transaction Date *</label>
+            <input type="date" id="up-tx-date" name="transaction_date" value="{{ $todayIso }}" required>
           </div>
 
           <div class="cv-field">
@@ -147,11 +144,8 @@
 
         <div class="cv-form-grid" style="margin-bottom:12px;">
           <div class="cv-field">
-            <label for="ver-tx-date">Transaction Date (Auto)</label>
-            <div class="cv-lock-input-wrap">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-              <input type="date" id="ver-tx-date" name="transaction_date" value="{{ $todayIso }}" readonly>
-            </div>
+            <label for="ver-tx-date">Transaction Date *</label>
+            <input type="date" id="ver-tx-date" name="transaction_date" value="{{ $todayIso }}" required>
           </div>
           <div class="cv-field">
             <label for="ver-name">Doc Name <span style="color:#DC2626;">*</span></label>
@@ -252,11 +246,8 @@
 
         <div class="cv-form-grid" style="margin-bottom:12px;">
           <div class="cv-field">
-            <label for="ren-tx-date">Transaction Date (Auto)</label>
-            <div class="cv-lock-input-wrap">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-              <input type="date" id="ren-tx-date" name="transaction_date" value="{{ $todayIso }}" readonly>
-            </div>
+            <label for="ren-tx-date">Transaction Date *</label>
+            <input type="date" id="ren-tx-date" name="transaction_date" value="{{ $todayIso }}" required>
           </div>
           <div class="cv-field">
             <label for="ren-name">Doc Name <span style="color:#DC2626;">*</span></label>
