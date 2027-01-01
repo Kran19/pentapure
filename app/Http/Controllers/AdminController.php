@@ -26,7 +26,7 @@ class AdminController extends Controller
 {
     public function dashboard()
     {
-        if (str_contains(request()->path(), 'sub_admin') && request()->is('*home')) {
+        if ((str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'multi_user')) && request()->is('*home')) {
             return app(\App\Http\Controllers\StockManagerController::class)->home();
         }
 
@@ -2308,8 +2308,9 @@ class AdminController extends Controller
         return response()->json(['success' => true, 'message' => 'PO marked as received!']);
     }
 
-    public function destroyPO($id)
+    public function destroyPO($param1, $param2 = null)
     {
+        $id = ($param2 !== null && is_numeric($param2)) ? (int) $param2 : (int) request()->route('id', $param1);
         PurchaseOrder::destroy($id);
         return response()->json(['success' => true, 'message' => 'Order deleted!']);
     }
@@ -4405,8 +4406,10 @@ class AdminController extends Controller
         return response()->json(['success' => true, 'message' => 'Stock transferred successfully!']);
     }
 
-    public function productStockHistory(Request $request, $productId, $stage)
+    public function productStockHistory(Request $request, $productId = null, $stage = null)
     {
+        $productId = $request->route('productId') ?? $productId;
+        $stage = $request->route('stage') ?? $stage;
         $grade = $request->query('grade', 'NONE');
         $product = Product::findOrFail($productId);
         

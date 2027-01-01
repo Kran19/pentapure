@@ -300,6 +300,9 @@ function closeWorkerForm() {
 
 document.getElementById('worker-form').onsubmit = function(e) {
   e.preventDefault();
+  if (window.isReadOnly) {
+    return Swal.fire('View-Only Mode', 'You have View-Only permission for Workers.', 'warning');
+  }
   const baseUrl = window.location.href.split('?')[0].replace(/\/$/, '');
   fetch(baseUrl, {
     method: 'POST',
@@ -357,6 +360,9 @@ function inUseWorkerAlert(name, id, currentStatus, attCount, adjCount) {
 }
 
 function toggleWorkerStatus(id, name, currentStatus) {
+  if (window.isReadOnly) {
+    return Swal.fire('View-Only Mode', 'You have View-Only permission for Workers.', 'warning');
+  }
   const isActivating = (currentStatus === 'INACTIVE');
   const actionText = isActivating ? 'Enable (Activate)' : 'Disable (Deactivate)';
   Swal.fire({
@@ -391,6 +397,9 @@ function toggleWorkerStatus(id, name, currentStatus) {
 }
 
 function deleteWorker(id) {
+  if (window.isReadOnly) {
+    return Swal.fire('View-Only Mode', 'You have View-Only permission for Workers.', 'warning');
+  }
   Swal.fire({
     title: 'Delete Worker?',
     text: "This removes the worker profile, but cannot be done if attendance or salary records exist.",

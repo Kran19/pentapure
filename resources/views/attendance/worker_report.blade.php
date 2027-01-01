@@ -6,11 +6,7 @@
     <h2 style="margin:0;">📅 Monthly Attendance Sheet</h2>
     <div style="display:flex; gap:10px;">
         <button class="btn btn-sm btn-secondary" onclick="window.history.back()">Back</button>
-        @if(str_contains(request()->path(), 'admin'))
-            <a href="{{ url(str_replace('reports', 'reports', request()->path()) . '/pdf' . '?month=' . $month) }}" class="btn btn-sm" style="background:#e74c3c; color:white; text-decoration:none;">📄 Download PDF</a>
-        @else
-            <a href="{{ url(request()->path() . '/pdf' . '?month=' . $month) }}" class="btn btn-sm" style="background:#e74c3c; color:white; text-decoration:none;">📄 Download PDF</a>
-        @endif
+        <a href="{{ url(request()->path() . '/pdf' . '?month=' . $month) }}" class="btn btn-sm" style="background:#e74c3c; color:white; text-decoration:none;">📄 Download PDF</a>
         <button class="btn btn-sm" onclick="exportToExcel()" style="background:#2ecc71;">📊 Export to Excel</button>
     </div>
   </div>
@@ -477,7 +473,7 @@
             <h3 style="margin:0; color:#000;">Edit Adjustments - {{ \Carbon\Carbon::parse($month)->format('M Y') }}</h3>
             <span onclick="document.getElementById('editAdjustmentModal').style.display='none'" style="cursor:pointer; font-size:1.5rem; color:#aaa;">&times;</span>
         </div>
-        <form method="POST" action="{{ str_contains(request()->path(), 'admin') ? url(str_replace('reports', 'reports', request()->path()) . '/adjust') : url(request()->path() . '/adjust') }}">
+        <form method="POST" action="{{ url(request()->path() . '/adjust') }}">
             @csrf
             <input type="hidden" name="month" value="{{ $month }}">
             <div class="form-group mb-3">
@@ -552,7 +548,7 @@ function exportToExcel() {
 function quickSaveSalary(val) {
     if (window.isReadOnly) return;
     if (val === '' || isNaN(val) || parseFloat(val) < 0) return;
-    const postUrl = "{{ str_contains(request()->path(), 'admin') ? url(str_replace('reports', 'reports', request()->path()) . '/adjust') : url(request()->path() . '/adjust') }}";
+    const postUrl = "{{ url(request()->path() . '/adjust') }}";
     const formData = new FormData();
     formData.append('_token', '{{ csrf_token() }}');
     formData.append('month', '{{ $month }}');
@@ -576,7 +572,7 @@ function quickSaveSalary(val) {
 
 function quickSaveAllowance(label, amount) {
     if (window.isReadOnly) return;
-    const postUrl = "{{ str_contains(request()->path(), 'admin') ? url(str_replace('reports', 'reports', request()->path()) . '/adjust') : url(request()->path() . '/adjust') }}";
+    const postUrl = "{{ url(request()->path() . '/adjust') }}";
     const formData = new FormData();
     formData.append('_token', '{{ csrf_token() }}');
     formData.append('month', '{{ $month }}');

@@ -114,7 +114,7 @@ class AuthMiddleware
                 'sales_history' => ['sales_history'],
                 'sales_order_mutate' => ['sales_action', 'sales_history'],
                 'cashier_bill_manage' => ['cashier_history', 'cashier_action', 'cashier_ledger'],
-                'cashier_tx_manage' => ['cashier_history', 'cashier_ledger'],
+                'cashier_tx_manage' => ['cashier_history', 'cashier_ledger', 'cashier_action'],
                 'dispatch_history' => ['dispatch_history', 'dispatch_report'],
                 'dispatch_report' => ['dispatch_report', 'dispatch_history'],
                 'dispatch_lr_read' => ['dispatch_history', 'dispatch_report', 'dispatch_action', 'sales_history', 'sales_action', 'admin_dispatch_activity', 'admin_dashboard', 'stock_manager_home'],
@@ -342,7 +342,13 @@ class AuthMiddleware
                 }
                 return 'cashier_bill_manage';
             }
-            if (in_array($cashierSub, ['action', 'home', 'bill', 'auto-recover-bills'])) return 'cashier_action';
+            if ($cashierSub === 'action' && in_array($request->method(), ['PUT', 'DELETE'], true)) {
+                return 'cashier_tx_manage';
+            }
+            if ($cashierSub === 'auto-recover-bills') {
+                return 'cashier_bill_manage';
+            }
+            if (in_array($cashierSub, ['action', 'home', 'bill'])) return 'cashier_action';
             if (in_array($cashierSub, ['history'])) return 'cashier_history';
             if (in_array($cashierSub, ['ledger'])) return 'cashier_ledger';
             if (in_array($cashierSub, ['categories', 'category'])) return 'admin_categories';
@@ -365,7 +371,15 @@ class AuthMiddleware
             if ($salesSub === 'clear') return 'sales_history';
             if (in_array($salesSub, ['home', 'dashboard', ''])) return 'sales_home';
             if ($salesSub === 'order' && ($subaction === 'pdf' || in_array('pdf', $segments))) return 'sales_order_pdf';
-            if ($salesSub === 'order' && ($extra === 'cancel' || $extra === 'delete' || $request->isMethod('DELETE'))) {
+            if ($salesSub === 'order' && (
+                $extra === 'cancel'
+                || $extra === 'delete'
+                || $request->isMethod('DELETE')
+                || (!empty($subaction) && ctype_digit((string) $subaction))
+            )) {
+                return 'sales_order_mutate';
+            }
+            if ($salesSub === 'action' && ($request->filled('edit') || $request->filled('order_id'))) {
                 return 'sales_order_mutate';
             }
             if (in_array($salesSub, ['action', 'order', 'company', 'transport'])) return 'sales_action';
@@ -377,7 +391,12 @@ class AuthMiddleware
             if ($action === 'pdf' || $subaction === 'pdf' || in_array('pdf', $segments)) {
                 return 'sales_order_pdf';
             }
-            if ($section === 'order' && ($subaction === 'cancel' || $subaction === 'delete' || $request->isMethod('DELETE'))) {
+            if ($section === 'order' && (
+                $subaction === 'cancel'
+                || $subaction === 'delete'
+                || $request->isMethod('DELETE')
+                || (!empty($action) && ctype_digit((string) $action))
+            )) {
                 return 'sales_order_mutate';
             }
             return 'sales_action';
@@ -388,6 +407,7 @@ class AuthMiddleware
             $dispSub = ($section === 'dispatch') ? $action : $section;
             if ($dispSub === 'clear') return 'dispatch_history';
             if ($dispSub === 'order' && in_array('pdf', $segments)) return 'sales_order_pdf';
+            if ($dispSub === 'order-details') return 'dispatch_lr_read';
             if (in_array($dispSub, ['home', 'dashboard', ''])) return 'dispatch_home';
             if ($dispSub === 'update-lr') return 'dispatch_update_lr';
             if ($dispSub === 'revert') return 'dispatch_revert';

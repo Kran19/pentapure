@@ -384,7 +384,8 @@ function updatePaidDate(workerId) {
 }
 
 function sendPaidStatusUpdate(workerId, isPaid, paidDate) {
-    const postUrl = "{{ str_contains(request()->path(), 'admin') ? url(str_replace('reports', 'reports', request()->path()) . '/worker/') : url(request()->path() . '/worker/') }}/" + workerId + "/toggle-paid";
+    if (window.isReadOnly) return;
+    const postUrl = "{{ url(request()->path() . '/worker/') }}/" + workerId + "/toggle-paid";
     const formData = new FormData();
     formData.append('_token', '{{ csrf_token() }}');
     formData.append('month', '{{ $month }}');
@@ -465,7 +466,8 @@ function editMonthlySalary(workerId, workerName, currentSalary, monthStr) {
 }
 
 function saveMonthlySalary(workerId, salaryVal, monthStr) {
-    const postUrl = "{{ str_contains(request()->path(), 'admin') ? url(str_replace('reports', 'reports', request()->path()) . '/worker/') : url(request()->path() . '/worker/') }}/" + workerId + "/adjust";
+    if (window.isReadOnly) return;
+    const postUrl = "{{ url(request()->path() . '/worker/') }}/" + workerId + "/adjust";
     const formData = new FormData();
     formData.append('_token', '{{ csrf_token() }}');
     formData.append('month', monthStr);

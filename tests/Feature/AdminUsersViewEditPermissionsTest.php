@@ -607,4 +607,199 @@ class AdminUsersViewEditPermissionsTest extends TestCase
         $this->withSession($session)->get('/multi_user/cashier/action')->assertStatus(403);
         $this->withSession($session)->get('/multi_user/vault-hub/certificates')->assertStatus(403);
     }
+
+    public function test_multi_user_proper_view_only_and_edit_across_all_seven_departments(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $admin = $this->createAdmin();
+
+        $company = Company::create(['name' => 'APEX SPICES PVT LTD']);
+        $product = Product::create([
+            'name' => 'CORIANDER POWDER',
+            'type' => 'FINISHED',
+            'unit' => 'KG',
+            'is_active' => true,
+        ]);
+        $order = Order::create([
+            'created_by' => $admin->id,
+            'company_id' => $company->id,
+            'total' => 2000,
+            'status' => 'OPEN',
+            'dispatch_status' => 'PENDING',
+            'notes' => 'Original order note',
+        ]);
+        $orderItem = OrderItem::create([
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'grade' => 'NONE',
+            'quantity' => 10,
+            'price' => 200,
+        ]);
+        $dispatchLog = DispatchLog::create([
+            'order_id' => $order->id,
+            'user_id' => $admin->id,
+            'lr_image_path' => null,
+        ]);
+        $tx = Transaction::create([
+            'user_id' => $admin->id,
+            'type' => 'OUT',
+            'amount' => 750,
+            'site' => 'Main Factory',
+            'note' => 'Original transport expense',
+        ]);
+        $po = PurchaseOrder::create([
+            'user_id' => $admin->id,
+            'product_id' => $product->id,
+            'quantity' => 50,
+            'note' => 'Initial PO',
+            'status' => 'PENDING',
+        ]);
+        $dept = \App\Models\Department::create(['name' => 'Quality Control', 'is_active' => true]);
+        $certCat = \App\Models\VaultCategory::where('slug', \App\Models\VaultDocument::VAULT_CERTIFICATES)->firstOrFail();
+
+        // 1. Create a MULTI_USER with STRICT VIEW-ONLY across all 7 departments
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'name' => 'Multi Audit User',
+                'username' => 'multi_matrix_1',
+                'phone' => '+91 9825077111',
+                'role' => 'MULTI_USER',
+                'password' => 'pass1234',
+                'permissions' => [
+                    'view_stock_manager_home',
+                    'view_stock_manager_stock',
+                    'view_stock_manager_po',
+                    'view_sales_history',
+                    'view_dispatch_history',
+                    'view_cashier_ledger',
+                    'view_attendance_departments',
+                    'view_attendance_workers',
+                    'view_vault_hub_certificates',
+                    $dept->id,
+                ],
+            ])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $multiUser = User::where('username', 'multi_matrix_1')->firstOrFail();
+        $session = ['auth_user' => array_merge($multiUser->toArray(), ['login_slug' => 'multi_user'])];
+
+        // Stock Manager Home links use /multi_user/stock-manager/* and only show permitted cards
+        $homeHtml = $this->withSession($session)->get('/multi_user/home')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('/multi_user/stock-manager/stock', $homeHtml);
+        $this->assertStringContainsString('/multi_user/stock-manager/po', $homeHtml);
+        $this->assertStringNotContainsString('Stock Inward / Outward', $homeHtml);
+        $this->assertStringNotContainsString('Transaction History', $homeHtml);
+
+        // VIEW-ONLY: GET succeeds (200), ALL write/edit mutations return 403
+        $this->withSession($session)->get('/multi_user/sales/history')->assertStatus(200)->assertSee('APEX SPICES PVT LTD');
+        $this->withSession($session)->get('/multi_user/dispatch/history')->assertStatus(200);
+        $this->withSession($session)->get("/multi_user/dispatch/order-details/{$order->id}")->assertStatus(200);
+        $this->withSession($session)->get('/multi_user/cashier/ledger')->assertStatus(200)->assertSee('Original transport expense');
+        $this->withSession($session)->get('/multi_user/stock-manager/stock')->assertStatus(200);
+        $this->withSession($session)->get('/multi_user/stock-manager/po')->assertStatus(200)->assertSee('Initial PO');
+        $this->withSession($session)->get('/multi_user/attendance/departments')->assertStatus(200)->assertSee('Quality Control');
+        $this->withSession($session)->get('/multi_user/attendance/workers')->assertStatus(200);
+        $this->withSession($session)->get('/multi_user/vault-hub/certificates')->assertStatus(200)->assertDontSee('cvOpenUploadModal(window.vaultActiveCategoryId)');
+
+        $this->withSession($session)->postJson("/multi_user/sales/order/{$order->id}", [
+            'company_id' => $company->id,
+            'notes' => 'Blocked edit',
+            'items' => [['id' => $orderItem->id, 'product_id' => $product->id, 'grade' => 'NONE', 'quantity' => 12, 'price' => 200]],
+        ])->assertStatus(403);
+        $this->withSession($session)->putJson("/multi_user/cashier/action/{$tx->id}", ['type' => 'OUT', 'amount' => 999])->assertStatus(403);
+        $this->withSession($session)->postJson('/multi_user/dispatch/update-lr', ['log_id' => $dispatchLog->id, 'lr_type' => 'OUR_EECO'])->assertStatus(403);
+        $this->withSession($session)->postJson('/multi_user/stock/adjust', ['product_id' => $product->id, 'stage' => 'FINISHED', 'grade' => 'NONE', 'quantity' => 10, 'adjust_type' => 'add'])->assertStatus(403);
+        $this->withSession($session)->deleteJson("/multi_user/po/{$po->id}")->assertStatus(403);
+        $this->withSession($session)->postJson('/multi_user/attendance/departments', ['name' => 'Blocked Dept'])->assertStatus(403);
+        $this->withSession($session)->postJson('/multi_user/vault-hub/upload', [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'Blocked Cert',
+            'issue_date' => now('Asia/Kolkata')->toDateString(),
+            'is_lifetime' => '1',
+            'document_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('b.pdf', "%PDF-1.4\n%%EOF"),
+        ])->assertStatus(403);
+
+        // 2. Admin edits the SAME MULTI_USER to grant EDIT permissions across those departments
+        $this->withSession(['auth_user' => $admin->toArray()])
+            ->postJson('/admin/users', [
+                'user_id' => $multiUser->id,
+                'name' => 'Multi Audit User',
+                'username' => 'multi_matrix_1',
+                'phone' => '+91 9825077111',
+                'role' => 'MULTI_USER',
+                'permissions' => [
+                    'view_stock_manager_home',
+                    'view_stock_manager_stock', 'edit_stock_manager_stock',
+                    'view_stock_manager_po', 'edit_stock_manager_po',
+                    'view_sales_history', 'edit_sales_history',
+                    'view_dispatch_history', 'edit_dispatch_history',
+                    'view_cashier_ledger', 'edit_cashier_ledger',
+                    'view_attendance_departments', 'edit_attendance_departments',
+                    'view_attendance_workers', 'edit_attendance_workers',
+                    'view_vault_hub_certificates', 'edit_vault_hub_certificates',
+                ],
+            ])
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        // Live permission sync in AuthMiddleware immediately enables EDIT without even re-logging in!
+        // a) Edit Sales Order from Sales History
+        $this->withSession($session)->postJson("/multi_user/sales/order/{$order->id}", [
+            'company_id' => $company->id,
+            'notes' => 'Updated by Multi User Edit',
+            'items' => [['id' => $orderItem->id, 'product_id' => $product->id, 'grade' => 'NONE', 'quantity' => 15, 'price' => 200]],
+        ])->assertStatus(200)->assertJson(['success' => true]);
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'notes' => 'Updated by Multi User Edit']);
+
+        // b) Edit Cashier Transaction from Cashier Ledger
+        $this->withSession($session)->putJson("/multi_user/cashier/action/{$tx->id}", [
+            'type' => 'OUT',
+            'amount' => 880,
+            'note' => 'Edited via Multi User Cashier Ledger',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+        $this->assertDatabaseHas('transactions', ['id' => $tx->id, 'amount' => 880, 'note' => 'Edited via Multi User Cashier Ledger']);
+
+        // c) Update Dispatch LR mode from Dispatch History
+        $this->withSession($session)->postJson('/multi_user/dispatch/update-lr', [
+            'log_id' => $dispatchLog->id,
+            'lr_type' => 'OUR_EECO',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        // d) Adjust Live Stock & Delete PO
+        $this->withSession($session)->postJson('/multi_user/stock/adjust', [
+            'product_id' => $product->id,
+            'stage' => 'FINISHED',
+            'grade' => 'NONE',
+            'quantity' => 25,
+            'adjust_type' => 'add',
+            'reason' => 'Multi User stock adjustment',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+        $this->withSession($session)->deleteJson("/multi_user/po/{$po->id}")
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+        $this->assertDatabaseMissing('purchase_orders', ['id' => $po->id]);
+
+        // e) Create Attendance Department
+        $this->withSession($session)->postJson('/multi_user/attendance/departments', [
+            'name' => 'Multi Added Dept',
+            'is_active' => true,
+        ])->assertStatus(200)->assertJson(['success' => true]);
+        $this->assertDatabaseHas('departments', ['name' => 'Multi Added Dept']);
+
+        // f) Upload Vault Certificate (Edit enabled!)
+        $this->withSession($session)->get('/multi_user/vault-hub/certificates')
+            ->assertStatus(200)
+            ->assertSee('cvOpenUploadModal(window.vaultActiveCategoryId)');
+        $this->withSession($session)->post('/multi_user/vault-hub/upload', [
+            'vault_category_id' => $certCat->id,
+            'document_name' => 'Multi User GST Cert',
+            'issue_date' => now('Asia/Kolkata')->toDateString(),
+            'is_lifetime' => '1',
+            'document_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('gst_multi.pdf', "%PDF-1.4\n% multi\n%%EOF"),
+        ], ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'])
+            ->assertStatus(201)
+            ->assertJson(['success' => true]);
+        $this->assertDatabaseHas('vault_documents', ['title' => 'Multi User GST Cert']);
+    }
 }

@@ -129,9 +129,9 @@ Route::middleware('auth.role:ADMIN,SUB_ADMIN,MULTI_USER,RAW,SEMI,FINISHED,SALES,
     Route::post('/stock/clear', [\App\Http\Controllers\AdminController::class, 'clearStock']);
     Route::post('/stock_manager/history/clear', [\App\Http\Controllers\StockManagerController::class, 'clearHistory']);
     Route::delete('/stock_manager/history/{id}', [\App\Http\Controllers\StockManagerController::class, 'destroyHistory']);
-    Route::match(['post', 'delete'], '/sales/order/{id}', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
+    Route::delete('/sales/order/{id}', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
     Route::match(['post', 'delete'], '/sales/order/{id}/delete', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
-    Route::match(['post', 'delete'], '/order/{id}', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
+    Route::delete('/order/{id}', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
     Route::match(['post', 'delete'], '/order/{id}/delete', [\App\Http\Controllers\SalesController::class, 'destroyOrder']);
 });
 Route::prefix('{user_slug}')->middleware('auth.role:ADMIN,SUB_ADMIN,MULTI_USER,RAW,SEMI,FINISHED,SALES,DISPATCH,CASHIER,ATTENDANCE,STOCK_MANAGER,VAULT_HUB')->group(function() {
@@ -270,10 +270,11 @@ foreach ($roleSlugs['SALES'] ?? [] as $slug) {
     Route::post('/order',        'storeOrder');
     Route::post('/sales/order',  'storeOrder');
     Route::post('/order/{id}',   'updateOrder');
+    Route::post('/sales/order/{id}', 'updateOrder');
     Route::post('/order/{id}/cancel', 'cancelOrder');
-    Route::match(['post', 'delete'], '/order/{id}', 'destroyOrder');
+    Route::delete('/order/{id}', 'destroyOrder');
     Route::match(['post', 'delete'], '/order/{id}/delete', 'destroyOrder');
-    Route::match(['post', 'delete'], '/sales/order/{id}', 'destroyOrder');
+    Route::delete('/sales/order/{id}', 'destroyOrder');
     Route::match(['post', 'delete'], '/sales/order/{id}/delete', 'destroyOrder');
     Route::post('/company',      'storeCompany');
     Route::post('/sales/company', 'storeCompany');
@@ -611,11 +612,12 @@ foreach ($adminSlugs as $slug) {
     Route::post('/sales/action',         [SalesController::class, 'storeOrder']);
     Route::post('/sales/order',          [SalesController::class, 'storeOrder']);
     Route::post('/sales/order/{id}',     [SalesController::class, 'updateOrder']);
+    Route::post('/order/{id}',           [SalesController::class, 'updateOrder']);
     Route::post('/sales/order/{id}/cancel', [SalesController::class, 'cancelOrder']);
     Route::post('/order/{id}/cancel',    [SalesController::class, 'cancelOrder']);
-    Route::match(['post', 'delete'], '/sales/order/{id}',   [SalesController::class, 'destroyOrder']);
+    Route::delete('/sales/order/{id}',   [SalesController::class, 'destroyOrder']);
     Route::match(['post', 'delete'], '/sales/order/{id}/delete', [SalesController::class, 'destroyOrder']);
-    Route::match(['post', 'delete'], '/order/{id}',         [SalesController::class, 'destroyOrder']);
+    Route::delete('/order/{id}',         [SalesController::class, 'destroyOrder']);
     Route::match(['post', 'delete'], '/order/{id}/delete',    [SalesController::class, 'destroyOrder']);
     Route::post('/sales/company',        [SalesController::class, 'storeCompany']);
     Route::post('/sales/company/{id}',   [SalesController::class, 'updateCompany']);

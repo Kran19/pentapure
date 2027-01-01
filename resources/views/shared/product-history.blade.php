@@ -1,20 +1,21 @@
-@extends('layouts.app')
+@extends(in_array(session('auth_user')['role'] ?? '', ['ADMIN', 'SUB_ADMIN', 'MULTI_USER', 'STOCK_MANAGER']) || str_contains(request()->path(), 'sub_admin') || str_contains(request()->path(), 'multi_user') || str_contains(request()->path(), 'admin') ? 'layouts.admin' : 'layouts.app')
 
 @section('content')
 @php
     $user = session('auth_user');
     $role = strtoupper($user['role'] ?? '');
+    $seg1 = request()->segment(1) ?: ($role === 'ADMIN' ? 'admin' : strtolower($role));
     
     // Default fallback
-    $backUrl = url($role === 'ADMIN' ? 'admin/products' : strtolower($role) . '/home');
+    $backUrl = url($role === 'ADMIN' ? ($seg1 . '/products') : ($seg1 . '/home'));
 
     // If they came from a specific page (via query param), go back there
     if (request()->query('from') === 'history') {
-        $backUrl = url(strtolower($role) . '/history');
+        $backUrl = url($seg1 . '/history');
     } elseif (request()->query('from') === 'home') {
-        $backUrl = url(strtolower($role) . '/home');
+        $backUrl = url($seg1 . '/home');
     } elseif (request()->query('from') === 'products') {
-        $backUrl = url(request()->segment(1) . '/products');
+        $backUrl = url($seg1 . '/products');
     }
 @endphp
 <div class="flex-between mb-1" style="flex-wrap:wrap; gap:10px; align-items:center;">

@@ -184,6 +184,9 @@ function inUseDeptAlert(name, id, isActive) {
 }
 
 function toggleDeptStatus(id, name, targetActive) {
+  if (window.isReadOnly) {
+    return Swal.fire('View-Only Mode', 'You have View-Only permission for Departments.', 'warning');
+  }
   const actionText = targetActive ? 'Enable (Activate)' : 'Disable (Deactivate)';
   Swal.fire({
     title: `${actionText} Department?`,
@@ -222,6 +225,9 @@ function closeDeptForm() {
 
 document.getElementById('dept-form').onsubmit = function(e) {
   e.preventDefault();
+  if (window.isReadOnly) {
+    return Swal.fire('View-Only Mode', 'You have View-Only permission for Departments.', 'warning');
+  }
   const baseUrl = window.location.href.split('?')[0].replace(/\/$/, '');
   fetch(baseUrl, {
     method: 'POST',
@@ -246,6 +252,9 @@ document.getElementById('dept-form').onsubmit = function(e) {
 };
 
 function deleteDept(id) {
+  if (window.isReadOnly) {
+    return Swal.fire('View-Only Mode', 'You have View-Only permission for Departments.', 'warning');
+  }
   Swal.fire({
     title: 'Delete Department?',
     text: 'Are you sure you want to permanently delete this department?',
