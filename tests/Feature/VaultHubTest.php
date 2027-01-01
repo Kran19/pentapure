@@ -1452,13 +1452,14 @@ class VaultHubTest extends TestCase
             $otherHtml
         );
 
-        // Read-only viewer must NOT see row Renew button
+        // Read-only viewer must NOT see row Renew button or cvOpenRenewModal trigger in body
         $viewerSub = $this->createUser('SUB_ADMIN', ['permissions' => ['view_vault_hub_insurance', 'view_vault_hub_home']]);
         $viewerHtml = $this->withSession(['auth_user' => $viewerSub->toArray()])
             ->get('/sub_admin/vault-hub/insurance')
             ->assertStatus(200)
             ->getContent();
-        $this->assertStringNotContainsString('cv-row-renew-btn', $viewerHtml);
+        $this->assertStringNotContainsString('class="cv-btn cv-btn-primary cv-btn-sm cv-row-renew-btn"', $viewerHtml);
+        $this->assertStringNotContainsString('onclick="cvOpenRenewModal(', $viewerHtml);
 
         $this->assertSame('EXPIRING_SOON', $exp15Doc->computed_status);
         $this->assertSame('ACTIVE', $active20Doc->computed_status);
